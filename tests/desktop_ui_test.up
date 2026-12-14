@@ -7,8 +7,8 @@ import UptermSettings from src.config.settings
 import ThemeRegistry from upkit.theme.tokens
 
 test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" {
-    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
-    doc = buildDesktopHtml(app.themes, app.shells, "sungmin-dark", app.extensions.engineName())
+    app = UptermApp("", "extensions")
+    doc = buildDesktopHtml(app.themes, app.shells, "mono-dark", app.extensions.engineName())
 
     # Minimal native top tab bar controls
     assertTrue(doc.contains("id=\"btnNewTab\""))
@@ -56,7 +56,7 @@ test "settings persist appIcon cleanly" {
 }
 
 test "native in-process GUI runtime initializes themes, shells, icon, and direct PTY VT100 grid" {
-    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app = UptermApp("", "extensions")
     assertEq(app.host.appReset(), 0)
     t = app.themes.get("brogrammer")
     tspec = t.id + "|" + t.name + "|" + t.mode + "|" + t.bgCanvas + "|" + t.bgSubtle + "|" + t.bgElevated + "|" + t.bgActive + "|" + t.textPrimary + "|" + t.textSecondary + "|" + t.termBg + "|" + t.termFg

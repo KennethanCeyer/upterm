@@ -262,9 +262,9 @@ class UptermApp {
     func toggleThemeMode() -> str {
         cur = this.themes.get(this.settings.themeId)
         if cur.mode == "dark" {
-            this.settings.themeId = "sungmin-light"
+            this.settings.themeId = "mono-light"
         } else {
-            this.settings.themeId = "sungmin-dark"
+            this.settings.themeId = "mono-dark"
         }
         this.driver.setTheme(this.settings.themeId)
         return this.settings.themeId

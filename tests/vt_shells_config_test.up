@@ -52,8 +52,8 @@ test "VT100 ANSI SGR 16/256/TrueColor, cursor movement, erase, alt-screen, and O
     assertEq(vt.title, "my-zsh-session")
     vt.feed(esc + "]7;file://localhost/home/user/project" + esc + "\\")
     assertEq(vt.cwd, "/home/user/project")
-    vt.feed(esc + "]8;;https://blog.sungmin.me" + bel)
-    assertEq(vt.activeHyperlink, "https://blog.sungmin.me")
+    vt.feed(esc + "]8;;https://upterm.dev" + bel)
+    assertEq(vt.activeHyperlink, "https://upterm.dev")
     vt.feed(esc + "]1337;File=name=shot.png;mime=image/png:iVBORw0KGgo=" + bel)
     sigs = vt.drainMediaSignals()
     assertEq(len(sigs), 1)
@@ -106,7 +106,7 @@ test "settings JSON persistence, normalization clamping, and extension flags" {
     st.jsEnginePreference = "bad"
     st.normalize(themes)
 
-    assertEq(st.themeId, "sungmin-dark")
+    assertEq(st.themeId, "mono-dark")
     assertEq(st.fontSize, 36)
     assertEq(st.lineHeight, 2.2)
     assertEq(st.cursorStyle, "bar")
@@ -114,7 +114,7 @@ test "settings JSON persistence, normalization clamping, and extension flags" {
     assertEq(st.opacity, 0.4)
     assertEq(st.jsEnginePreference, "auto")
 
-    st.themeId = "sungmin-light"
+    st.themeId = "mono-light"
     st.fontSize = 15
     st.disabledExtensions.push("git-status")
     assertTrue(st.isExtensionEnabled("youtube-preview"))
@@ -124,7 +124,7 @@ test "settings JSON persistence, normalization clamping, and extension flags" {
     assertTrue(st.saveToFile(tmpCfg))
     loaded = UptermSettings()
     assertTrue(loaded.loadFromFile(tmpCfg, themes))
-    assertEq(loaded.themeId, "sungmin-light")
+    assertEq(loaded.themeId, "mono-light")
     assertEq(loaded.fontSize, 15)
     assertFalse(loaded.isExtensionEnabled("git-status"))
     assertFalse(loaded.applyJson("{broken-json", themes))

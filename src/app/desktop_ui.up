@@ -736,7 +736,7 @@ async function pollPanes() {
   } catch (_) {}
 
   ts.onchange = () => applyTheme(ts.value);
-  document.getElementById('btnModeToggle').onclick = () => applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'sungmin-light' : 'sungmin-dark');
+  document.getElementById('btnModeToggle').onclick = () => applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'mono-light' : 'mono-dark');
   document.getElementById('btnNewTab').onclick = () => createTab(defaultShellId);
   document.getElementById('btnNewTab').oncontextmenu = (e) => { e.preventDefault(); openShellContextMenu(e.clientX, e.clientY); };
   document.getElementById('btnDefaultShell').onclick = (e) => {
@@ -810,7 +810,7 @@ async function pollPanes() {
     if (mod && !e.shiftKey && k === 't') { e.preventDefault(); recordMem('keybind', 'tab:new'); await createTab(defaultShellId); return; }
     if (mod && !e.shiftKey && k === 'w') { e.preventDefault(); const p = getActivePane(); if (p) await closePane(p.id); return; }
     if (mod && e.key === ',') { e.preventDefault(); document.getElementById('drawer').classList.toggle('open'); return; }
-    if (mod && e.shiftKey && k === 'l') { e.preventDefault(); applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'sungmin-light' : 'sungmin-dark'); return; }
+    if (mod && e.shiftKey && k === 'l') { e.preventDefault(); applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'mono-light' : 'mono-dark'); return; }
   });
 
   await createTab(defaultShellId);

@@ -12,11 +12,12 @@ import defaultSettingsPath from config.settings
 import guardrailEvaluate from agent.guardrail
 
 func resolveAssetDir(exeDir: str, sub: str) -> str {
+    homeDir = os.env("HOME")
     cands = [
         path.join(exeDir, sub),
         sub,
         path.join(path.dir(exeDir), sub),
-        path.join(path.join(os.env("HOME"), "Desktop/upterm"), sub)
+        path.join(path.join(homeDir, ".local/share/upterm"), sub)
     ]
     for i in range(len(cands)) {
         if cands[i] != "" && file.exists(cands[i]) { return cands[i] }
@@ -91,8 +92,13 @@ func main() {
     if len(args) > 0 { exeDir = platformDirOf(args[0]) }
     extDir = resolveAssetDir(exeDir, "extensions")
     nativeHint = exeDir
-    if !file.exists(path.join(exeDir, "libupkit_native.so")) && !file.exists(path.join(exeDir, "upkit_native.dll")) {
-        nativeHint = "/home/user/Desktop/upkit/native"
+    if !file.exists(path.join(exeDir, "libupkit_native.so")) && !file.exists(path.join(exeDir, "upkit_native.dll")) && !file.exists(path.join(exeDir, "libupkit_native.dylib")) {
+        envDir = os.env("UPKIT_NATIVE_DIR")
+        if envDir != "" {
+            nativeHint = envDir
+        } else {
+            nativeHint = ""
+        }
     }
 
     app = UptermApp(nativeHint, extDir)
@@ -101,6 +107,11 @@ func main() {
 
     if len(args) >= 2 {
         cmd = args[1]
+        if cmd == "--version" || cmd == "-v" || cmd == "version" {
+            print("upterm 0.1.0")
+            app.shutdown()
+            return
+        }
         if cmd == "--help" || cmd == "-h" {
             printUptermHelp()
             app.shutdown()

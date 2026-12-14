@@ -117,13 +117,13 @@ test "inline media manager: clipboard image/audio/video, file attach, OSC 1337, 
 }
 
 test "JS extension host on JavaScriptCore FTL: YouTube, JSON, Git extensions and error isolation" {
-    eh = ExtensionHost("/home/user/Desktop/upkit/native")
+    eh = ExtensionHost("")
     assertEq(eh.engineName(), "JavaScriptCore-FTL")
     assertTrue(eh.bootstrapped)
 
-    assertTrue(eh.loadFromDirectory("/home/user/Desktop/upterm/extensions/youtube-preview"))
-    assertTrue(eh.loadFromDirectory("/home/user/Desktop/upterm/extensions/json-inspector"))
-    assertTrue(eh.loadFromDirectory("/home/user/Desktop/upterm/extensions/git-status"))
+    assertTrue(eh.loadFromDirectory("extensions/youtube-preview"))
+    assertTrue(eh.loadFromDirectory("extensions/json-inspector"))
+    assertTrue(eh.loadFromDirectory("extensions/git-status"))
     assertFalse(eh.loadFromDirectory("/tmp/nonexistent_ext_dir"))
 
     # YouTube URL detection across watch?v=, youtu.be/, shorts/, timestamps, and deduplication

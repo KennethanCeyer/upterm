@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-UPKIT_ROOT="$(cd "$ROOT/../upkit" && pwd)"
+if [ -n "${UPKIT_ROOT:-}" ]; then
+  UPKIT_ROOT="$UPKIT_ROOT"
+elif [ -d "$ROOT/../upkit" ]; then
+  UPKIT_ROOT="$(cd "$ROOT/../upkit" && pwd)"
+elif [ -d "$HOME/.up/pkg/github.com/KennethanCeyer/upkit" ]; then
+  UPKIT_ROOT="$HOME/.up/pkg/github.com/KennethanCeyer/upkit"
+else
+  echo "err  upkit repository not found (set UPKIT_ROOT or run up pkg install)" >&2
+  exit 1
+fi
 
 mkdir -p "$ROOT/dist/linux-x64" "$ROOT/dist/windows-x64"
 

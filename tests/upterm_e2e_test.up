@@ -8,7 +8,7 @@ import ClipboardKind, ClipboardPayload, platformClipboardFromDataUri from upkit.
 import UptermApp from src.app.upterm_app
 
 test "E2E: live interactive zsh + bash split PTYs, broadcast, OSC 1337 media, and YouTube extension hook" {
-    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app = UptermApp("", "extensions")
     t1 = app.openNewTab("zsh", "/tmp", true)
     assertTrue(len(t1) > 0)
     p1 = app.workspace.activePaneId()
@@ -55,7 +55,7 @@ test "E2E: live interactive zsh + bash split PTYs, broadcast, OSC 1337 media, an
 }
 
 test "E2E: clipboard image/audio/video inline render, click-to-zoom lightbox, overlays, and Light/Dark design compliance" {
-    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app = UptermApp("", "extensions")
     app.openNewTab("sh", "/tmp", false)
     pid = app.workspace.activePaneId()
 
@@ -100,7 +100,7 @@ test "E2E: clipboard image/audio/video inline render, click-to-zoom lightbox, ov
     assertTrue(htmlDark.contains("btn-default-shell"))
     assertEq(len(app.driver.auditDesignCompliance()), 0)
 
-    # Switch to Sungmin Light theme and verify Light design compliance
+    # Switch to Mono Light theme and verify Light design compliance
     assertTrue(app.dispatchAction("theme:toggleMode"))
     htmlLight = app.renderHtml()
     assertTrue(htmlLight.contains("data-theme=\"light\""))

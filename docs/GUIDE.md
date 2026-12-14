@@ -17,7 +17,7 @@ This guide explains how `upterm` connects interactive PTY shells, VT100 emulatio
 
 ## 2. Themes and `.colortheme` Support
 
-`upterm` ships with 45 built-in themes covering flat monochrome themes (`sungmin-dark`, `sungmin-light`, `up-minimal-dark`, `up-minimal-light`, `monochrome-ink`, `nord-slate`) and widely used developer palettes (`brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `solarized-dark`, `gruvbox-dark`, `monokai-pro`, `github-dark`, `nord`, `ayu-dark`, `rose-pine`, `kanagawa`, `everforest-dark`, `night-owl`, `vesper`, `zenburn`, `snazzy`, `cyberpunk`, and more).
+`upterm` ships with 88 built-in themes covering flat monochrome themes (`mono-dark`, `mono-light`, `up-minimal-dark`, `up-minimal-light`, `monochrome-ink`, `nord-slate`) and widely used developer palettes (`brogrammer`, `dracula`, `tokyo-night`, `one-dark`, `catppuccin-mocha`, `solarized-dark`, `gruvbox-dark`, `monokai-pro`, `github-dark`, `nord`, `ayu-dark`, `rose-pine`, `kanagawa`, `everforest-dark`, `night-owl`, `vesper`, `oxocarbon-dark`, `poimandres`, `flexoki-dark`, `alabaster`, `papercolor-dark`, `cyberdream`, `campbell`, `ubuntu`, `zenburn`, `snazzy`, `cyberpunk`, and more).
 
 You can switch themes with `@theme brogrammer` or load any custom `.colortheme` file with `@theme path/to/custom.colortheme`.
 

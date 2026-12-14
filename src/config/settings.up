@@ -27,7 +27,7 @@ class UptermSettings {
     disabledExtensions: list<str>
 
     func init() {
-        this.themeId = "sungmin-dark"
+        this.themeId = "mono-dark"
         this.appIcon = "up-mark"
         this.fontFamily = "Menlo"
         this.fontSize = 14
@@ -48,7 +48,7 @@ class UptermSettings {
     }
 
     func normalize(themes: ThemeRegistry) -> nil {
-        if !themes.has(this.themeId) { this.themeId = "sungmin-dark" }
+        if !themes.has(this.themeId) { this.themeId = "mono-dark" }
         if this.appIcon == "" { this.appIcon = "up-mark" }
         this.fontSize = clamp(this.fontSize, 9, 36)
         this.lineHeight = clamp(this.lineHeight, 1.1, 2.2)

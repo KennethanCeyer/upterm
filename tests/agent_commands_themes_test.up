@@ -68,7 +68,7 @@ test "context-aware guardrail: blocks force/rf/drop while allowing follow (-f) a
 }
 
 test "@ special commands, .colortheme loading, Brogrammer built-in, and third-party plugin install/scaffold" {
-    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app = UptermApp("", "extensions")
     app.openNewTab("sh", "/tmp", false)
 
     # @config opens settings drawer
@@ -81,12 +81,12 @@ test "@ special commands, .colortheme loading, Brogrammer built-in, and third-pa
     assertTrue(tList.contains("brogrammer"))
     assertTrue(tList.contains("dracula"))
     assertTrue(tList.contains("tokyo-night"))
-    assertTrue(tList.contains("sungmin-dark"))
+    assertTrue(tList.contains("mono-dark"))
 
     # @theme brogrammer & @theme <file.colortheme>
     assertEq(app.handleInputLine("@theme brogrammer", true), "theme:brogrammer")
     assertEq(app.settings.themeId, "brogrammer")
-    assertEq(app.handleInputLine("@theme /home/user/Desktop/upterm/themes/dracula.colortheme", true), "theme:dracula")
+    assertEq(app.handleInputLine("@theme themes/dracula.colortheme", true), "theme:dracula")
     assertTrue(app.handleInputLine("@theme unknown-xyz", true).startsWith("theme:not-found:"))
 
     # @split, @tab, @ext, @help
@@ -124,7 +124,7 @@ test "@ special commands, .colortheme loading, Brogrammer built-in, and third-pa
 }
 
 test "local lightweight LLM agent consent flow, cd/run/keybind control, guardrail block, and blue pulsing gradient aura" {
-    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app = UptermApp("", "extensions")
     app.openNewTab("sh", "/tmp", false)
     pid = app.workspace.activePaneId()
 
@@ -215,7 +215,7 @@ test "ephemeral in-memory LLM session context: 5s time hinting, byte cutoff, key
     assertEq(mem.formatForAgent(), "")
 
     # 4. Verify integration inside UptermApp + 45 built-in themes + session memory passed to agent
-    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app = UptermApp("", "extensions")
     assertGe(len(app.themes.listIds()), 45)
     assertTrue(app.themes.has("brogrammer"))
     assertTrue(app.themes.has("kanagawa"))
