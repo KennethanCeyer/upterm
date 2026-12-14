@@ -41,7 +41,7 @@ export func Header({ route, navigate, theme, toggleTheme }) {
         <header className={hidden ? "site-header is-hidden" : "site-header"}>
             <div className="header-inner">
                 <a href="/" className="brand-link" onClick={(e) => go(e, "/")} aria-label="upterm home">
-                    <span className="brand-mark">&gt;_</span>
+                    <span className="brand-mark">{">_"}</span>
                     <span>upterm</span>
                     <span className="brand-sub">v0.1</span>
                 </a>
@@ -101,7 +101,7 @@ export func Header({ route, navigate, theme, toggleTheme }) {
         {mobileOpen && <div className="mobile-drawer" role="dialog" aria-label="Navigation menu">
             <div className="mobile-drawer-head">
                 <span className="brand-link">
-                    <span className="brand-mark">&gt;_</span>
+                    <span className="brand-mark">{">_"}</span>
                     <span>upterm</span>
                 </span>
                 <button type="button" className="icon-btn" onClick={() => setMobileOpen(false)} aria-label="Close menu">
