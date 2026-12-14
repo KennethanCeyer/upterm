@@ -32,16 +32,15 @@ if ($Uninstall) {
 }
 
 $ExeSrc = Join-Path $SourceDir "upterm.exe"
-$DllSrc = Join-Path $SourceDir "upkit_native.dll"
-if (-not (Test-Path $ExeSrc) -or -not (Test-Path $DllSrc)) {
-    throw "Required files not found in $SourceDir (expected upterm.exe and upkit_native.dll)."
+if (-not (Test-Path $ExeSrc)) {
+    throw "Required file not found in $SourceDir (expected upterm.exe)."
 }
 
 # 1. Verify SHA-256 checksums when SHA256SUMS.txt is available
 if (Test-Path $ChecksumsFile) {
     Write-Host "Verifying SHA-256 checksums against $ChecksumsFile ..."
     $Lines = Get-Content $ChecksumsFile
-    foreach ($Pair in @(@("windows-x64/upterm.exe", $ExeSrc), @("windows-x64/upkit_native.dll", $DllSrc))) {
+    foreach ($Pair in @(@("windows-x64/upterm.exe", $ExeSrc))) {
         $Rel = $Pair[0]
         $Full = $Pair[1]
         $Match = $Lines | Where-Object { $_ -match ([regex]::Escape($Rel) + "$") } | Select-Object -First 1
@@ -66,7 +65,6 @@ if ($Sig.Status -ne "Valid") {
 # 3. Copy into user-local directory and unblock verified files (Mark of the Web)
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item -Force $ExeSrc (Join-Path $InstallDir "upterm.exe")
-Copy-Item -Force $DllSrc (Join-Path $InstallDir "upkit_native.dll")
 foreach ($Extra in @("upterm.ico", "themes", "extensions")) {
     $SrcExtra = Join-Path $SourceDir $Extra
     if (Test-Path $SrcExtra) {

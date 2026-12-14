@@ -44,12 +44,11 @@ Pin a release or choose another directory:
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | UPTERM_REF=v0.1.0 UPTERM_INSTALL_DIR=~/.local/bin sh
 ```
 
-Build manually from source alongside [`upkit`](https://github.com/KennethanCeyer/upkit):
+Build manually from source alongside [`upkit`](https://github.com/KennethanCeyer/upkit) (100% pure `up`, no C native build step required):
 
 ```bash
 git clone https://github.com/KennethanCeyer/upkit.git
 git clone https://github.com/KennethanCeyer/upterm.git
-./upkit/native/build_native.sh
 cd upterm
 up test tests/
 up lint src/ tests/

@@ -1,21 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-if [ -n "${UPKIT_ROOT:-}" ]; then
-  UPKIT_ROOT="$UPKIT_ROOT"
-elif [ -d "$ROOT/../upkit" ]; then
-  UPKIT_ROOT="$(cd "$ROOT/../upkit" && pwd)"
-elif [ -d "$HOME/.up/pkg/github.com/KennethanCeyer/upkit" ]; then
-  UPKIT_ROOT="$HOME/.up/pkg/github.com/KennethanCeyer/upkit"
-else
-  echo "err  upkit repository not found (set UPKIT_ROOT or run up pkg install)" >&2
-  exit 1
-fi
 
 mkdir -p "$ROOT/dist/linux-x64" "$ROOT/dist/windows-x64"
 
-echo "[1/4] Building Linux native GUI + PTY library + upterm binary..."
-zig cc -O2 -shared -fPIC "$UPKIT_ROOT/native/upkit_native.c" -o "$ROOT/dist/linux-x64/libupkit_native.so" -ldl -lutil -lpthread -lm
+echo "[1/4] Building pure-up Linux single-binary upterm (GTK3+Cairo+POSIX PTY)..."
 up build -O2 -o "$ROOT/dist/linux-x64/upterm" "$ROOT/src/main.up"
 cp -r "$ROOT/themes" "$ROOT/dist/linux-x64/"
 cp -r "$ROOT/extensions" "$ROOT/dist/linux-x64/"
@@ -33,19 +22,29 @@ Categories=System;TerminalEmulator;
 DESK
 fi
 
-echo "[2/4] Building Windows native Win32+DWM+ConPTY library + upterm.exe (with embedded .ico)..."
-zig cc -O2 -shared -target x86_64-windows-gnu "$UPKIT_ROOT/native/upkit_native.c" -o "$ROOT/dist/windows-x64/upkit_native.dll" -luser32 -lgdi32 -ldwmapi -lmsimg32 -lcomdlg32 -lshell32 -lkernel32
-up build --target x86_64-windows-gnu -O2 -o "$ROOT/dist/windows-x64/upterm.exe" "$ROOT/src/main.up"
+echo "[2/4] Building pure-up Windows single-binary upterm.exe (Win32+DWM+ConPTY + embedded .ico/.manifest)..."
+WIN_OUT="$ROOT/dist/windows-x64/upterm.exe"
+TMP_WIN_EXE="$(mktemp /tmp/upterm_win.XXXXXX.exe)"
+up build --target x86_64-windows-gnu -O2 -o "$TMP_WIN_EXE" "$ROOT/src/main.up"
 if [ -f "$ROOT/docs/assets/upterm.ico" ] && [ -f "$ROOT/scripts/embed_win_icon.c" ]; then
   EMBED_EXE="$(mktemp /tmp/embed_win_icon.XXXXXX.exe)"
   zig cc -O2 -target x86_64-windows-gnu "$ROOT/scripts/embed_win_icon.c" -o "$EMBED_EXE" -lkernel32 -luser32 -lshell32
-  if "$EMBED_EXE" "$ROOT/dist/windows-x64/upterm.exe" "$ROOT/docs/assets/upterm.ico" "$ROOT/scripts/upterm.manifest" 2>/dev/null; then
-    "$EMBED_EXE" --check "$ROOT/dist/windows-x64/upterm.exe"
+  W_EXE="$TMP_WIN_EXE"
+  W_ICO="$ROOT/docs/assets/upterm.ico"
+  W_MAN="$ROOT/scripts/upterm.manifest"
+  if command -v wslpath >/dev/null 2>&1; then
+    W_EXE="$(wslpath -w "$TMP_WIN_EXE")"
+    W_ICO="$(wslpath -w "$W_ICO")"
+    W_MAN="$(wslpath -w "$W_MAN")"
+  fi
+  if "$EMBED_EXE" "$W_EXE" "$W_ICO" "$W_MAN" 2>/dev/null; then
+    "$EMBED_EXE" --check "$W_EXE"
   else
     echo "NOTE: skipping Win32 PE icon/manifest update (non-Windows host without Win32 interop)"
   fi
   rm -f "$EMBED_EXE"
 fi
+mv -f "$TMP_WIN_EXE" "$WIN_OUT"
 cp -r "$ROOT/themes" "$ROOT/dist/windows-x64/"
 cp -r "$ROOT/extensions" "$ROOT/dist/windows-x64/"
 if [ -f "$ROOT/docs/assets/upterm.ico" ]; then
@@ -53,13 +52,11 @@ if [ -f "$ROOT/docs/assets/upterm.ico" ]; then
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then
-  (cd "$ROOT/dist" && sha256sum \
-    linux-x64/upterm linux-x64/libupkit_native.so \
-    windows-x64/upterm.exe windows-x64/upkit_native.dll > SHA256SUMS.txt)
+  (cd "$ROOT/dist" && sha256sum linux-x64/upterm windows-x64/upterm.exe > SHA256SUMS.txt)
   echo "Generated $ROOT/dist/SHA256SUMS.txt"
 fi
 
 echo "[3/4] Linux dist artifacts:"
-ls -lh "$ROOT/dist/linux-x64/upterm" "$ROOT/dist/linux-x64/libupkit_native.so"
+ls -lh "$ROOT/dist/linux-x64/upterm"
 echo "[4/4] Windows dist artifacts:"
-ls -lh "$ROOT/dist/windows-x64/upterm.exe" "$ROOT/dist/windows-x64/upkit_native.dll"
+ls -lh "$ROOT/dist/windows-x64/upterm.exe"

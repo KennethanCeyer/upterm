@@ -23,15 +23,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC_DIR="${1:-$ROOT/dist/linux-x64}"
 SUMS_FILE="${2:-$ROOT/dist/SHA256SUMS.txt}"
 
-if [ ! -f "$SRC_DIR/upterm" ] || [ ! -f "$SRC_DIR/libupkit_native.so" ]; then
-  echo "err  expected $SRC_DIR/upterm and $SRC_DIR/libupkit_native.so" >&2
+if [ ! -f "$SRC_DIR/upterm" ]; then
+  echo "err  expected $SRC_DIR/upterm" >&2
   exit 1
 fi
 
 # 1. Verify SHA-256 checksums when SHA256SUMS.txt is present
 if [ -f "$SUMS_FILE" ] && command -v sha256sum >/dev/null 2>&1; then
   echo "Verifying SHA-256 checksums against $SUMS_FILE ..."
-  for rel in "linux-x64/upterm" "linux-x64/libupkit_native.so"; do
+  for rel in "linux-x64/upterm"; do
     expected="$(grep -E "  ${rel}$" "$SUMS_FILE" | awk '{print $1}' | head -n1 || true)"
     if [ -n "$expected" ]; then
       base="$(basename "$rel")"
@@ -46,9 +46,8 @@ if [ -f "$SUMS_FILE" ] && command -v sha256sum >/dev/null 2>&1; then
 fi
 
 # 2. Install into user-local XDG directories (zero root privileges required)
-mkdir -p "$BIN_DIR" "$LIB_DIR" "$SHARE_DIR" "$ICON_DIR" "$APP_DIR"
+mkdir -p "$BIN_DIR" "$SHARE_DIR" "$ICON_DIR" "$APP_DIR"
 install -m 0755 "$SRC_DIR/upterm" "$BIN_DIR/upterm"
-install -m 0755 "$SRC_DIR/libupkit_native.so" "$LIB_DIR/libupkit_native.so"
 [ -d "$SRC_DIR/themes" ] && cp -r "$SRC_DIR/themes" "$SHARE_DIR/"
 [ -d "$SRC_DIR/extensions" ] && cp -r "$SRC_DIR/extensions" "$SHARE_DIR/"
 

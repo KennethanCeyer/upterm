@@ -10,15 +10,14 @@ Windows applies several security checks to downloaded native executables: Mark o
 
 ### 1.1 Verify Checksums Before Running
 
-Before running or unblocking a downloaded release archive, verify `upterm.exe` and `upkit_native.dll` against `SHA256SUMS.txt` from the release page:
+`upterm` ships as a single self-contained pure-`up` executable (`upterm.exe`) with no external DLL sidecars. Before running or unblocking a downloaded release archive, verify `upterm.exe` against `SHA256SUMS.txt` from the release page:
 
 ```powershell
 Get-FileHash .\dist\windows-x64\upterm.exe -Algorithm SHA256
-Get-FileHash .\dist\windows-x64\upkit_native.dll -Algorithm SHA256
 Get-Content .\dist\SHA256SUMS.txt
 ```
 
-Confirm that both hashes match `SHA256SUMS.txt` exactly before continuing.
+Confirm that the hash matches `SHA256SUMS.txt` exactly before continuing.
 
 ### 1.2 Check Authenticode Signature Status
 
@@ -37,7 +36,6 @@ Do not disable Windows Defender globally. Once you have verified the SHA-256 has
 
 ```powershell
 Unblock-File -Path .\dist\windows-x64\upterm.exe
-Unblock-File -Path .\dist\windows-x64\upkit_native.dll
 ```
 
 If SmartScreen still prompts on an unsigned local build, select **More info** and then **Run anyway** only after matching the SHA-256 checksum.
@@ -58,7 +56,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install_windows.ps1 -Uninstal
 
 ### 1.5 Release Maintainer Code Signing (Authenticode + RFC 3161)
 
-Release builds should sign both `upterm.exe` and `upkit_native.dll` with SHA-256 and an RFC 3161 timestamp so signatures remain valid after certificate expiration. Use [`scripts/sign_windows.ps1`](../scripts/sign_windows.ps1) with one of three supported credential modes:
+Release builds should sign `upterm.exe` with SHA-256 and an RFC 3161 timestamp so signatures remain valid after certificate expiration. Use [`scripts/sign_windows.ps1`](../scripts/sign_windows.ps1) with one of three supported credential modes:
 
 1. **Microsoft Trusted Signing (Recommended for cloud CI and immediate SmartScreen trust)**:
 
@@ -138,13 +136,12 @@ chmod +x ./scripts/install_linux.sh
 
 Installed layout:
 
-- Binary: `~/.local/bin/upterm` (`0755`)
-- Native shared library: `~/.local/lib/upterm/libupkit_native.so` (`0755`)
+- Binary: `~/.local/bin/upterm` (`0755`, self-contained single executable with zero native `.so` sidecar)
 - Themes and extensions: `~/.local/share/upterm/{themes,extensions}`
 - Application icon: `~/.local/share/icons/hicolor/256x256/apps/upterm.png` (`0644`)
 - Desktop launcher: `~/.local/share/applications/upterm.desktop` (`0644`)
 
-`upterm` locates `libupkit_native.so` beside the binary or inside `~/.local/lib/upterm` directly, so you never need to modify global `LD_LIBRARY_PATH` or `/etc/ld.so.conf.d`.
+Because `upterm` calls GTK3, Cairo, Pango, GdkPixbuf, and JavaScriptCore directly through `up`'s `import c` ABI layer, no custom `libupkit_native.so` or `LD_LIBRARY_PATH` configuration is needed.
 
 To uninstall cleanly:
 

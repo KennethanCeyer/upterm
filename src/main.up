@@ -118,17 +118,7 @@ func main() {
     exeDir = "."
     if len(args) > 0 { exeDir = platformDirOf(args[0]) }
     extDir = resolveAssetDir(exeDir, "extensions")
-    nativeHint = exeDir
-    if !file.exists(path.join(exeDir, "libupkit_native.so")) && !file.exists(path.join(exeDir, "upkit_native.dll")) && !file.exists(path.join(exeDir, "libupkit_native.dylib")) {
-        envDir = os.env("UPKIT_NATIVE_DIR")
-        if envDir != "" {
-            nativeHint = envDir
-        } else {
-            nativeHint = ""
-        }
-    }
-
-    app = UptermApp(nativeHint, extDir)
+    app = UptermApp(exeDir, extDir)
     cfgPath = defaultSettingsPath()
     if app.settings.loadFromFile(cfgPath, app.themes) {
         if app.settings.defaultShellId != "" {

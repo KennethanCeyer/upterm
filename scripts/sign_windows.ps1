@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Signs upterm.exe and upkit_native.dll with Authenticode SHA-256 + RFC 3161 timestamping.
+    Signs the pure-up single-binary upterm.exe with Authenticode SHA-256 + RFC 3161 timestamping.
 .DESCRIPTION
     Supports three signing modes for Windows SmartScreen compliance:
       1. Windows Certificate Store thumbprint (-Thumbprint, ideal for EV USB tokens / HSM)
@@ -25,8 +25,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $Targets = @(
-    (Join-Path $DistDir "upterm.exe"),
-    (Join-Path $DistDir "upkit_native.dll")
+    (Join-Path $DistDir "upterm.exe")
 )
 
 foreach ($t in $Targets) {
