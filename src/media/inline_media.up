@@ -27,12 +27,35 @@ func isLocalImageExt(raw: str) -> bool {
            low.endsWith(".webp") || low.endsWith(".bmp") || low.endsWith(".gif") || low.endsWith(".ico")
 }
 
+func trimImageExtToken(raw: str) -> str {
+    low = raw.toLower()
+    exts = [".jpeg", ".webp", ".png", ".jpg", ".bmp", ".gif", ".ico"]
+    trimEnd = -1
+    for i in range(len(exts)) {
+        ext = exts[i]
+        idx = low.indexOf(ext)
+        if idx > 0 {
+            endIdx = idx + len(ext)
+            if endIdx == len(raw) { return raw }
+            after = raw.byteAt(endIdx)
+            # Non-ASCII particle (e.g. Korean 에서/을/를) or punctuation directly after extension
+            if after >= 128 || after == 46 || after == 44 || after == 59 || after == 58 || after == 41 || after == 93 || after == 33 || after == 63 {
+                trimEnd = endIdx
+                break
+            }
+        }
+    }
+    if trimEnd > 0 { return raw.slice(0, trimEnd) }
+    return raw
+}
+
 func resolveLocalImagePath(raw: str) -> str {
     s = raw.trim()
     if s == "" || s.startsWith("http://") || s.startsWith("https://") { return "" }
     if s.startsWith("file://") {
         s = s.slice(7, len(s))
     }
+    s = trimImageExtToken(s)
     if !isLocalImageExt(s) { return "" }
     if s.startsWith("~/") {
         h = os.env("HOME")
@@ -65,9 +88,11 @@ func classifyOutputImageLine(line: str) -> ImagePathLineResult {
     for i in range(len(parts)) {
         tok = stripTrailingPunct(parts[i].trim())
         if tok == "" { continue }
-        resolved = resolveLocalImagePath(tok)
+        trimmed = trimImageExtToken(tok)
+        resolved = resolveLocalImagePath(trimmed)
         if resolved != "" {
             found.push(resolved)
+            if len(trimmed) < len(tok) { nonImg += 1 }
         } else {
             nonImg += 1
         }

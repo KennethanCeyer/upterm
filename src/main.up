@@ -40,6 +40,13 @@ func appIconPresetIndex(name: str) -> int {
     return 0
 }
 
+func appIconNameFromPreset(preset: int) -> str {
+    if preset == 1 { return "terminal-box" }
+    if preset == 2 { return "window" }
+    if preset == 3 { return "ubuntu" }
+    return "up-mark"
+}
+
 func defaultHomeDir() -> str {
     h = os.env("HOME")
     if h != "" { return h }
@@ -48,7 +55,7 @@ func defaultHomeDir() -> str {
     return os.cwd()
 }
 
-func syncNativeAppState(app: UptermApp, explicitCwd: str) -> nil {
+func syncNativeAppState(app: UptermApp, explicitCwd: str, persistPath: str) -> nil {
     app.host.appReset()
     app.host.appSetCwd(explicitCwd)
     tIds = app.themes.listIds()
@@ -67,6 +74,26 @@ func syncNativeAppState(app: UptermApp, explicitCwd: str) -> nil {
     }
     app.host.appSetTheme(app.settings.themeId)
     app.host.appSetAppIcon(appIconPresetIndex(app.settings.appIcon), "")
+    # Enable persistence AFTER initial state sync so test runs (persistPath=="") never mutate user config
+    app.host.appSetConfigPath(persistPath)
+}
+
+func saveNativePrefsToSettings(app: UptermApp, cfgPath: str) -> nil {
+    sh = app.host.appGetDefaultShell()
+    if sh != "" {
+        app.settings.defaultShellId = sh
+        app.shells.setDefault(sh)
+    }
+    th = app.host.appGetTheme()
+    if th != "" && app.themes.has(th) {
+        app.settings.themeId = th
+    }
+    app.settings.appIcon = appIconNameFromPreset(app.host.appGetAppIcon())
+    fs = app.host.appGetFontSize()
+    if fs >= 9 && fs <= 36 {
+        app.settings.fontSize = fs
+    }
+    app.settings.saveToFile(cfgPath)
 }
 
 func printUptermHelp() -> nil {
@@ -102,8 +129,15 @@ func main() {
     }
 
     app = UptermApp(nativeHint, extDir)
-    app.settings.loadFromFile(defaultSettingsPath(), app.themes)
-    app.openNewTab(app.settings.defaultShellId, defaultHomeDir(), false)
+    cfgPath = defaultSettingsPath()
+    if app.settings.loadFromFile(cfgPath, app.themes) {
+        if app.settings.defaultShellId != "" {
+            app.shells.setDefault(app.settings.defaultShellId)
+        }
+    } else {
+        app.settings.defaultShellId = app.shells.defaultId
+    }
+    app.openNewTab(app.shells.defaultId, defaultHomeDir(), false)
 
     if len(args) >= 2 {
         cmd = args[1]
@@ -192,7 +226,7 @@ func main() {
             return
         }
         if cmd == "--native-test" || cmd == "--serve-test" {
-            syncNativeAppState(app, "")
+            syncNativeAppState(app, "", "")
             rc = app.host.appSmokeTest()
             print("upterm native GUI + direct PTY test | os=" + app.host.nativePlatform() + " | winAvail=" + str(app.host.windowAvailable()) + " | rc=" + str(rc))
             app.shutdown()
@@ -200,7 +234,7 @@ func main() {
             return
         }
         if cmd == "--capture-e2e" && len(args) >= 3 {
-            syncNativeAppState(app, "")
+            syncNativeAppState(app, "", "")
             rc = app.host.appCaptureE2e(args[2])
             print("upterm E2E visual capture | os=" + app.host.nativePlatform() + " | dir=" + args[2] + " | rc=" + str(rc))
             app.shutdown()
@@ -234,10 +268,12 @@ func main() {
     } else if len(args) >= 2 && !args[1].startsWith("-") && file.exists(args[1]) {
         launchCwd = args[1]
     }
-    syncNativeAppState(app, launchCwd)
+    syncNativeAppState(app, launchCwd, cfgPath)
     rc = app.host.appRun("upterm")
     if rc != 0 {
         print("upterm native window unavailable (rc=" + str(rc) + "); run with --help for CLI options")
+    } else {
+        saveNativePrefsToSettings(app, cfgPath)
     }
     app.shutdown()
 }

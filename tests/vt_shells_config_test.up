@@ -87,11 +87,14 @@ test "cross-platform shell profile discovery including zsh, bash, PowerShell, an
     assertTrue(len(mgr.commandForProfile(defProf.id)) > 0)
     assertEq(mgr.get("unknown-id").id, defProf.id)
 
-    # WSL UTF-16LE name sanitizer edge case
+    # WSL UTF-16LE name sanitizer edge case & default shell override persistence
     assertEq(shellCleanWslName("  Ubuntu-22.04 \r\n"), "Ubuntu-22.04")
     custom = ShellProfile("custom-sh", "Custom", "/bin/sh", "sh", "ri-terminal-line", true)
     mgr.register(custom)
     assertEq(mgr.get("custom-sh").name, "Custom")
+    assertTrue(mgr.setDefault("custom-sh"))
+    assertEq(mgr.defaultProfile().id, "custom-sh")
+    assertFalse(mgr.setDefault("nonexistent-shell"))
 }
 
 test "settings JSON persistence, normalization clamping, and extension flags" {

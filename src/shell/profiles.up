@@ -161,6 +161,15 @@ class ShellProfileManager {
         return this.defaultProfile()
     }
 
+    func setDefault(id: str) -> bool {
+        if id == "" || !this.byId.has(id) { return false }
+        this.defaultId = id
+        for i in range(len(this.profiles)) {
+            this.profiles[i].isDefault = (this.profiles[i].id == id)
+        }
+        return true
+    }
+
     func defaultProfile() -> ShellProfile {
         if this.defaultId != "" && this.byId.has(this.defaultId) {
             return this.byId[this.defaultId]
