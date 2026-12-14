@@ -21,13 +21,13 @@ export func getRouteMeta(route) {
     const p = normalizePath(route)
     if p === "/install" {
         return {
-            title: "Install — upterm",
+            title: "Install | upterm",
             description: "Install upterm via curl or wget, pin versions with UPTERM_REF, build from source alongside upkit, or verify Windows and Linux releases."
         }
     }
     if p === "/playground" {
         return {
-            title: "Interactive Preview — upterm",
+            title: "Interactive Preview | upterm",
             description: "Simulate upterm nested split panes, curated monochrome themes, shell profiles, @ inline commands, local LLM guardrails, inline media lightbox, and fuzzy history search."
         }
     }
@@ -36,18 +36,18 @@ export func getRouteMeta(route) {
         for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
             if DOC_CHAPTERS[i].slug === slug {
                 return {
-                    title: DOC_CHAPTERS[i].title + " — upterm Docs",
+                    title: DOC_CHAPTERS[i].title + " | upterm Docs",
                     description: DOC_CHAPTERS[i].description
                 }
             }
         }
         return {
-            title: "Documentation — upterm",
+            title: "Documentation | upterm",
             description: "Reference documentation for upterm shell profiles, nested split panes, 88 themes, inline @ commands, local LLM guardrails, native IME, and JS plugins."
         }
     }
     return {
-        title: "upterm — Native Minimalist Terminal for the up Ecosystem",
+        title: "upterm | Native Minimalist Terminal for the up Ecosystem",
         description: "A minimalist cross-platform terminal built on upkit with nested split panes, 88 live themes, inline media lightbox, a local LLM agent with safety guardrails, native IME, and JS @ command plugins."
     }
 }
