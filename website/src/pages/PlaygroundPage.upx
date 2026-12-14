@@ -1,0 +1,35 @@
+import { TerminalSimulator } from '../components/TerminalSimulator.upx'
+
+export func PlaygroundPage({ navigate }) {
+    const go = (e, path) => {
+        e.preventDefault()
+        navigate(path)
+    }
+
+    return <div className="section">
+        <div className="container">
+            <p className="section-eyebrow">Interactive Preview</p>
+            <h1 className="section-title">Terminal Workspace & @ Command Simulator</h1>
+            <p className="section-lead">
+                Explore upterm directly in the browser. Switch split layouts, monochrome palettes, and shell profiles, click quick @ commands or type your own, click inline media cards to open the zoomable lightbox, and press Ctrl+Shift+F for fuzzy command history search.
+            </p>
+
+            <TerminalSimulator compact={false} />
+
+            <div className="btn-row" style={{ marginTop: "32px" }}>
+                <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
+                    <i className="ri-download-line" aria-hidden="true" />
+                    <span>Install Native Binary</span>
+                </a>
+                <a href="/docs/agent-and-guardrail" className="btn-secondary" onClick={(e) => go(e, "/docs/agent-and-guardrail")}>
+                    <i className="ri-shield-check-line" aria-hidden="true" />
+                    <span>Read Agent & Guardrail Docs</span>
+                </a>
+                <a href="/docs/plugins-and-shortcuts" className="btn-secondary" onClick={(e) => go(e, "/docs/plugins-and-shortcuts")}>
+                    <i className="ri-keyboard-line" aria-hidden="true" />
+                    <span>Keyboard Shortcuts</span>
+                </a>
+            </div>
+        </div>
+    </div>
+}

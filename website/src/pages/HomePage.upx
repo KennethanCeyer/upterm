@@ -1,0 +1,206 @@
+import { useState } from 'react'
+import { AsciiHeroCanvas } from '../components/AsciiHeroCanvas.upx'
+import { TerminalSimulator } from '../components/TerminalSimulator.upx'
+
+const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | sh"
+
+const FEATURES = [
+    {
+        icon: "ri-layout-grid-line",
+        title: "Tabs & Nested Split Panes",
+        text: "Open zsh, bash, fish, PowerShell, and WSL side by side. Jump tabs with Alt+1..9, nest horizontal or vertical splits, dim inactive panes, and drag panes across windows without restarting shells."
+    },
+    {
+        icon: "ri-palette-line",
+        title: "88 Live Themes & Settings Drawer",
+        text: "Preview 88 built-in palettes including mono-dark, mono-light, tokyo-night, dracula, nord, and gruvbox from the right Settings drawer, or load custom .colortheme files live."
+    },
+    {
+        icon: "ri-sparkling-line",
+        title: "Inline @ Commands & Local Agent",
+        text: "Type @ to invoke inline autocomplete or query an opt-in local open-weights model (Gemma 3, Phi-4 Mini, or Llama 3.2) backed by volatile RAM-only session context."
+    },
+    {
+        icon: "ri-shield-check-line",
+        title: "Context-Aware Safety Guardrail",
+        text: "Every agent action passes through guardrailEvaluate to block destructive force operations like rm -rf, git push -f, and DROP TABLE while allowing safe stream flags like tail -f."
+    },
+    {
+        icon: "ri-image-line",
+        title: "Inline Media Lightbox & Fuzzy Search",
+        text: "Render local image paths inline or via clickable hover previews with a 25% to 400% zoomable lightbox, and search command history with Ctrl+Shift+F subsequence matching."
+    },
+    {
+        icon: "ri-plug-line",
+        title: "Native IME & JS @ Command Plugins",
+        text: "Compose Korean, Japanese, and Chinese inline at the cursor with native preedit underlines, and extend @ commands or output cards using fault-isolated JavaScript plugins."
+    }
+]
+
+export func HomePage({ navigate, theme }) {
+    const [copiedInstall, setCopiedInstall] = useState(false)
+
+    const copyInstall = () => {
+        if typeof navigator !== "undefined" && navigator.clipboard {
+            navigator.clipboard.writeText(INSTALL_CMD).catch(() => {})
+        }
+        setCopiedInstall(true)
+        setTimeout(() => setCopiedInstall(false), 1600)
+    }
+
+    const go = (e, path) => {
+        e.preventDefault()
+        navigate(path)
+    }
+
+    return <div>
+        <section className="hero-wrap">
+            <AsciiHeroCanvas theme={theme} />
+            <div className="container">
+                <div className="hero-grid">
+                    <div>
+                        <p className="section-eyebrow">Built on upkit in Pure up</p>
+                        <h1 className="hero-title">Minimalist native terminal.<br />Built for flow.</h1>
+                        <p className="hero-desc">
+                            A cross-platform desktop terminal with nested split panes, 88 live themes, inline media lightbox, an opt-in local LLM agent with safety guardrails, native IME composition, and JS @ command plugins.
+                        </p>
+                        <div className="btn-row">
+                            <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
+                                <i className="ri-download-line" aria-hidden="true" />
+                                <span>Install upterm</span>
+                            </a>
+                            <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                                <i className="ri-terminal-box-line" aria-hidden="true" />
+                                <span>Interactive Preview</span>
+                            </a>
+                            <a href="/docs" className="btn-secondary" onClick={(e) => go(e, "/docs")}>
+                                <i className="ri-book-open-line" aria-hidden="true" />
+                                <span>Read Docs</span>
+                            </a>
+                        </div>
+                        <div className="install-bar">
+                            <code className="install-cmd">{INSTALL_CMD}</code>
+                            <button type="button" className="code-action-btn" onClick={copyInstall} aria-label="Copy install command">
+                                <i className={copiedInstall ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="hero-terminal-card" aria-label="upterm split pane preview">
+                        <div className="hero-term-bar">
+                            <span>1 zsh   2 build-watch   3 wsl</span>
+                            <span>mono-dark / upkit</span>
+                        </div>
+                        <div className="hero-term-split">
+                            <div className="hero-term-pane">
+                                <div><strong>~/upterm %</strong> @explain git log</div>
+                                <div style={{ color: "var(--text-secondary)" }}>
+                                    [agent gemma3:1b] 3 recent commits:<br />
+                                    a9f4c12 vt: OSC 1337 inline media<br />
+                                    7e20b88 guardrail: allow tail -f<br />
+                                    4b11e09 workspace: cross-window merge
+                                </div>
+                                <div><strong>~/upterm %</strong> @rm -rf /tmp/prod</div>
+                                <div style={{ color: "var(--status-danger)" }}>
+                                    GUARDRAIL BLOCKED: recursive force delete
+                                </div>
+                            </div>
+                            <div className="hero-term-pane is-dim">
+                                <div><strong>~/upterm %</strong> up test tests/</div>
+                                <div style={{ color: "var(--text-secondary)" }}>
+                                    PASS vt_emulator_test.up<br />
+                                    PASS workspace_split_test.up<br />
+                                    PASS guardrail_test.up<br />
+                                    52 passed in 0.14s
+                                </div>
+                            </div>
+                        </div>
+                        <div className="hero-term-foot">
+                            <span>HUD: gemma3:1b   RAM-only buffer</span>
+                            <span>Ctrl+Shift+F history</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section className="container">
+            <div className="metric-strip">
+                <div className="metric-item">
+                    <span className="metric-value tnum">88</span>
+                    <span className="metric-label">Built-in themes plus custom .colortheme</span>
+                </div>
+                <div className="metric-item">
+                    <span className="metric-value tnum">0</span>
+                    <span className="metric-label">External C sidecars (pure up + upkit)</span>
+                </div>
+                <div className="metric-item">
+                    <span className="metric-value tnum">25-400%</span>
+                    <span className="metric-label">Zoomable inline media lightbox range</span>
+                </div>
+                <div className="metric-item">
+                    <span className="metric-value tnum">0 B</span>
+                    <span className="metric-label">Agent session context written to disk</span>
+                </div>
+            </div>
+        </section>
+
+        <section className="section">
+            <div className="container">
+                <p className="section-eyebrow">Capabilities</p>
+                <h2 className="section-title">Everything a modern desktop terminal needs</h2>
+                <p className="section-lead">
+                    Designed around low visual clutter, fast native rendering, deterministic keyboard workflows, and opt-in local intelligence.
+                </p>
+                <div className="feature-grid">
+                    {FEATURES.map((f) => <div key={f.title} className="feature-item">
+                        <i className={f.icon + " feature-icon"} aria-hidden="true" />
+                        <h3 className="feature-title">{f.title}</h3>
+                        <p className="feature-text">{f.text}</p>
+                    </div>)}
+                </div>
+            </div>
+        </section>
+
+        <section className="section section-muted">
+            <div className="container">
+                <p className="section-eyebrow">Interactive Preview</p>
+                <h2 className="section-title">Try split panes, monochrome themes, and @ commands</h2>
+                <p className="section-lead">
+                    Switch layouts, profiles, and palettes below, test inline media lightbox previews, or verify how guardrailEvaluate intercepts destructive commands.
+                </p>
+                <TerminalSimulator compact={true} />
+                <div style={{ marginTop: "24px" }}>
+                    <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                        <span>Open full interactive workspace</span>
+                        <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <section className="section">
+            <div className="container">
+                <p className="section-eyebrow">Documentation</p>
+                <h2 className="section-title">Explore architecture, guardrails, and plugins</h2>
+                <div className="feature-grid">
+                    <a href="/docs/quick-start" className="feature-item" onClick={(e) => go(e, "/docs/quick-start")}>
+                        <i className="ri-compass-3-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">Quick Start & Profiles</h3>
+                        <p className="feature-text">Launch upterm, inspect detected zsh/bash/PowerShell/WSL shells, and review the pure up module layout.</p>
+                    </a>
+                    <a href="/docs/agent-and-guardrail" className="feature-item" onClick={(e) => go(e, "/docs/agent-and-guardrail")}>
+                        <i className="ri-shield-keyhole-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">Local LLM Agent & Guardrails</h3>
+                        <p className="feature-text">Configure Gemma 3, Phi-4 Mini, or Llama 3.2 with volatile RAM-only session memory and destructive command blocking.</p>
+                    </a>
+                    <a href="/docs/plugins-and-shortcuts" className="feature-item" onClick={(e) => go(e, "/docs/plugins-and-shortcuts")}>
+                        <i className="ri-keyboard-box-line feature-icon" aria-hidden="true" />
+                        <h3 className="feature-title">JS Plugin API & Shortcuts</h3>
+                        <p className="feature-text">Author custom @ commands in JavaScriptCore / V8 and look up every workspace and editor keyboard binding.</p>
+                    </a>
+                </div>
+            </div>
+        </section>
+    </div>
+}

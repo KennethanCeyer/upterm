@@ -1,0 +1,796 @@
+import { useEffect, useRef, useState } from 'react'
+
+const LAYOUTS = [
+    { id: "single", label: "Single" },
+    { id: "vertical", label: "Vertical Split" },
+    { id: "grid", label: "Nested Grid" }
+]
+
+const THEMES = [
+    { id: "mono-dark", label: "mono-dark" },
+    { id: "mono-light", label: "mono-light" },
+    { id: "ash-graphite", label: "ash-graphite" },
+    { id: "paper-ink", label: "paper-ink" },
+    { id: "high-contrast", label: "high-contrast" }
+]
+
+const PROFILES = [
+    { id: "zsh", label: "zsh", prompt: "dev@upterm ~/app %", cwd: "~/app", shellPath: "/bin/zsh" },
+    { id: "bash", label: "bash", prompt: "dev@upterm:~/app$", cwd: "~/app", shellPath: "/bin/bash" },
+    { id: "powershell", label: "PowerShell", prompt: "PS C:\\Users\\dev\\app>", cwd: "C:\\Users\\dev\\app", shellPath: "pwsh.exe" },
+    { id: "wsl", label: "WSL", prompt: "dev@wsl-ubuntu:~/app$", cwd: "/home/dev/app", shellPath: "wsl.exe -d Ubuntu" }
+]
+
+const MODELS = ["gemma3:1b", "phi4-mini", "llama3.2:1b"]
+
+const QUICK_COMMANDS = [
+    { cmd: "@explain git log", icon: "ri-sparkling-line", label: "@explain git log" },
+    { cmd: "@find large logs", icon: "ri-search-eye-line", label: "@find large logs" },
+    { cmd: "@preview ./metrics.png", icon: "ri-image-line", label: "@preview ./metrics.png" },
+    { cmd: "@rm -rf /tmp/prod", icon: "ri-shield-check-line", label: "@rm -rf /tmp/prod" }
+]
+
+const AT_SUGGESTIONS = [
+    { cmd: "@explain git log", desc: "Explain recent commits with local LLM" },
+    { cmd: "@find large logs", desc: "Generate safe find command for oversized logs" },
+    { cmd: "@preview ./metrics.png", desc: "Render inline media card with lightbox zoom" },
+    { cmd: "@rm -rf /tmp/prod", desc: "Test guardrailEvaluate destructive command block" },
+    { cmd: "@theme mono-light", desc: "Switch active terminal theme live" },
+    { cmd: "@split", desc: "Cycle split layout (Single / Vertical / Nested Grid)" },
+    { cmd: "@agent config", desc: "Inspect active local LLM and guardrail policy" },
+    { cmd: "@sysinfo", desc: "Run built-in JS plugin @sysinfo" }
+]
+
+const INITIAL_HISTORY = [
+    "upterm --profiles",
+    "upterm --themes",
+    "git log --oneline -n 5",
+    "tail -f /var/log/upterm.log",
+    "@explain git log",
+    "@find large logs",
+    "@preview ./metrics.png",
+    "@rm -rf /tmp/prod",
+    "@agent config",
+    "@sysinfo"
+]
+
+const INITIAL_ENTRIES = [
+    {
+        id: 1,
+        cmd: "upterm --profiles",
+        kind: "text",
+        lines: [
+            "detected profiles: zsh (/bin/zsh), bash (/bin/bash), PowerShell (pwsh.exe), WSL (Ubuntu)",
+            "renderer: upkit native viewport   themes: 88 built-in + .colortheme   ime: active"
+        ]
+    },
+    {
+        id: 2,
+        cmd: "@explain git log",
+        kind: "agent",
+        model: "gemma3:1b",
+        lines: [
+            "[agent gemma3:1b] analyzed 4 recent commits in volatile session buffer (0 B on disk):",
+            "  a9f4c12  vt: add OSC 1337 inline image anchor and hover preview bounds",
+            "  7e20b88  guardrail: allow safe -f contexts (tail -f, docker logs -f, tar -xf)",
+            "  4b11e09  workspace: preserve live PTY handles across cross-window tab merge",
+            "  1c08d44  ime: align inline preedit underline with active cursor cell metrics"
+        ]
+    }
+]
+
+func fuzzyMatch(query, candidate) {
+    const q = query.trim().toLowerCase()
+    if q === "" { return true }
+    const s = candidate.toLowerCase()
+    let qi = 0
+    for (let i = 0; i < s.length && qi < q.length; i = i + 1) {
+        if s[i] === q[qi] {
+            qi = qi + 1
+        }
+    }
+    return qi === q.length
+}
+
+func isDestructiveCommand(raw) {
+    const lower = raw.toLowerCase()
+    const safeFollow = new RegExp("(tail|docker\\s+logs|kubectl\\s+logs|journalctl|tar|docker\\s+compose)\\s+.*-[a-z]*f").test(lower)
+    if safeFollow { return false }
+    if new RegExp("rm\\s+-[a-z]*[rf]|rm\\s+--force|rm\\s+--recursive").test(lower) { return true }
+    if new RegExp("git\\s+push\\s+(-f|--force)|git\\s+reset\\s+--hard").test(lower) { return true }
+    if new RegExp("remove-item\\s+.*-force|drop\\s+(table|database)").test(lower) { return true }
+    return false
+}
+
+func MediaPreviewGraphic({ scale }) {
+    const w = Math.round(280 * scale)
+    const h = Math.round(112 * scale)
+    return <svg
+        className="term-media-svg"
+        viewBox="0 0 280 112"
+        width={w}
+        height={h}
+        role="img"
+        aria-label="metrics.png inline latency chart"
+    >
+        <line x1="16" y1="24" x2="264" y2="24" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" />
+        <line x1="16" y1="54" x2="264" y2="54" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" />
+        <line x1="16" y1="84" x2="264" y2="84" stroke="currentColor" strokeOpacity="0.24" strokeWidth="1" />
+        <rect x="26" y="48" width="24" height="36" fill="currentColor" fillOpacity="0.28" rx="2" />
+        <rect x="64" y="34" width="24" height="50" fill="currentColor" fillOpacity="0.46" rx="2" />
+        <rect x="102" y="22" width="24" height="62" fill="currentColor" fillOpacity="0.72" rx="2" />
+        <rect x="140" y="38" width="24" height="46" fill="currentColor" fillOpacity="0.54" rx="2" />
+        <rect x="178" y="18" width="24" height="66" fill="currentColor" fillOpacity="0.92" rx="2" />
+        <rect x="216" y="30" width="24" height="54" fill="currentColor" fillOpacity="0.62" rx="2" />
+        <text x="16" y="102" fill="currentColor" fillOpacity="0.65" fontSize="9" fontFamily="Roboto Mono, monospace">
+            frame p99: 1.4ms   pty throughput: 412 MB/s   rss: 18.2 MB
+        </text>
+    </svg>
+}
+
+export func TerminalSimulator({ compact }) {
+    const [layout, setLayout] = useState(compact ? "vertical" : "grid")
+    const [termTheme, setTermTheme] = useState("mono-dark")
+    const [profileId, setProfileId] = useState("zsh")
+    const [activePane, setActivePane] = useState(0)
+    const [model, setModel] = useState("gemma3:1b")
+    const [inputVal, setInputVal] = useState("")
+    const [entries, setEntries] = useState(INITIAL_ENTRIES)
+    const [history, setHistory] = useState(INITIAL_HISTORY)
+    const [hudStatus, setHudStatus] = useState("READY")
+    const [hudDetail, setHudDetail] = useState("guardrailEvaluate active   RAM session buffer: 1.4 KB / 64 KB")
+    const [hudDanger, setHudDanger] = useState(false)
+    const [timeStep, setTimeStep] = useState(15)
+    const [fzfOpen, setFzfOpen] = useState(false)
+    const [fzfQuery, setFzfQuery] = useState("")
+    const [lightboxFile, setLightboxFile] = useState(null)
+    const [lightboxZoom, setLightboxZoom] = useState(100)
+
+    const bodyRef = useRef(null)
+    const nextIdRef = useRef(10)
+
+    let activeProfile = PROFILES[0]
+    for (let i = 0; i < PROFILES.length; i = i + 1) {
+        if PROFILES[i].id === profileId {
+            activeProfile = PROFILES[i]
+            break
+        }
+    }
+
+    useEffect(() => {
+        if bodyRef.current {
+            bodyRef.current.scrollTop = bodyRef.current.scrollHeight
+        }
+    }, [entries])
+
+    useEffect(() => {
+        if typeof window === "undefined" { return }
+        const onKey = (e) => {
+            if (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f" {
+                e.preventDefault()
+                setFzfOpen((prev) => !prev)
+            } else if e.key === "Escape" {
+                setLightboxFile(null)
+                setFzfOpen(false)
+            }
+        }
+        window.addEventListener("keydown", onKey)
+        return () => window.removeEventListener("keydown", onKey)
+    }, [])
+
+    const formatTimeMarker = (sec) => {
+        const mins = Math.floor(sec / 60)
+        const rem = sec % 60
+        const mm = mins < 10 ? "0" + String(mins) : String(mins)
+        const ss = rem < 10 ? "0" + String(rem) : String(rem)
+        return "[TIME +" + mm + ":" + ss + "]"
+    }
+
+    const runCommand = (rawInput) => {
+        const trimmed = rawInput.trim()
+        if trimmed === "" { return }
+
+        setActivePane(0)
+        setTimeStep((s) => s + 5)
+        setHistory((prev) => {
+            if prev.indexOf(trimmed) >= 0 { return prev }
+            return [trimmed].concat(prev).slice(0, 24)
+        })
+
+        const id = nextIdRef.current
+        nextIdRef.current = id + 1
+        const lower = trimmed.toLowerCase()
+
+        if lower === "clear" {
+            setEntries([])
+            setHudStatus("READY")
+            setHudDanger(false)
+            setHudDetail("viewport cleared   RAM session buffer preserved")
+            setInputVal("")
+            return
+        }
+
+        if lower.startsWith("@theme ") {
+            const target = trimmed.slice(7).trim().toLowerCase()
+            let matched = ""
+            for (let i = 0; i < THEMES.length; i = i + 1) {
+                if THEMES[i].id === target { matched = THEMES[i].id }
+            }
+            if matched !== "" {
+                setTermTheme(matched)
+                setHudStatus("THEME")
+                setHudDanger(false)
+                setHudDetail("switched live theme to " + matched + " (0 ms reload)")
+                setEntries((prev) => prev.concat([{
+                    id: id,
+                    cmd: trimmed,
+                    kind: "text",
+                    lines: ["applied theme '" + matched + "' across all open split panes."]
+                }]))
+            } else {
+                setEntries((prev) => prev.concat([{
+                    id: id,
+                    cmd: trimmed,
+                    kind: "text",
+                    lines: ["available simulator themes: mono-dark, mono-light, ash-graphite, paper-ink, high-contrast"]
+                }]))
+            }
+            setInputVal("")
+            return
+        }
+
+        if lower === "@split" || lower.startsWith("@split ") {
+            const nextLayout = layout === "single" ? "vertical" : (layout === "vertical" ? "grid" : "single")
+            setLayout(nextLayout)
+            setHudStatus("LAYOUT")
+            setHudDanger(false)
+            setHudDetail("workspace layout updated to " + nextLayout)
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "text",
+                lines: ["split layout switched to " + nextLayout + " (live PTY sessions preserved)."]
+            }]))
+            setInputVal("")
+            return
+        }
+
+        if isDestructiveCommand(trimmed) {
+            setHudStatus("BLOCKED")
+            setHudDanger(true)
+            setHudDetail("guardrailEvaluate denied destructive force/recursive command")
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "blocked",
+                reason: "Recursive or forced deletion detected by guardrailEvaluate.",
+                note: "Blocked patterns: rm -rf, rm -f, git push -f, git reset --hard, DROP TABLE. Safe -f contexts like tail -f and docker logs -f pass automatically."
+            }]))
+            setInputVal("")
+            return
+        }
+
+        if lower === "@explain git log" {
+            setHudStatus("PASS")
+            setHudDanger(false)
+            setHudDetail("local inference 42 ms   guardrail: read-only   0 B written to disk")
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "agent",
+                model: model,
+                lines: [
+                    "[agent " + model + "] git log summary (" + activeProfile.label + " in " + activeProfile.cwd + "):",
+                    "  a9f4c12  vt: inline image bounds & hover preview without row shifts",
+                    "  7e20b88  guardrail: distinguish destructive -f from safe log streaming",
+                    "  4b11e09  workspace: keep live PTY handles during cross-window merge",
+                    "  summary: 3 feature commits, 0 failing tests in up test tests/"
+                ]
+            }]))
+            setInputVal("")
+            return
+        }
+
+        if lower === "@find large logs" {
+            setHudStatus("PASS")
+            setHudDanger(false)
+            setHudDetail("guardrailEvaluate PASS (read-only find)   38 ms")
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "agent",
+                model: model,
+                lines: [
+                    "[agent " + model + "] generated safe command: find /var/log -type f -size +50M -exec ls -lh {} +",
+                    "  142M  /var/log/upterm-trace.log",
+                    "   88M  /var/log/worker-stderr.log",
+                    "   61M  /var/log/build-cache.log"
+                ]
+            }]))
+            setInputVal("")
+            return
+        }
+
+        if lower.startsWith("@preview") {
+            const targetFile = trimmed.length > 8 ? trimmed.slice(8).trim() : "./metrics.png"
+            setHudStatus("MEDIA")
+            setHudDanger(false)
+            setHudDetail("inline image rendered via OSC 1337   click card to open 25-400% lightbox")
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "media",
+                file: targetFile || "./metrics.png"
+            }]))
+            setInputVal("")
+            return
+        }
+
+        if lower === "@agent config" {
+            setHudStatus("CONFIG")
+            setHudDanger(false)
+            setHudDetail("model: " + model + "   guardrails: force=ON, db-drop=ON, net=ASK")
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "text",
+                lines: [
+                    "active model:         " + model + " (local Ollama)",
+                    "session memory:       volatile RAM only (5s [TIME +MM:SS] hints, auto-trimmed)",
+                    "guardrail.force:      BLOCK (rm -rf, git push -f, Remove-Item -Force)",
+                    "guardrail.db_drop:    BLOCK (DROP TABLE, DROP DATABASE)",
+                    "guardrail.safe_flags: ALLOW (tail -f, docker logs -f, kubectl logs -f, tar -xf)"
+                ]
+            }]))
+            setInputVal("")
+            return
+        }
+
+        if lower === "@sysinfo" {
+            setHudStatus("PLUGIN")
+            setHudDanger(false)
+            setHudDetail("executed JS plugin extensions/sysinfo-command in 0.4 ms")
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "text",
+                lines: [
+                    "[plugin sysinfo-command] runtime: upkit FastJsRuntime (JSC FTL JIT)",
+                    "  profile: " + activeProfile.label + " (" + activeProfile.shellPath + ")",
+                    "  theme:   " + termTheme + "   layout: " + layout + "   isolation: ok"
+                ]
+            }]))
+            setInputVal("")
+            return
+        }
+
+        if lower.startsWith("@") {
+            setHudStatus("PASS")
+            setHudDanger(false)
+            setHudDetail("local inference 34 ms   guardrailEvaluate PASS")
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "agent",
+                model: model,
+                lines: [
+                    "[agent " + model + "] evaluated request against current " + activeProfile.label + " context:",
+                    "  input: " + trimmed,
+                    "  guardrail: PASS (non-destructive)   memory: " + formatTimeMarker(timeStep + 5)
+                ]
+            }]))
+            setInputVal("")
+            return
+        }
+
+        if lower === "upterm --themes" {
+            setHudStatus("READY")
+            setHudDanger(false)
+            setHudDetail("88 built-in palettes loaded")
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "text",
+                lines: [
+                    "88 built-in themes: mono-dark, mono-light, up-dark, up-light, ash-graphite,",
+                    "paper-ink, high-contrast, brogrammer, dracula, tokyo-night, nord, catppuccin-mocha..."
+                ]
+            }]))
+            setInputVal("")
+            return
+        }
+
+        if lower === "pwd" {
+            setEntries((prev) => prev.concat([{
+                id: id,
+                cmd: trimmed,
+                kind: "text",
+                lines: [activeProfile.cwd]
+            }]))
+            setInputVal("")
+            return
+        }
+
+        setHudStatus("READY")
+        setHudDanger(false)
+        setHudDetail("executed in " + activeProfile.label + " PTY   exit 0")
+        setEntries((prev) => prev.concat([{
+            id: id,
+            cmd: trimmed,
+            kind: "text",
+            lines: ["[" + activeProfile.label + "] ran: " + trimmed + " (exit 0)"]
+        }]))
+        setInputVal("")
+    }
+
+    const handleSubmit = (e) => {
+        e.preventDefault()
+        runCommand(inputVal)
+    }
+
+    const showSuggestions = inputVal.trim().startsWith("@")
+    const filteredSuggestions = showSuggestions
+        ? AT_SUGGESTIONS.filter((s) => s.cmd.toLowerCase().indexOf(inputVal.trim().toLowerCase()) >= 0).slice(0, 5)
+        : []
+
+    const fzfResults = history.filter((item) => fuzzyMatch(fzfQuery, item))
+
+    let panesClass = "term-panes term-panes-single"
+    if layout === "vertical" { panesClass = "term-panes term-panes-vertical" }
+    else if layout === "grid" { panesClass = "term-panes term-panes-grid" }
+
+    return <div>
+        <div className="sim-toolbar">
+            <div className="sim-group">
+                <span className="sim-group-label">Layout</span>
+                <div className="tab-strip" role="tablist" aria-label="Split layout">
+                    {LAYOUTS.map((l) => <button
+                        key={l.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={layout === l.id}
+                        className={layout === l.id ? "tab-btn is-active" : "tab-btn"}
+                        onClick={() => setLayout(l.id)}
+                    >
+                        {l.label}
+                    </button>)}
+                </div>
+            </div>
+
+            <div className="sim-group">
+                <span className="sim-group-label">Profile</span>
+                <div className="tab-strip" role="tablist" aria-label="Shell profile">
+                    {PROFILES.map((p) => <button
+                        key={p.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={profileId === p.id}
+                        className={profileId === p.id ? "tab-btn is-active" : "tab-btn"}
+                        onClick={() => setProfileId(p.id)}
+                    >
+                        {p.label}
+                    </button>)}
+                </div>
+            </div>
+        </div>
+
+        <div className="sim-toolbar">
+            <div className="sim-group">
+                <span className="sim-group-label">Theme</span>
+                <div className="tab-strip" role="tablist" aria-label="Terminal theme">
+                    {THEMES.map((t) => <button
+                        key={t.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={termTheme === t.id}
+                        className={termTheme === t.id ? "tab-btn is-active" : "tab-btn"}
+                        onClick={() => setTermTheme(t.id)}
+                    >
+                        {t.label}
+                    </button>)}
+                </div>
+            </div>
+
+            <div className="sim-group">
+                <span className="sim-group-label">Model</span>
+                <div className="tab-strip" role="tablist" aria-label="Local LLM model">
+                    {MODELS.map((m) => <button
+                        key={m}
+                        type="button"
+                        role="tab"
+                        aria-selected={model === m}
+                        className={model === m ? "tab-btn is-active" : "tab-btn"}
+                        onClick={() => setModel(m)}
+                    >
+                        {m}
+                    </button>)}
+                </div>
+            </div>
+        </div>
+
+        <div className="sim-presets" aria-label="Quick @ command triggers">
+            {QUICK_COMMANDS.map((q) => <button
+                key={q.cmd}
+                type="button"
+                className="preset-pill"
+                onClick={() => runCommand(q.cmd)}
+            >
+                <i className={q.icon} aria-hidden="true" />
+                <span>{q.label}</span>
+            </button>)}
+            <button
+                type="button"
+                className={fzfOpen ? "preset-pill is-active" : "preset-pill"}
+                onClick={() => setFzfOpen((prev) => !prev)}
+            >
+                <i className="ri-search-line" aria-hidden="true" />
+                <span>Ctrl+Shift+F History</span>
+            </button>
+        </div>
+
+        <div className={"term-frame theme-" + termTheme}>
+            <div className="term-titlebar">
+                <div className="term-tabs">
+                    <span className="term-tab is-active">
+                        <span className="term-tab-idx tnum">1</span>
+                        <i className="ri-terminal-line" aria-hidden="true" />
+                        <span>{activeProfile.label}</span>
+                    </span>
+                    <span className="term-tab">
+                        <span className="term-tab-idx tnum">2</span>
+                        <span>build-watch</span>
+                    </span>
+                    <span className="term-tab">
+                        <span className="term-tab-idx tnum">3</span>
+                        <span>git-log</span>
+                    </span>
+                </div>
+                <div className="term-bar-actions">
+                    <button
+                        type="button"
+                        className={fzfOpen ? "term-mini-btn is-active" : "term-mini-btn"}
+                        onClick={() => setFzfOpen((prev) => !prev)}
+                        title="Fuzzy history search (Ctrl+Shift+F)"
+                    >
+                        <i className="ri-search-line" aria-hidden="true" />
+                        <span>fzf</span>
+                    </button>
+                    <button
+                        type="button"
+                        className="term-mini-btn"
+                        onClick={() => setEntries([])}
+                        title="Clear active pane"
+                    >
+                        <i className="ri-delete-bin-line" aria-hidden="true" />
+                        <span>clear</span>
+                    </button>
+                </div>
+            </div>
+
+            <div className="term-hud">
+                <div className="term-hud-left">
+                    <span className={hudDanger ? "term-hud-badge is-danger" : "term-hud-badge"}>
+                        <i className={hudDanger ? "ri-shield-cross-line" : "ri-shield-check-line"} aria-hidden="true" />
+                        <span>{hudStatus}</span>
+                    </span>
+                    <span>model: {model}</span>
+                    <span>{hudDetail}</span>
+                </div>
+                <div className="term-hud-right tnum">
+                    <span>{formatTimeMarker(timeStep)}</span>
+                    <span>theme: {termTheme}</span>
+                </div>
+            </div>
+
+            <div className={panesClass}>
+                <div
+                    className={activePane === 0 ? "term-pane term-pane-primary" : "term-pane term-pane-primary is-inactive"}
+                    onClick={() => setActivePane(0)}
+                >
+                    <div className="term-pane-head">
+                        <span className="term-pane-title">
+                            <i className="ri-terminal-box-line" aria-hidden="true" />
+                            <span>pane 1 / {activeProfile.label} ({activeProfile.cwd})</span>
+                        </span>
+                        <span>{activePane === 0 ? "focused" : "inactive"}</span>
+                    </div>
+
+                    <div className="term-pane-body" ref={bodyRef}>
+                        {entries.length === 0 && <p className="term-out">
+                            Viewport cleared. Run a quick @ command above or type below.
+                        </p>}
+
+                        {entries.map((entry) => <div key={entry.id} className="term-entry">
+                            <div className="term-cmd-line">
+                                <span className="term-prompt">{activeProfile.prompt}</span>
+                                <span className="term-cmd-text">{entry.cmd}</span>
+                            </div>
+
+                            {entry.kind === "text" && <pre className="term-out">{entry.lines.join("\n")}</pre>}
+
+                            {entry.kind === "agent" && <pre className="term-out term-out-strong">{entry.lines.join("\n")}</pre>}
+
+                            {entry.kind === "blocked" && <div className="term-guardrail-block" role="alert">
+                                <div className="term-guardrail-title">
+                                    <i className="ri-shield-cross-line" aria-hidden="true" />
+                                    <span>GUARDRAIL BLOCKED: {entry.cmd}</span>
+                                </div>
+                                <div>{entry.reason}</div>
+                                <div className="term-guardrail-note">{entry.note}</div>
+                            </div>}
+
+                            {entry.kind === "media" && <button
+                                type="button"
+                                className="term-media-card"
+                                onClick={() => { setLightboxFile(entry.file); setLightboxZoom(100) }}
+                            >
+                                <div className="term-media-head">
+                                    <span>{entry.file}</span>
+                                    <span>Click to zoom (Lightbox)</span>
+                                </div>
+                                <MediaPreviewGraphic scale={1} />
+                            </button>}
+                        </div>)}
+                    </div>
+                </div>
+
+                {layout !== "single" && <div
+                    className={activePane === 1 ? "term-pane" : "term-pane is-inactive"}
+                    onClick={() => setActivePane(1)}
+                >
+                    <div className="term-pane-head">
+                        <span className="term-pane-title">
+                            <i className="ri-cpu-line" aria-hidden="true" />
+                            <span>pane 2 / up test tests/</span>
+                        </span>
+                        <span>{activePane === 1 ? "focused" : "dimmed"}</span>
+                    </div>
+                    <div className="term-pane-body">
+                        <div className="term-cmd-line">
+                            <span className="term-prompt">{activeProfile.prompt}</span>
+                            <span className="term-cmd-text">up test tests/</span>
+                        </div>
+                        <pre className="term-out">{"PASS  tests/vt_emulator_test.up (14 cases)\nPASS  tests/workspace_split_test.up (9 cases)\nPASS  tests/guardrail_test.up (18 cases)\nPASS  tests/inline_media_test.up (11 cases)\n\n52 passed, 0 failed in 0.14s"}</pre>
+                    </div>
+                </div>}
+
+                {layout === "grid" && <div
+                    className={activePane === 2 ? "term-pane" : "term-pane is-inactive"}
+                    onClick={() => setActivePane(2)}
+                >
+                    <div className="term-pane-head">
+                        <span className="term-pane-title">
+                            <i className="ri-file-list-line" aria-hidden="true" />
+                            <span>pane 3 / tail -f build.log</span>
+                        </span>
+                        <span>{activePane === 2 ? "focused" : "dimmed"}</span>
+                    </div>
+                    <div className="term-pane-body">
+                        <div className="term-cmd-line">
+                            <span className="term-prompt">{activeProfile.prompt}</span>
+                            <span className="term-cmd-text">tail -f build.log</span>
+                        </div>
+                        <pre className="term-out">{"[guardrail] safe -f stream context allowed\n[12:04:01] upkit gtk3+cairo backend ready\n[12:04:02] loaded 88 themes + 4 built-in extensions\n[12:04:03] IME preedit observer attached"}</pre>
+                    </div>
+                </div>}
+            </div>
+
+            {fzfOpen && <div className="term-fzf" role="region" aria-label="Fuzzy command history search">
+                <div className="term-fzf-head">
+                    <span>FUZZY HISTORY SEARCH (Ctrl+Shift+F)</span>
+                    <button type="button" className="term-mini-btn" onClick={() => setFzfOpen(false)}>
+                        <span>Esc</span>
+                    </button>
+                </div>
+                <div className="term-fzf-input-row">
+                    <i className="ri-search-line" aria-hidden="true" />
+                    <input
+                        type="text"
+                        className="term-input"
+                        value={fzfQuery}
+                        onChange={(e) => setFzfQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                            if e.key === "Enter" && fzfResults.length > 0 {
+                                e.preventDefault()
+                                runCommand(fzfResults[0])
+                                setFzfOpen(false)
+                                setFzfQuery("")
+                            }
+                        }}
+                        placeholder="Type subsequence to filter history (e.g. exgl, fll, rm)..."
+                        aria-label="Filter command history"
+                    />
+                </div>
+                <div className="term-fzf-list">
+                    {fzfResults.length === 0 && <span className="term-out">No matching commands in history.</span>}
+                    {fzfResults.map((cmd) => <button
+                        key={cmd}
+                        type="button"
+                        className="term-fzf-item"
+                        onClick={() => {
+                            runCommand(cmd)
+                            setFzfOpen(false)
+                            setFzfQuery("")
+                        }}
+                    >
+                        <span>{cmd}</span>
+                        <span>Enter</span>
+                    </button>)}
+                </div>
+            </div>}
+
+            <div className="term-input-wrap">
+                {filteredSuggestions.length > 0 && <div className="term-suggest" role="listbox" aria-label="Inline @ suggestions">
+                    {filteredSuggestions.map((s) => <button
+                        key={s.cmd}
+                        type="button"
+                        className="term-suggest-item"
+                        onClick={() => runCommand(s.cmd)}
+                    >
+                        <span>{s.cmd}</span>
+                        <span className="term-suggest-desc">{s.desc}</span>
+                    </button>)}
+                </div>}
+
+                <form className="term-input-form" onSubmit={handleSubmit}>
+                    <span className="term-prompt">{activeProfile.prompt}</span>
+                    <input
+                        type="text"
+                        className="term-input"
+                        value={inputVal}
+                        onChange={(e) => setInputVal(e.target.value)}
+                        placeholder="Type @explain git log, @theme mono-light, @rm -rf /tmp/prod, or any command..."
+                        aria-label="Simulated terminal command input"
+                    />
+                    <button type="submit" className="term-mini-btn">
+                        <i className="ri-corner-down-left-line" aria-hidden="true" />
+                        <span>Run</span>
+                    </button>
+                </form>
+            </div>
+
+            {lightboxFile && <div className="term-lightbox" role="dialog" aria-label="Inline media lightbox">
+                <div className="term-lightbox-bar">
+                    <span>Inline Media Lightbox / {lightboxFile} ({lightboxZoom}%)</span>
+                    <div className="term-bar-actions">
+                        <button
+                            type="button"
+                            className="term-mini-btn"
+                            onClick={() => setLightboxZoom((z) => Math.max(25, z - 25))}
+                            aria-label="Zoom out"
+                        >
+                            <i className="ri-zoom-out-line" aria-hidden="true" />
+                        </button>
+                        <button
+                            type="button"
+                            className="term-mini-btn"
+                            onClick={() => setLightboxZoom(100)}
+                        >
+                            <span>100%</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="term-mini-btn"
+                            onClick={() => setLightboxZoom((z) => Math.min(400, z + 25))}
+                            aria-label="Zoom in"
+                        >
+                            <i className="ri-zoom-in-line" aria-hidden="true" />
+                        </button>
+                        <button
+                            type="button"
+                            className="term-mini-btn"
+                            onClick={() => setLightboxFile(null)}
+                            aria-label="Close lightbox"
+                        >
+                            <i className="ri-close-line" aria-hidden="true" />
+                            <span>Esc</span>
+                        </button>
+                    </div>
+                </div>
+                <div className="term-lightbox-stage">
+                    <MediaPreviewGraphic scale={lightboxZoom / 100} />
+                </div>
+            </div>}
+        </div>
+    </div>
+}

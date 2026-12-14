@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react'
+import { Header } from './components/Header.upx'
+import { Footer } from './components/Footer.upx'
+import { ScrollToTop } from './components/ScrollToTop.upx'
+import { HomePage } from './pages/HomePage.upx'
+import { DocsPage } from './pages/DocsPage.upx'
+import { PlaygroundPage } from './pages/PlaygroundPage.upx'
+import { InstallPage } from './pages/InstallPage.upx'
+import { DOC_CHAPTERS } from './data/docs.upx'
+
+func normalizePath(p) {
+    if !p || p === "" { return "/" }
+    const clean = p.split("?")[0].split("#")[0]
+    if clean.length > 1 && clean.endsWith("/") {
+        return clean.slice(0, clean.length - 1)
+    }
+    return clean
+}
+
+export func getRouteMeta(route) {
+    const p = normalizePath(route)
+    if p === "/install" {
+        return {
+            title: "Install — upterm",
+            description: "Install upterm via curl or wget, pin versions with UPTERM_REF, build from source alongside upkit, or verify Windows and Linux releases."
+        }
+    }
+    if p === "/playground" {
+        return {
+            title: "Interactive Preview — upterm",
+            description: "Simulate upterm nested split panes, curated monochrome themes, shell profiles, @ inline commands, local LLM guardrails, inline media lightbox, and fuzzy history search."
+        }
+    }
+    if p === "/docs" || p.startsWith("/docs/") {
+        const slug = p === "/docs" ? "quick-start" : p.slice(6)
+        for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
+            if DOC_CHAPTERS[i].slug === slug {
+                return {
+                    title: DOC_CHAPTERS[i].title + " — upterm Docs",
+                    description: DOC_CHAPTERS[i].description
+                }
+            }
+        }
+        return {
+            title: "Documentation — upterm",
+            description: "Reference documentation for upterm shell profiles, nested split panes, 88 themes, inline @ commands, local LLM guardrails, native IME, and JS plugins."
+        }
+    }
+    return {
+        title: "upterm — Native Minimalist Terminal for the up Ecosystem",
+        description: "A minimalist cross-platform terminal built on upkit with nested split panes, 88 live themes, inline media lightbox, a local LLM agent with safety guardrails, native IME, and JS @ command plugins."
+    }
+}
+
+export func App({ initialPath }) {
+    const [route, setRoute] = useState(() => {
+        if initialPath { return normalizePath(initialPath) }
+        if typeof window !== "undefined" { return normalizePath(window.location.pathname) }
+        return "/"
+    })
+    const [theme, setTheme] = useState("light")
+
+    useEffect(() => {
+        if typeof window === "undefined" { return }
+        const cur = document.documentElement.getAttribute("data-theme")
+        if cur === "dark" || cur === "light" {
+            setTheme(cur)
+        }
+        const onPop = () => {
+            setRoute(normalizePath(window.location.pathname))
+        }
+        window.addEventListener("popstate", onPop)
+        return () => window.removeEventListener("popstate", onPop)
+    }, [])
+
+    useEffect(() => {
+        if typeof document === "undefined" { return }
+        const meta = getRouteMeta(route)
+        document.title = meta.title
+    }, [route])
+
+    const toggleTheme = () => {
+        const next = theme === "dark" ? "light" : "dark"
+        setTheme(next)
+        if typeof document !== "undefined" {
+            document.documentElement.setAttribute("data-theme", next)
+        }
+        try {
+            localStorage.setItem("upterm-theme", next)
+        } catch (e) {}
+    }
+
+    const navigate = (nextPath) => {
+        const target = normalizePath(nextPath)
+        if typeof window !== "undefined" && window.location.pathname !== target {
+            window.history.pushState({}, "", target)
+            window.scrollTo(0, 0)
+        }
+        setRoute(target)
+    }
+
+    let page = <HomePage navigate={navigate} theme={theme} />
+    if route === "/install" {
+        page = <InstallPage navigate={navigate} />
+    } else if route === "/playground" {
+        page = <PlaygroundPage navigate={navigate} />
+    } else if route === "/docs" || route.startsWith("/docs/") {
+        const slug = route === "/docs" ? "quick-start" : route.slice(6)
+        page = <DocsPage slug={slug} navigate={navigate} />
+    }
+
+    return <div>
+        <Header route={route} navigate={navigate} theme={theme} toggleTheme={toggleTheme} />
+        <main>{page}</main>
+        <Footer navigate={navigate} />
+        <ScrollToTop />
+    </div>
+}

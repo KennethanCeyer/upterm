@@ -1,0 +1,96 @@
+import { CodeBlock } from '../components/CodeBlock.upx'
+
+const CURL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | sh"
+const WGET_CMD = "wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | sh"
+const PIN_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | UPTERM_REF=v0.1.0 UPTERM_INSTALL_DIR=~/.local/bin sh"
+const SOURCE_CMD = "git clone https://github.com/KennethanCeyer/upkit.git\ngit clone https://github.com/KennethanCeyer/upterm.git\ncd upterm\nup test tests/\nup lint src/ tests/\nup build -O2 -o upterm src/main.up"
+const LINUX_DEPS_CMD = "# Debian / Ubuntu\nsudo apt-get update && sudo apt-get install -y libgtk-3-0 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 libjavascriptcoregtk-4.1-0\n\n# Fedora / RHEL\nsudo dnf install -y gtk3 cairo pango gdk-pixbuf2 webkit2gtk4.1\n\n# Arch Linux\nsudo pacman -S --needed gtk3 cairo pango gdk-pixbuf2 webkit2gtk-4.1"
+const WIN_INSTALL_CMD = "# Verify SHA-256 checksum first\nGet-FileHash .\\dist\\windows-x64\\upterm.exe -Algorithm SHA256\nGet-Content .\\dist\\SHA256SUMS.txt\n\n# Unblock verified binary and run user-scoped installer (no Admin required)\nUnblock-File -Path .\\dist\\windows-x64\\upterm.exe\npowershell -ExecutionPolicy Bypass -File .\\scripts\\install_windows.ps1"
+
+export func InstallPage({ navigate }) {
+    const go = (e, path) => {
+        e.preventDefault()
+        navigate(path)
+    }
+
+    return <div className="section">
+        <div className="container" style={{ maxWidth: "880px" }}>
+            <p className="section-eyebrow">Install</p>
+            <h1 className="section-title">Install upterm</h1>
+            <p className="section-lead">
+                Requires up, Zig, and git for source installs, or grab a verified user-scoped release binary with zero root or Administrator privileges.
+            </p>
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Quick Install (curl)</h2>
+            <CodeBlock title="shell" lang="bash" code={CURL_CMD} />
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Quick Install (wget)</h2>
+            <CodeBlock title="shell" lang="bash" code={WGET_CMD} />
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Pin a Release & Custom Path</h2>
+            <p style={{ color: "var(--text-secondary)" }}>
+                Set <code>UPTERM_REF</code> to pin a release tag or branch, and <code>UPTERM_INSTALL_DIR</code> to choose the destination directory.
+            </p>
+            <CodeBlock title="shell" lang="bash" code={PIN_CMD} />
+
+            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Build from Source Alongside upkit</h2>
+            <p style={{ color: "var(--text-secondary)" }}>
+                upterm compiles as 100% pure up code with no custom C native build step. Clone <code>upkit</code> as a sibling directory, run tests and lint, then build the binary.
+            </p>
+            <CodeBlock title="shell" lang="bash" code={SOURCE_CMD} />
+
+            <h2 style={{ fontSize: "20px", marginTop: "40px" }}>Platform Notes</h2>
+            <div className="platform-grid">
+                <div className="platform-block">
+                    <h3>
+                        <i className="ri-apple-line" aria-hidden="true" />
+                        <span>macOS</span>
+                    </h3>
+                    <p>
+                        Uses native forkpty shells (zsh, bash, fish), native IME preedit composition, and in-process JavaScriptCore FTL JIT for extensions. Install via the one-line curl script or build from source.
+                    </p>
+                </div>
+                <div className="platform-block">
+                    <h3>
+                        <i className="ri-ubuntu-line" aria-hidden="true" />
+                        <span>Linux</span>
+                    </h3>
+                    <p>
+                        Dynamically loads GTK3, Cairo, Pango, GdkPixbuf, and JavaScriptCore at runtime with zero .so sidecar. Installs user-scoped to ~/.local with Wayland/X11 CSD support and automatic SELinux restorecon.
+                    </p>
+                </div>
+                <div className="platform-block">
+                    <h3>
+                        <i className="ri-windows-line" aria-hidden="true" />
+                        <span>Windows</span>
+                    </h3>
+                    <p>
+                        Ships as a single self-contained upterm.exe with embedded asInvoker manifest and ConPTY support for PowerShell 7, cmd.exe, and WSL. Verify SHA256SUMS.txt before unblocking Mark of the Web.
+                    </p>
+                </div>
+            </div>
+
+            <h2 style={{ fontSize: "20px", marginTop: "36px" }}>Linux Runtime Libraries</h2>
+            <p style={{ color: "var(--text-secondary)" }}>
+                Install standard desktop runtime libraries if not already present on your distribution. If an older compositor clips CSD drag handles, launch with <code>GDK_BACKEND=x11 upterm</code>.
+            </p>
+            <CodeBlock title="linux runtime deps" lang="bash" code={LINUX_DEPS_CMD} />
+
+            <h2 style={{ fontSize: "20px", marginTop: "36px" }}>Windows Verification & User-Scoped Install</h2>
+            <p style={{ color: "var(--text-secondary)" }}>
+                Inspect checksums against <code>SHA256SUMS.txt</code>, clear <code>Zone.Identifier</code> only on verified executables, and install into <code>%LOCALAPPDATA%\upterm</code> without Administrator privileges.
+            </p>
+            <CodeBlock title="PowerShell" lang="powershell" code={WIN_INSTALL_CMD} />
+
+            <div className="btn-row" style={{ marginTop: "36px" }}>
+                <a href="/docs/quick-start" className="btn-primary" onClick={(e) => go(e, "/docs/quick-start")}>
+                    <span>Continue to Quick Start</span>
+                    <i className="ri-arrow-right-line" aria-hidden="true" />
+                </a>
+                <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                    <span>Open Interactive Preview</span>
+                </a>
+            </div>
+        </div>
+    </div>
+}
