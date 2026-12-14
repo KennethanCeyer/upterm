@@ -174,6 +174,7 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
     <span class="drawer-lbl">Shortcuts</span>
     <div class="kbd-list">
       <span>New Tab</span><span class="kbd">Ctrl+T</span>
+      <span>Reopen Closed</span><span class="kbd">Ctrl+Shift+T</span>
       <span>Close Pane</span><span class="kbd">Ctrl+W</span>
       <span>Split Right</span><span class="kbd">Ctrl+D</span>
       <span>Split Down</span><span class="kbd">Ctrl+Shift+D</span>
@@ -217,6 +218,8 @@ const APP_ICONS = {
   'ubuntu': "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230B0B0C'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23F4F4F5' stroke-width='2.2'/%3E%3Ccircle cx='16' cy='8' r='2' fill='%23F4F4F5'/%3E%3Ccircle cx='9' cy='20' r='2' fill='%23F4F4F5'/%3E%3Ccircle cx='23' cy='20' r='2' fill='%23F4F4F5'/%3E%3C/svg%3E"
 };
 
+const SUSPEND_GRACE_MS = 5000;
+const suspendedStack = [];
 let tabs = [], activeTabId = '', activePaneId = '', seq = 1, lbZoom = 100, currentFontSize = 13;
 let defaultShellId = (SHELLS.find(s => s.isDefault) || SHELLS[0] || { id: 'sh' }).id;
 let agentReady = false, agentOperating = false, pendingQuestion = '', sessionMem = [], memStart = Date.now(), lastBucket = -1;
@@ -422,7 +425,19 @@ async function sendPty(pane, data) {
 
 async function closePty(sid) {
   if (sid <= 0) return;
-  try { await fetch('/api/pty/close?sid=' + sid, { method: 'POST' }); } catch (_) {}
+  try { await fetch('/api/pty/close?sid=' + sid, { method: 'POST', keepalive: true }); } catch (_) {}
+}
+
+function purgeAllSuspended() {
+  while (suspendedStack.length > 0) {
+    const entry = suspendedStack.pop();
+    if (entry.timer) clearTimeout(entry.timer);
+    if (entry.kind === 'tab' && entry.tab) {
+      for (const p of entry.tab.panes) closePty(p.sid);
+    } else if (entry.kind === 'pane' && entry.pane) {
+      closePty(entry.pane.sid);
+    }
+  }
 }
 
 async function handleAtCommand(pane, raw) {
@@ -670,14 +685,27 @@ async function closePane(paneId) {
   if (!tab) return;
   const idx = tab.panes.findIndex(p => p.id === paneId);
   if (idx < 0) return;
-  const p = tab.panes[idx];
-  await closePty(p.sid);
-  if (p.el) p.el.remove();
-  tab.panes.splice(idx, 1);
-  if (tab.panes.length === 0) {
+  if (tab.panes.length === 1) {
     await closeTab(tab.id);
     return;
   }
+  const p = tab.panes[idx];
+  if (p.el) p.el.remove();
+  tab.panes.splice(idx, 1);
+  const entry = {
+    kind: 'pane',
+    tabId: tab.id,
+    paneIndex: idx,
+    splitDir: tab.splitDir,
+    pane: p,
+    timer: null
+  };
+  entry.timer = setTimeout(() => {
+    const si = suspendedStack.indexOf(entry);
+    if (si >= 0) suspendedStack.splice(si, 1);
+    closePty(entry.pane.sid);
+  }, SUSPEND_GRACE_MS);
+  suspendedStack.push(entry);
   renderTabs();
   focusPane(tab.panes[Math.max(0, idx - 1)]);
 }
@@ -686,21 +714,64 @@ async function closeTab(tabId) {
   const idx = tabs.findIndex(t => t.id === tabId);
   if (idx < 0) return;
   const tab = tabs[idx];
-  for (const p of tab.panes) await closePty(p.sid);
   tab.viewEl.remove();
   tabs.splice(idx, 1);
+  const entry = {
+    kind: 'tab',
+    tabIndex: idx,
+    tab: tab,
+    timer: null
+  };
+  entry.timer = setTimeout(() => {
+    const si = suspendedStack.indexOf(entry);
+    if (si >= 0) suspendedStack.splice(si, 1);
+    for (const p of entry.tab.panes) closePty(p.sid);
+  }, SUSPEND_GRACE_MS);
+  suspendedStack.push(entry);
   if (tabs.length === 0) {
     await createTab(defaultShellId);
     return;
   }
   if (activeTabId === tabId) {
-    const next = tabs[Math.max(0, idx - 1)];
+    const next = tabs[Math.max(0, Math.min(idx, tabs.length - 1))];
     activeTabId = next.id;
     renderTabs();
     focusPane(next.panes[0]);
   } else {
     renderTabs();
   }
+}
+
+function reopenLastClosed() {
+  if (suspendedStack.length === 0) return false;
+  const entry = suspendedStack.pop();
+  if (entry.timer) clearTimeout(entry.timer);
+  if (entry.kind === 'tab' && entry.tab) {
+    const tab = entry.tab;
+    document.getElementById('workspaceHost').appendChild(tab.viewEl);
+    const insIdx = Math.max(0, Math.min(entry.tabIndex, tabs.length));
+    tabs.splice(insIdx, 0, tab);
+    activeTabId = tab.id;
+    renderTabs();
+    const targetPane = tab.panes.find(p => p.id === activePaneId) || tab.panes[0];
+    focusPane(targetPane);
+    return true;
+  }
+  if (entry.kind === 'pane' && entry.pane) {
+    const tab = tabs.find(t => t.id === entry.tabId) || getActiveTab();
+    if (!tab) return false;
+    const p = entry.pane;
+    const insIdx = Math.max(0, Math.min(entry.paneIndex, tab.panes.length));
+    tab.panes.splice(insIdx, 0, p);
+    if (entry.splitDir) tab.splitDir = entry.splitDir;
+    const refNode = tab.viewEl.children[insIdx] || null;
+    tab.viewEl.insertBefore(p.el, refNode);
+    activeTabId = tab.id;
+    renderTabs();
+    focusPane(p);
+    return true;
+  }
+  return false;
 }
 
 async function pollPanes() {
@@ -808,10 +879,13 @@ async function pollPanes() {
     if (mod && !e.shiftKey && k === 'd') { e.preventDefault(); recordMem('keybind', 'pane:splitRight'); await splitActiveTab('row'); return; }
     if (mod && e.shiftKey && k === 'd') { e.preventDefault(); recordMem('keybind', 'pane:splitDown'); await splitActiveTab('col'); return; }
     if (mod && !e.shiftKey && k === 't') { e.preventDefault(); recordMem('keybind', 'tab:new'); await createTab(defaultShellId); return; }
+    if (mod && e.shiftKey && k === 't') { e.preventDefault(); recordMem('keybind', 'tab:reopen'); reopenLastClosed(); return; }
     if (mod && !e.shiftKey && k === 'w') { e.preventDefault(); const p = getActivePane(); if (p) await closePane(p.id); return; }
     if (mod && e.key === ',') { e.preventDefault(); document.getElementById('drawer').classList.toggle('open'); return; }
     if (mod && e.shiftKey && k === 'l') { e.preventDefault(); applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'mono-light' : 'mono-dark'); return; }
   });
+
+  window.addEventListener('beforeunload', () => { purgeAllSuspended(); });
 
   await createTab(defaultShellId);
   setInterval(pollPanes, 90);

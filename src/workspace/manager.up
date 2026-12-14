@@ -40,6 +40,142 @@ class WorkspaceTab {
     }
 }
 
+class SplitParentMeta {
+    axis: str
+    ratio: float
+    siblingPaneId: str
+    wasFirst: bool
+
+    func init(axis: str, ratio: float, siblingPaneId: str, wasFirst: bool) {
+        this.axis = axis
+        this.ratio = ratio
+        this.siblingPaneId = siblingPaneId
+        this.wasFirst = wasFirst
+    }
+}
+
+class DetachedTab {
+    tab: WorkspaceTab
+    panes: list<WorkspacePane>
+    index: int
+
+    func init(tab: WorkspaceTab, panes: list<WorkspacePane>, index: int) {
+        this.tab = tab
+        this.panes = panes
+        this.index = index
+    }
+}
+
+class DetachedPane {
+    pane: WorkspacePane
+    tabId: str
+    wasLastPane: bool
+    detachedTab: DetachedTab?
+    parentMeta: SplitParentMeta?
+
+    func init(pane: WorkspacePane, tabId: str, wasLastPane: bool, detachedTab: DetachedTab?, parentMeta: SplitParentMeta?) {
+        this.pane = pane
+        this.tabId = tabId
+        this.wasLastPane = wasLastPane
+        this.detachedTab = detachedTab
+        this.parentMeta = parentMeta
+    }
+}
+
+func cloneWorkspacePane(p: WorkspacePane) -> WorkspacePane {
+    return WorkspacePane(p.id, p.tabId, p.title, p.profileId, p.cwd)
+}
+
+func cloneSplitNode(node: SplitNode) -> SplitNode {
+    if node.isLeaf {
+        leaf = SplitNode(node.id, node.paneId)
+        leaf.axis = node.axis
+        leaf.ratio = node.ratio
+        leaf.minPanePx = node.minPanePx
+        return leaf
+    }
+    firstClone = SplitNode("empty-first", "")
+    if !isNil(node.first) { firstClone = cloneSplitNode(expect(node.first, "first")) }
+    secondClone = SplitNode("empty-second", "")
+    if !isNil(node.second) { secondClone = cloneSplitNode(expect(node.second, "second")) }
+    b = splitMakeBranch(node.id, node.axis, node.ratio, firstClone, secondClone)
+    b.minPanePx = node.minPanePx
+    return b
+}
+
+func cloneWorkspaceTab(t: WorkspaceTab) -> WorkspaceTab {
+    firstPid = splitFirstLeafId(t.rootSplit)
+    copy = WorkspaceTab(t.id, t.title, t.icon, firstPid)
+    copy.customTitle = t.customTitle
+    copy.autoTitled = t.autoTitled
+    copy.rootSplit = cloneSplitNode(t.rootSplit)
+    copy.activePaneId = t.activePaneId
+    copy.zoomedPaneId = t.zoomedPaneId
+    return copy
+}
+
+func splitFirstLeafId(node: SplitNode) -> str {
+    if node.isLeaf { return node.paneId }
+    if !isNil(node.first) {
+        id = splitFirstLeafId(expect(node.first, "first"))
+        if id != "" { return id }
+    }
+    if !isNil(node.second) {
+        return splitFirstLeafId(expect(node.second, "second"))
+    }
+    return ""
+}
+
+func splitFindParentMeta(node: SplitNode, targetPaneId: str) -> SplitParentMeta? {
+    if node.isLeaf { return nil }
+    if !isNil(node.first) {
+        f = expect(node.first, "first")
+        if f.isLeaf && f.paneId == targetPaneId {
+            sibId = ""
+            if !isNil(node.second) {
+                sibId = splitFirstLeafId(expect(node.second, "second"))
+            }
+            return SplitParentMeta(node.axis, node.ratio, sibId, true)
+        }
+        sub = splitFindParentMeta(f, targetPaneId)
+        if !isNil(sub) { return sub }
+    }
+    if !isNil(node.second) {
+        s = expect(node.second, "second")
+        if s.isLeaf && s.paneId == targetPaneId {
+            sibId = ""
+            if !isNil(node.first) {
+                sibId = splitFirstLeafId(expect(node.first, "first"))
+            }
+            return SplitParentMeta(node.axis, node.ratio, sibId, false)
+        }
+        sub = splitFindParentMeta(s, targetPaneId)
+        if !isNil(sub) { return sub }
+    }
+    return nil
+}
+
+func splitReplaceLeafWithRatio(node: SplitNode, targetPaneId: str, branchId: str, axis: str, ratio: float, newPaneId: str, placeNewFirst: bool) -> SplitNode {
+    if node.isLeaf {
+        if node.paneId == targetPaneId {
+            targetLeaf = SplitNode("leaf-" + targetPaneId, targetPaneId)
+            newLeaf = SplitNode("leaf-" + newPaneId, newPaneId)
+            if placeNewFirst {
+                return splitMakeBranch(branchId, axis, ratio, newLeaf, targetLeaf)
+            }
+            return splitMakeBranch(branchId, axis, ratio, targetLeaf, newLeaf)
+        }
+        return node
+    }
+    if !isNil(node.first) {
+        node.first = splitReplaceLeafWithRatio(expect(node.first, "first"), targetPaneId, branchId, axis, ratio, newPaneId, placeNewFirst)
+    }
+    if !isNil(node.second) {
+        node.second = splitReplaceLeafWithRatio(expect(node.second, "second"), targetPaneId, branchId, axis, ratio, newPaneId, placeNewFirst)
+    }
+    return node
+}
+
 func splitFindLeafDepth(node: SplitNode, targetPaneId: str, depth: int) -> int {
     if node.isLeaf {
         if node.paneId == targetPaneId { return depth }
@@ -295,6 +431,55 @@ class WorkspaceManager {
         return true
     }
 
+    func detachTab(tabId: str) -> DetachedTab? {
+        idx = -1
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == tabId { idx = i }
+        }
+        if idx < 0 { return nil }
+        tab = this.tabs[idx]
+        tabCopy = cloneWorkspaceTab(tab)
+        pids = list<str>()
+        splitCollectPaneIds(tab.rootSplit, pids)
+        detachedPanes = list<WorkspacePane>()
+        for i in range(len(pids)) {
+            pid = pids[i]
+            if this.panes.has(pid) {
+                detachedPanes.push(cloneWorkspacePane(this.panes[pid]))
+                this.panes.delete(pid)
+            }
+        }
+        this.tabs.remove(idx)
+        if len(this.tabs) == 0 {
+            this.activeTabId = ""
+        } else if this.activeTabId == tabId {
+            newIdx = min(idx, len(this.tabs) - 1)
+            this.activeTabId = this.tabs[newIdx].id
+        }
+        return DetachedTab(tabCopy, detachedPanes, idx)
+    }
+
+    func restoreTab(tab: WorkspaceTab, panes: list<WorkspacePane>, index: int) -> bool {
+        if len(this.tabs) >= 256 { return false }
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == tab.id { return false }
+        }
+        tabCopy = cloneWorkspaceTab(tab)
+        for i in range(len(panes)) {
+            p = cloneWorkspacePane(panes[i])
+            p.tabId = tabCopy.id
+            this.panes[p.id] = p
+        }
+        insIdx = clamp(index, 0, len(this.tabs))
+        if insIdx >= len(this.tabs) {
+            this.tabs.push(tabCopy)
+        } else {
+            this.tabs.insert(insIdx, tabCopy)
+        }
+        this.activeTabId = tabCopy.id
+        return true
+    }
+
     func canSplitActivePane(axis: str, bounds: Rect) -> bool {
         tOpt = this.activeTab()
         if isNil(tOpt) { return false }
@@ -351,6 +536,111 @@ class WorkspaceManager {
             tab.activePaneId = pids[0]
         }
         return true
+    }
+
+    func detachPane(paneId: str) -> DetachedPane? {
+        if !this.panes.has(paneId) { return nil }
+        paneCopy = cloneWorkspacePane(this.panes[paneId])
+        tabIdx = -1
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == paneCopy.tabId { tabIdx = i }
+        }
+        if tabIdx < 0 {
+            for i in range(len(this.tabs)) {
+                if splitFindLeafDepth(this.tabs[i].rootSplit, paneId, 0) >= 0 { tabIdx = i }
+            }
+        }
+        if tabIdx < 0 { return nil }
+        tab = this.tabs[tabIdx]
+        tabId = tab.id
+        pids = list<str>()
+        splitCollectPaneIds(tab.rootSplit, pids)
+        if len(pids) <= 1 {
+            dt = this.detachTab(tabId)
+            return DetachedPane(paneCopy, tabId, true, dt, nil)
+        }
+        meta = splitFindParentMeta(tab.rootSplit, paneId)
+        newRoot = splitRemoveLeaf(tab.rootSplit, paneId)
+        this.panes.delete(paneId)
+        if isNil(newRoot) {
+            dt = this.detachTab(tabId)
+            return DetachedPane(paneCopy, tabId, true, dt, meta)
+        }
+        tab.rootSplit = expect(newRoot, "split root")
+        if tab.zoomedPaneId == paneId { tab.zoomedPaneId = "" }
+        remPids = list<str>()
+        splitCollectPaneIds(tab.rootSplit, remPids)
+        if tab.activePaneId == paneId && len(remPids) > 0 {
+            if !isNil(meta) {
+                sibId = expect(meta, "meta").siblingPaneId
+                if sibId != "" && this.panes.has(sibId) {
+                    tab.activePaneId = sibId
+                } else {
+                    tab.activePaneId = remPids[0]
+                }
+            } else {
+                tab.activePaneId = remPids[0]
+            }
+        }
+        return DetachedPane(paneCopy, tabId, false, nil, meta)
+    }
+
+    func restorePaneWithOrder(tabId: str, pane: WorkspacePane, siblingPaneId: str, axis: str, ratio: float, wasFirst: bool) -> bool {
+        paneCopy = cloneWorkspacePane(pane)
+        targetIdx = -1
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == tabId { targetIdx = i }
+        }
+        if targetIdx < 0 {
+            for i in range(len(this.tabs)) {
+                if this.tabs[i].id == this.activeTabId { targetIdx = i }
+            }
+        }
+        if targetIdx < 0 && len(this.tabs) > 0 {
+            targetIdx = 0
+        }
+        if targetIdx < 0 {
+            newTabId = tabId
+            if newTabId == "" {
+                newTabId = "tab-" + str(this.nextTabSeq)
+                this.nextTabSeq += 1
+            }
+            newTab = WorkspaceTab(newTabId, paneCopy.title, "ri-terminal-box-line", paneCopy.id)
+            paneCopy.tabId = newTab.id
+            this.panes[paneCopy.id] = paneCopy
+            this.tabs.push(newTab)
+            this.activeTabId = newTab.id
+            return true
+        }
+        tab = this.tabs[targetIdx]
+        anchorId = ""
+        if siblingPaneId != "" && splitFindLeafDepth(tab.rootSplit, siblingPaneId, 0) >= 0 {
+            anchorId = siblingPaneId
+        } else if tab.activePaneId != "" && splitFindLeafDepth(tab.rootSplit, tab.activePaneId, 0) >= 0 {
+            anchorId = tab.activePaneId
+        } else {
+            anchorId = splitFirstLeafId(tab.rootSplit)
+        }
+        if anchorId == "" { return false }
+        branchId = "split-" + str(this.nextBranchSeq)
+        this.nextBranchSeq += 1
+        ax = axis
+        if ax != SplitAxis.Horizontal && ax != SplitAxis.Vertical {
+            ax = SplitAxis.Horizontal
+        }
+        r = clamp(ratio, 0.1, 0.9)
+        paneCopy.tabId = tab.id
+        paneId = paneCopy.id
+        this.panes[paneId] = paneCopy
+        tab.rootSplit = splitReplaceLeafWithRatio(tab.rootSplit, anchorId, branchId, ax, r, paneId, wasFirst)
+        tab.activePaneId = paneId
+        tab.zoomedPaneId = ""
+        this.activeTabId = tab.id
+        return true
+    }
+
+    func restorePane(tabId: str, pane: WorkspacePane, siblingPaneId: str, axis: str, ratio: float) -> bool {
+        return this.restorePaneWithOrder(tabId, pane, siblingPaneId, axis, ratio, false)
     }
 
     func paneIdsInActiveTab() -> list<str> {

@@ -13,6 +13,7 @@ class TerminalSession {
     vt: VtEmulator
     ptySid: int
     running: bool
+    suspended: bool
     exitCodeVal: int
     lastOutputAtMs: int
 
@@ -26,6 +27,7 @@ class TerminalSession {
         this.vt.cwd = this.cwd
         this.ptySid = -1
         this.running = false
+        this.suspended = false
         this.exitCodeVal = 0
         this.lastOutputAtMs = 0
     }
@@ -57,7 +59,7 @@ class TerminalSession {
     }
 
     func pollOutput(host: NativeHost) -> str {
-        if this.ptySid <= 0 { return "" }
+        if this.suspended || this.ptySid <= 0 { return "" }
         chunk = host.ptyRead(this.ptySid)
         if len(chunk) > 0 {
             this.vt.feed(chunk)
@@ -83,5 +85,6 @@ class TerminalSession {
             this.ptySid = -1
         }
         this.running = false
+        this.suspended = false
     }
 }

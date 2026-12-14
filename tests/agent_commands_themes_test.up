@@ -235,8 +235,11 @@ test "ephemeral in-memory LLM session context: 5s time hinting, byte cutoff, key
     assertTrue(histReply.contains("[input] git status"))
     assertTrue(histReply.contains("[keybind] palette:toggle"))
 
-    # Closing pane destroys ephemeral session memory immediately
-    app.closePane(pid)
+    # Closing pane suspends it for the 5s grace window, then destroys ephemeral session memory on expiry
+    assertTrue(app.closePaneAt(pid, 10000))
+    assertTrue(app.sessionMemories.has(pid))
+    assertTrue(app.sessions[pid].suspended)
+    assertEq(app.sweepExpiredSuspended(15000), 1)
     assertFalse(app.sessionMemories.has(pid))
     app.shutdown()
 }

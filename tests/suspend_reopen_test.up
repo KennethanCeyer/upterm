@@ -1,0 +1,239 @@
+# upterm/tests/suspend_reopen_test.up - Unit and E2E tests for 5-second tab & split-pane suspend and Ctrl+Shift+T reopen
+
+import time
+import Rect, SplitAxis from upkit.core.layout
+import makeKeyEvent from upkit.core.events
+import platformClipboardFromDataUri from upkit.platform.platform
+import WorkspaceManager from src.workspace.manager
+import UptermApp from src.app.upterm_app
+
+test "WorkspaceManager detach/restore preserves tab index, split axis, ratio, and sibling order" {
+    ws = WorkspaceManager()
+    t1 = ws.createTab("zsh", "Tab 1", "ri-terminal-box-line", "/tmp")
+    t2 = ws.createTab("bash", "Tab 2", "ri-terminal-line", "/tmp")
+    t3 = ws.createTab("sh", "Tab 3", "ri-terminal-line", "/tmp")
+    assertEq(len(ws.tabs), 3)
+
+    # Detach middle tab (index 1) and restore it back at index 1
+    dtOpt = ws.detachTab(t2.id)
+    assertTrue(isSome(dtOpt))
+    dt = expect(dtOpt, "detached tab")
+    assertEq(dt.index, 1)
+    assertEq(len(ws.tabs), 2)
+    assertFalse(ws.panes.has(t2.activePaneId))
+
+    assertTrue(ws.restoreTab(dt.tab, dt.panes, dt.index))
+    assertEq(len(ws.tabs), 3)
+    assertEq(ws.tabs[1].id, t2.id)
+    assertEq(ws.activeTabId, t2.id)
+    assertTrue(ws.panes.has(t2.activePaneId))
+
+    # Split t2 horizontally with custom ratio 0.35, then detach first pane and restore with order
+    pLeft = t2.activePaneId
+    pRight = ws.splitActivePane(SplitAxis.Horizontal, "bash", "Right", "/tmp")
+    assertTrue(ws.resizeBranch("split-1", 0.35))
+    dpOpt = ws.detachPane(pLeft)
+    assertTrue(isSome(dpOpt))
+    dp = expect(dpOpt, "detached pane")
+    assertFalse(dp.wasLastPane)
+    assertTrue(isSome(dp.parentMeta))
+    meta = expect(dp.parentMeta, "parent meta")
+    assertEq(meta.axis, SplitAxis.Horizontal)
+    assertEq(meta.siblingPaneId, pRight)
+    assertTrue(meta.wasFirst)
+    assertEq(len(ws.paneIdsInActiveTab()), 1)
+
+    assertTrue(ws.restorePaneWithOrder(dp.tabId, dp.pane, meta.siblingPaneId, meta.axis, meta.ratio, meta.wasFirst))
+    pids = ws.paneIdsInActiveTab()
+    assertEq(len(pids), 2)
+    assertEq(pids[0], pLeft)
+    assertEq(pids[1], pRight)
+    assertEq(ws.activePaneId(), pLeft)
+
+    bounds = Rect(0.0, 0.0, 1002.0, 600.0)
+    boxes = ws.computeActiveLayout(bounds)
+    assertEq(len(boxes), 2)
+    assertEq(boxes[0].id, pLeft)
+    assertEq(boxes[1].id, pRight)
+    assertTrue(boxes[0].rect.width < boxes[1].rect.width)
+}
+
+test "UptermApp tab suspend keeps session alive and reopens at original index within 5000 ms" {
+    app = UptermApp("", "extensions")
+    t1 = app.openNewTab("sh", "/tmp", false)
+    t2 = app.openNewTab("sh", "/tmp", false)
+    p2 = app.workspace.activePaneId()
+    t3 = app.openNewTab("sh", "/tmp", false)
+    assertEq(len(app.workspace.tabs), 3)
+
+    # Feed VT scrollback content into middle tab's pane
+    app.sessions[p2].vt.feed("TAB2_SCROLLBACK_MARKER\r\n")
+    assertTrue(app.sessions[p2].vt.snapshotText().contains("TAB2_SCROLLBACK_MARKER"))
+
+    # Close middle tab at t=1000 -> suspended, NOT deleted
+    assertTrue(app.closeTabAt(t2, 1000))
+    assertEq(len(app.workspace.tabs), 2)
+    assertEq(len(app.suspended), 1)
+    assertEq(app.suspended[0].kind, "tab")
+    assertEq(app.suspended[0].tabIndex, 1)
+    assertTrue(app.sessions.has(p2))
+    assertTrue(app.sessions[p2].suspended)
+    assertEq(app.sessions[p2].pollOutput(app.host), "")
+
+    # Reopen within 5000 ms (at t=4999) -> restored at index 1 with VT buffer intact
+    assertTrue(app.reopenLastClosedAt(4999))
+    assertEq(len(app.workspace.tabs), 3)
+    assertEq(app.workspace.tabs[1].id, t2)
+    assertEq(app.workspace.activeTabId, t2)
+    assertEq(len(app.suspended), 0)
+    assertFalse(app.sessions[p2].suspended)
+    assertTrue(app.sessions[p2].vt.snapshotText().contains("TAB2_SCROLLBACK_MARKER"))
+    assertEq(app.workspace.tabs[0].id, t1)
+    assertEq(app.workspace.tabs[2].id, t3)
+
+    app.shutdown()
+}
+
+test "UptermApp split pane suspend, LIFO reopen via Ctrl+Shift+T action, and last-pane tab suspend" {
+    app = UptermApp("", "extensions")
+    isMac = app.driver.shortcuts.platformName == "macos" || app.driver.shortcuts.platformName == "darwin"
+    reopenEv = makeKeyEvent("upterm-root", "t", !isMac, isMac, false, true)
+    assertEq(app.driver.shortcuts.resolve(reopenEv, "global"), "tab:reopen")
+    app.paletteOpen = true
+    assertTrue(app.renderHtml().contains("Reopen Closed Tab or Pane"))
+    app.paletteOpen = false
+
+    t1 = app.openNewTab("sh", "/tmp", false)
+    p1 = app.workspace.activePaneId()
+    p2 = app.splitActive(SplitAxis.Horizontal, "sh", "/tmp", false)
+    p3 = app.splitActive(SplitAxis.Vertical, "sh", "/tmp", false)
+    app.sessions[p2].vt.feed("PANE2_DATA\r\n")
+    app.sessions[p3].vt.feed("PANE3_DATA\r\n")
+    assertEq(len(app.workspace.paneIdsInActiveTab()), 3)
+
+    # Close p2 then p3 (LIFO order: p3 on top, p2 below)
+    assertTrue(app.closePaneAt(p2, 2000))
+    assertTrue(app.closePaneAt(p3, 2500))
+    assertEq(len(app.workspace.paneIdsInActiveTab()), 1)
+    assertEq(len(app.suspended), 2)
+    assertTrue(app.sessions[p2].suspended)
+    assertTrue(app.sessions[p3].suspended)
+
+    # Reopen first (p3) then second (p2)
+    assertTrue(app.reopenLastClosedAt(3000))
+    assertEq(app.workspace.activePaneId(), p3)
+    assertFalse(app.sessions[p3].suspended)
+    assertTrue(app.sessions[p3].vt.snapshotText().contains("PANE3_DATA"))
+    assertEq(len(app.workspace.paneIdsInActiveTab()), 2)
+
+    assertTrue(app.reopenLastClosedAt(3500))
+    assertEq(app.workspace.activePaneId(), p2)
+    assertFalse(app.sessions[p2].suspended)
+    assertTrue(app.sessions[p2].vt.snapshotText().contains("PANE2_DATA"))
+    assertEq(len(app.workspace.paneIdsInActiveTab()), 3)
+
+    # Verify dispatchAction("pane:close"), dispatchAction("tab:close:<id>"), and dispatchAction("tab:reopen")
+    assertTrue(app.dispatchAction("pane:close"))
+    assertEq(len(app.workspace.paneIdsInActiveTab()), 2)
+    assertTrue(app.dispatchAction("tab:reopen"))
+    assertEq(len(app.workspace.paneIdsInActiveTab()), 3)
+
+    assertTrue(app.dispatchAction("tab:close:" + t1))
+    assertEq(len(app.workspace.tabs), 0)
+    assertTrue(app.dispatchAction("tab:reopen"))
+    assertEq(len(app.workspace.tabs), 1)
+    assertEq(app.workspace.tabs[0].id, t1)
+
+    # Closing the last remaining pane in a tab suspends it as a "tab" item
+    tSingle = app.openNewTab("sh", "/tmp", false)
+    pSingle = app.workspace.activePaneId()
+    assertTrue(app.closePaneAt(pSingle, 4000))
+    assertEq(app.suspended[len(app.suspended) - 1].kind, "tab")
+    assertEq(app.suspended[len(app.suspended) - 1].tabId, tSingle)
+    assertTrue(app.reopenLastClosedAt(4500))
+    assertEq(app.workspace.activeTabId, tSingle)
+
+    assertEq(expect(app.workspace.tabs[0].rootSplit.first, "first").paneId, p1)
+    app.shutdown()
+}
+
+test "UptermApp 5000 ms expiry permanently purges session, memory, and inline media" {
+    app = UptermApp("", "extensions")
+    t1 = app.openNewTab("sh", "/tmp", false)
+    p1 = app.workspace.activePaneId()
+    assertTrue(len(t1) > 0)
+
+    # Attach inline media to p1
+    imgId = app.handlePaste(platformClipboardFromDataUri("data:image/png;base64,iVBORw0KGgo=", "shot.png"))
+    assertTrue(imgId.startsWith("media-"))
+    assertEq(len(app.media.itemsForPane(p1)), 1)
+
+    # Suspend tab at t0 = 10000
+    assertTrue(app.closeTabAt(t1, 10000))
+    assertEq(len(app.suspended), 1)
+    assertTrue(app.sessions.has(p1))
+    assertTrue(app.sessionMemories.has(p1))
+    assertEq(len(app.media.itemsForPane(p1)), 1)
+
+    # Just before expiry (14999 ms) -> nothing swept
+    assertEq(app.sweepExpiredSuspended(14999), 0)
+    assertEq(len(app.suspended), 1)
+
+    # At exact 5000 ms boundary (15000 ms) -> permanently purged
+    assertEq(app.sweepExpiredSuspended(15000), 1)
+    assertEq(len(app.suspended), 0)
+    assertFalse(app.sessions.has(p1))
+    assertFalse(app.sessionMemories.has(p1))
+    assertEq(len(app.media.itemsForPane(p1)), 0)
+    assertFalse(app.reopenLastClosedAt(15001))
+
+    app.shutdown()
+}
+
+test "E2E: live PTY suspend/reopen preserves running shell and shutdown purges suspended PTYs" {
+    app = UptermApp("", "extensions")
+    t1 = app.openNewTab("sh", "/tmp", true)
+    p1 = app.workspace.activePaneId()
+    p2 = app.splitActive(SplitAxis.Horizontal, "sh", "/tmp", true)
+    assertTrue(len(t1) > 0)
+
+    assertTrue(app.sessions[p2].sendLine(app.host, "echo SUSPENDED_PTY_LIVE_OK") > 0)
+    for step in range(40) {
+        app.pollAll()
+        if app.sessions[p2].vt.snapshotText().contains("SUSPENDED_PTY_LIVE_OK") { break }
+        time.sleepMs(20)
+    }
+    assertTrue(app.sessions[p2].vt.snapshotText().contains("SUSPENDED_PTY_LIVE_OK"))
+
+    # Suspend p2: session stays alive & running, pollAll skips it
+    t0 = time.nowMs()
+    assertTrue(app.closePaneAt(p2, t0))
+    assertTrue(app.sessions.has(p2))
+    assertTrue(app.sessions[p2].suspended)
+    assertTrue(app.sessions[p2].running)
+    assertEq(app.sessions[p2].pollOutput(app.host), "")
+
+    # Reopen p2 immediately -> still alive, responds to new command
+    assertTrue(app.reopenLastClosedAt(t0 + 100))
+    assertFalse(app.sessions[p2].suspended)
+    assertEq(app.workspace.activePaneId(), p2)
+    assertTrue(app.sessions[p2].vt.snapshotText().contains("SUSPENDED_PTY_LIVE_OK"))
+
+    assertTrue(app.sessions[p2].sendLine(app.host, "echo REOPENED_PTY_STILL_ALIVE") > 0)
+    for step in range(40) {
+        app.pollAll()
+        if app.sessions[p2].vt.snapshotText().contains("REOPENED_PTY_STILL_ALIVE") { break }
+        time.sleepMs(20)
+    }
+    assertTrue(app.sessions[p2].vt.snapshotText().contains("REOPENED_PTY_STILL_ALIVE"))
+
+    # Suspend p1 & p2 then call shutdown() -> all suspended items & sessions are purged cleanly
+    assertTrue(app.closePaneAt(p2, time.nowMs()))
+    assertTrue(app.closePaneAt(p1, time.nowMs()))
+    assertEq(len(app.suspended), 2)
+
+    app.shutdown()
+    assertEq(len(app.suspended), 0)
+    assertEq(len(app.sessions), 0)
+    assertEq(len(app.sessionMemories), 0)
+}

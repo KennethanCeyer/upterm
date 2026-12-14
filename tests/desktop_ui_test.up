@@ -17,6 +17,11 @@ test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" 
     assertTrue(doc.contains("id=\"btnMore\"") && doc.contains("ri-more-fill"))
     assertTrue(doc.contains("id=\"appIconGrid\"") && doc.contains("id=\"appFavicon\""))
     assertTrue(doc.contains("upterm-agent-aura"))
+    assertTrue(doc.contains("SUSPEND_GRACE_MS = 5000"))
+    assertTrue(doc.contains("reopenLastClosed"))
+    assertTrue(doc.contains("purgeAllSuspended"))
+    assertTrue(doc.contains("beforeunload"))
+    assertTrue(doc.contains("Reopen Closed") && doc.contains("Ctrl+Shift+T"))
 
     # Zero clutter, zero PTY #1 header, zero verbose statusbar, zero shadows
     assertFalse(doc.contains("PTY #"))

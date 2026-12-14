@@ -17,12 +17,40 @@ import ShellProfile, ShellProfileManager from shell.profiles
 import TerminalSession from pty.session
 import UptermSettings from config.settings
 import MediaKind, InlineMediaItem, InlineMediaManager from media.inline_media
-import WorkspaceManager, WorkspaceTab from workspace.manager
+import WorkspaceManager, WorkspaceTab, WorkspacePane, SplitParentMeta, DetachedTab, DetachedPane, cloneWorkspacePane, cloneWorkspaceTab from workspace.manager
 import ExtensionHost, ExtensionBlock from extensions.host
 import AtCommandRegistry from commands.at_commands
 import PluginManager from extensions.plugin_manager
 import LocalLlmAgent, AgentConsentStatus, AgentStep from agent.llm_agent
 import SessionContextMemory from agent.session_memory
+
+class SuspendedWorkspaceItem {
+    kind: str
+    tabIndex: int
+    tabId: str
+    siblingPaneId: str
+    axis: str
+    ratio: float
+    wasFirst: bool
+    tab: WorkspaceTab?
+    panes: list<WorkspacePane>
+    paneIds: list<str>
+    suspendedAtMs: int
+
+    func init(kind: str, tabIndex: int, tabId: str, siblingPaneId: str, axis: str, ratio: float, tab: WorkspaceTab?, panes: list<WorkspacePane>, paneIds: list<str>, suspendedAtMs: int) {
+        this.kind = kind
+        this.tabIndex = tabIndex
+        this.tabId = tabId
+        this.siblingPaneId = siblingPaneId
+        this.axis = axis
+        this.ratio = ratio
+        this.wasFirst = false
+        this.tab = tab
+        this.panes = panes
+        this.paneIds = paneIds
+        this.suspendedAtMs = suspendedAtMs
+    }
+}
 
 class UptermApp {
     host: NativeHost
@@ -39,6 +67,8 @@ class UptermApp {
     driver: HeadlessDriver
     sessions: Map<str, TerminalSession>
     extBlocks: list<ExtensionBlock>
+    suspendGraceMs: int
+    suspended: list<SuspendedWorkspaceItem>
     lastCommandOutput: str
     paletteOpen: bool
     paletteQuery: str
@@ -63,6 +93,8 @@ class UptermApp {
         this.driver = HeadlessDriver(platformCurrentOs())
         this.sessions = Map<str, TerminalSession>()
         this.extBlocks = list<ExtensionBlock>()
+        this.suspendGraceMs = 5000
+        this.suspended = list<SuspendedWorkspaceItem>()
         this.lastCommandOutput = ""
         this.paletteOpen = false
         this.paletteQuery = ""
@@ -85,6 +117,7 @@ class UptermApp {
     func registerDefaultShortcuts() -> nil {
         s = this.driver.shortcuts
         s.register("Mod+T", "tab:new", "New Terminal Tab", "global")
+        s.register("Mod+Shift+T", "tab:reopen", "Reopen Closed Tab or Pane", "global")
         s.register("Mod+W", "pane:close", "Close Active Pane", "global")
         s.register("Mod+D", "pane:splitRight", "Split Pane Right", "terminal")
         s.register("Mod+Shift+D", "pane:splitDown", "Split Pane Down", "terminal")
@@ -147,7 +180,7 @@ class UptermApp {
         return newPid
     }
 
-    func closePane(paneId: str) -> bool {
+    func destroyPaneResources(paneId: str) -> nil {
         if this.sessions.has(paneId) {
             this.sessions[paneId].close(this.host)
             this.sessions.delete(paneId)
@@ -157,7 +190,138 @@ class UptermApp {
             this.sessionMemories.delete(paneId)
         }
         this.media.removeForPane(paneId)
-        return this.workspace.closePane(paneId)
+    }
+
+    func sweepExpiredSuspended(nowMs: int) -> int {
+        if len(this.suspended) == 0 { return 0 }
+        purged = 0
+        i = len(this.suspended) - 1
+        while i >= 0 {
+            it = this.suspended[i]
+            if nowMs - it.suspendedAtMs >= this.suspendGraceMs {
+                for j in range(len(it.paneIds)) {
+                    this.destroyPaneResources(it.paneIds[j])
+                }
+                this.suspended.remove(i)
+                purged += 1
+            }
+            i -= 1
+        }
+        return purged
+    }
+
+    func purgeAllSuspended() -> int {
+        count = len(this.suspended)
+        while len(this.suspended) > 0 {
+            idx = len(this.suspended) - 1
+            it = this.suspended[idx]
+            for j in range(len(it.paneIds)) {
+                this.destroyPaneResources(it.paneIds[j])
+            }
+            this.suspended.remove(idx)
+        }
+        return count
+    }
+
+    func closePaneAt(paneId: str, nowMs: int) -> bool {
+        this.sweepExpiredSuspended(nowMs)
+        dpOpt = this.workspace.detachPane(paneId)
+        if isNil(dpOpt) { return false }
+        dp = expect(dpOpt, "detached pane")
+        if dp.wasLastPane && !isNil(dp.detachedTab) {
+            dt = expect(dp.detachedTab, "detached tab")
+            pids = list<str>()
+            paneCopies = list<WorkspacePane>()
+            for i in range(len(dt.panes)) {
+                pid = dt.panes[i].id
+                pids.push(pid)
+                paneCopies.push(cloneWorkspacePane(dt.panes[i]))
+                if this.sessions.has(pid) {
+                    this.sessions[pid].suspended = true
+                }
+            }
+            tabCopy = cloneWorkspaceTab(dt.tab)
+            item = SuspendedWorkspaceItem("tab", dt.index, tabCopy.id, "", SplitAxis.Horizontal, 0.5, tabCopy, paneCopies, pids, nowMs)
+            this.suspended.push(item)
+            return true
+        }
+        if this.sessions.has(paneId) {
+            this.sessions[paneId].suspended = true
+        }
+        sibId = ""
+        ax = SplitAxis.Horizontal
+        rat = 0.5
+        wasFirst = false
+        if !isNil(dp.parentMeta) {
+            pm = expect(dp.parentMeta, "parent meta")
+            sibId = pm.siblingPaneId
+            ax = pm.axis
+            rat = pm.ratio
+            wasFirst = pm.wasFirst
+        }
+        panes = list<WorkspacePane>()
+        paneCopy = cloneWorkspacePane(dp.pane)
+        pids = list<str>()
+        pids.push(paneCopy.id)
+        panes.push(paneCopy)
+        item = SuspendedWorkspaceItem("pane", -1, dp.tabId, sibId, ax, rat, nil, panes, pids, nowMs)
+        item.wasFirst = wasFirst
+        this.suspended.push(item)
+        return true
+    }
+
+    func closePane(paneId: str) -> bool {
+        return this.closePaneAt(paneId, time.nowMs())
+    }
+
+    func closeTabAt(tabId: str, nowMs: int) -> bool {
+        this.sweepExpiredSuspended(nowMs)
+        dtOpt = this.workspace.detachTab(tabId)
+        if isNil(dtOpt) { return false }
+        dt = expect(dtOpt, "detached tab")
+        pids = list<str>()
+        paneCopies = list<WorkspacePane>()
+        for i in range(len(dt.panes)) {
+            pid = dt.panes[i].id
+            pids.push(pid)
+            paneCopies.push(cloneWorkspacePane(dt.panes[i]))
+            if this.sessions.has(pid) {
+                this.sessions[pid].suspended = true
+            }
+        }
+        tabCopy = cloneWorkspaceTab(dt.tab)
+        item = SuspendedWorkspaceItem("tab", dt.index, tabCopy.id, "", SplitAxis.Horizontal, 0.5, tabCopy, paneCopies, pids, nowMs)
+        this.suspended.push(item)
+        return true
+    }
+
+    func closeTab(tabId: str) -> bool {
+        return this.closeTabAt(tabId, time.nowMs())
+    }
+
+    func reopenLastClosedAt(nowMs: int) -> bool {
+        this.sweepExpiredSuspended(nowMs)
+        if len(this.suspended) == 0 { return false }
+        idx = len(this.suspended) - 1
+        item = this.suspended[idx]
+        for i in range(len(item.paneIds)) {
+            pid = item.paneIds[i]
+            if this.sessions.has(pid) {
+                this.sessions[pid].suspended = false
+            }
+        }
+        restored = false
+        if item.kind == "tab" && !isNil(item.tab) {
+            restored = this.workspace.restoreTab(expect(item.tab, "suspended tab"), item.panes, item.tabIndex)
+        } else if item.kind == "pane" && len(item.panes) > 0 {
+            restored = this.workspace.restorePaneWithOrder(item.tabId, item.panes[0], item.siblingPaneId, item.axis, item.ratio, item.wasFirst)
+        }
+        this.suspended.remove(idx)
+        return restored
+    }
+
+    func reopenLastClosed() -> bool {
+        return this.reopenLastClosedAt(time.nowMs())
     }
 
     func sendInput(data: str) -> int {
@@ -192,11 +356,13 @@ class UptermApp {
     }
 
     func pollAll() -> int {
+        this.sweepExpiredSuspended(time.nowMs())
         pids = this.sessions.keys()
         totalChunks = 0
         for i in range(len(pids)) {
             pid = pids[i]
             sess = this.sessions[pid]
+            if sess.suspended { continue }
             chunk = sess.pollOutput(this.host)
             if this.sessionMemories.has(pid) {
                 this.sessionMemories[pid].recordTimeHintIfDue(time.nowMs())
@@ -450,6 +616,9 @@ class UptermApp {
             this.openNewTab(this.settings.defaultShellId, os.cwd(), false)
             return true
         }
+        if action == "tab:reopen" {
+            return this.reopenLastClosed()
+        }
         if action == "pane:splitRight" {
             this.splitActive(SplitAxis.Horizontal, this.settings.defaultShellId, os.cwd(), false)
             return true
@@ -500,7 +669,7 @@ class UptermApp {
         }
         if action.startsWith("tab:close:") {
             tid = action.slice(10, len(action))
-            return this.workspace.closeTab(tid)
+            return this.closeTab(tid)
         }
         return false
     }
@@ -601,6 +770,7 @@ class UptermApp {
         if this.paletteOpen {
             items = [
                 PaletteItem("tab-new", "New Terminal Tab", this.driver.shortcuts.displayChord("Mod+T"), "ri-add-line", "Tabs"),
+                PaletteItem("tab-reopen", "Reopen Closed Tab or Pane", this.driver.shortcuts.displayChord("Mod+Shift+T"), "ri-arrow-go-back-line", "Tabs"),
                 PaletteItem("split-r", "Split Pane Right", this.driver.shortcuts.displayChord("Mod+D"), "ri-layout-column-line", "Panes"),
                 PaletteItem("split-d", "Split Pane Down", this.driver.shortcuts.displayChord("Mod+Shift+D"), "ri-layout-row-line", "Panes"),
                 PaletteItem("theme-tgl", "Toggle Light / Dark Theme", this.driver.shortcuts.displayChord("Mod+Shift+L"), "ri-contrast-2-line", "Appearance"),
@@ -636,10 +806,12 @@ class UptermApp {
     }
 
     func shutdown() -> nil {
+        this.purgeAllSuspended()
         pids = this.sessions.keys()
         for i in range(len(pids)) {
             this.sessions[pids[i]].close(this.host)
         }
+        this.sessions.clear()
         this.sessionMemories.clear()
         this.extensions.shutdown()
     }

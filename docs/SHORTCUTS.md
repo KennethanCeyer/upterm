@@ -7,9 +7,10 @@
 | Action | Shortcut | Notes |
 | --- | --- | --- |
 | New terminal tab | `Ctrl+T` | Opens the current default shell in your home directory |
+| Reopen closed tab or split pane | `Ctrl+Shift+T` (`Cmd+Shift+T` on macOS) | Restores the most recently closed tab or split pane within the 5-second suspend grace period, keeping its live PTY, scrollback, and split layout intact |
 | Jump to tab 1 through 9 | `Alt+1` through `Alt+9` | Holding `Alt` displays numbered hint badges (`1` through `9`) directly on each tab |
 | Next or previous tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Cycles forward or backward through open tabs |
-| Close active pane or tab | `Ctrl+W` | Closes the focused split pane, or the tab when only one pane remains |
+| Close active pane or tab | `Ctrl+W` | Suspends the focused split pane (or the tab when only one pane remains) for 5 seconds before terminating its PTY and freeing session memory |
 | Split pane right | `Ctrl+D` | Splits the active tab horizontally |
 | Split pane down | `Ctrl+Shift+D` | Splits the active tab vertically |
 | Move focus across split panes | `Alt+Arrow` | Moves keyboard focus between split panes in the active tab |

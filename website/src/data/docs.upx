@@ -55,8 +55,8 @@ export const DOC_CHAPTERS = [
         sections: [
             {
                 id: "tabs",
-                heading: "Multi-Tab Navigation",
-                body: "Create new tabs with Ctrl+T and cycle through open tabs with Ctrl+Tab and Ctrl+Shift+Tab. Holding Alt displays numbered hint badges (1 through 9) directly on each tab so you can jump to any session with Alt+1 through Alt+9.",
+                heading: "Multi-Tab Navigation & Reopen Closed",
+                body: "Create new tabs with Ctrl+T and cycle through open tabs with Ctrl+Tab and Ctrl+Shift+Tab. Holding Alt displays numbered hint badges (1 through 9) directly on each tab so you can jump to any session with Alt+1 through Alt+9. Closing a tab or split pane suspends its PTY and scrollback for a 5-second grace period so Ctrl+Shift+T (Cmd+Shift+T on macOS) can restore it at its original index or split position before permanent cleanup.",
                 codeTitle: "inline @ workspace commands",
                 codeLang: "bash",
                 code: "@tab\n@split\n@split vertical"
@@ -143,7 +143,7 @@ export const DOC_CHAPTERS = [
             {
                 id: "local-models",
                 heading: "Opt-In Local Models & Volatile Memory",
-                body: "When you ask @ <question>, upterm checks for an installed lightweight local model via Ollama and asks for explicit approval (@agent approve or @agent decline) before installing anything. Supported models include gemma3:1b (default), gemma3:4b, phi4-mini, llama3.2:1b, and llama3.2:3b. Each pane keeps an ephemeral RAM-only SessionContextMemory timeline with 5-second [TIME +MM:SS] markers and automatic byte-budget trimming; closing the pane immediately frees memory without writing anything to disk.",
+                body: "When you ask @ <question>, upterm checks for an installed lightweight local model via Ollama and asks for explicit approval (@agent approve or @agent decline) before installing anything. Supported models include gemma3:1b (default), gemma3:4b, phi4-mini, llama3.2:1b, and llama3.2:3b. Each pane keeps an ephemeral RAM-only SessionContextMemory timeline with 5-second [TIME +MM:SS] markers and automatic byte-budget trimming; after a closed tab or pane passes its 5-second suspend grace period (or on exit), memory is freed immediately without writing anything to disk.",
                 codeTitle: "agent setup and queries",
                 codeLang: "bash",
                 code: "@agent\n@agent approve\n@explain git log --oneline -n 10\n@find files over 50MB in /var/log"
@@ -231,7 +231,8 @@ export const DOC_CHAPTERS = [
                 table: {
                     headers: ["Shortcut", "Action", "Scope"],
                     rows: [
-                        ["Ctrl+T / Ctrl+W", "New terminal tab / Close active pane or tab", "Workspace"],
+                        ["Ctrl+T / Ctrl+W", "New terminal tab / Close active pane or tab (5s suspend)", "Workspace"],
+                        ["Ctrl+Shift+T / Cmd+Shift+T", "Reopen last closed tab or split pane within 5-second grace period", "Workspace"],
                         ["Alt+1 .. Alt+9", "Jump to tab 1 through 9 (hold Alt for badges)", "Workspace"],
                         ["Ctrl+Tab / Ctrl+Shift+Tab", "Cycle next or previous open tab", "Workspace"],
                         ["Ctrl+D / Ctrl+Shift+D", "Split pane right / Split pane down", "Split Panes"],
