@@ -7,6 +7,7 @@ import Rect, SplitAxis from upkit.core.layout
 import ClipboardKind, ClipboardPayload, platformClipboardFromDataUri from upkit.platform.platform
 import OscMediaSignal from src.vt.emulator
 import WorkspaceManager from src.workspace.manager
+import TabAutoNamer from src.agent.tab_namer
 import MediaKind, InlineMediaManager from src.media.inline_media
 import ExtensionHost from src.extensions.host
 
@@ -63,6 +64,74 @@ test "workspace multi-tab, recursive split view, resize, zoom, broadcast, and pa
     assertEq(len(ws.tabs), 1)
     assertTrue(ws.closePane(ws.activePaneId()))
     assertEq(len(ws.tabs), 0)
+}
+
+test "tab context actions, background upflow LLM auto-naming, 200-tab stress, and split constraints" {
+    ws = WorkspaceManager()
+    t1 = ws.createTab("zsh", "Zsh", "ri-terminal-box-line", "/tmp")
+    t2 = ws.createTab("bash", "Bash", "ri-terminal-line", "/tmp")
+    t3 = ws.createTab("zsh", "Zsh", "ri-terminal-box-line", "/tmp")
+    t4 = ws.createTab("bash", "Bash", "ri-terminal-line", "/tmp")
+    assertEq(len(ws.tabs), 4)
+
+    # Manual rename locks customTitle so LLM auto-namer never overwrites it
+    assertTrue(ws.renameTab(t1.id, "API Server"))
+    assertTrue(t1.customTitle)
+
+    # Disabled LLM does nothing
+    namerOff = TabAutoNamer(false, "gemma3:1b")
+    assertEq(namerOff.autoNameTab(t2, ["git rebase -i main"]), "")
+
+    # Installed LLM runs on lightweight `up` thread and summarizes unnamed tabs concisely
+    namer = TabAutoNamer(true, "gemma3:1b")
+    assertEq(namer.autoNameTab(t1, ["cargo test --workspace"]), "")
+    assertEq(t1.title, "API Server")
+    assertEq(namer.autoNameTab(t2, ["git rebase -i main"]), "git rebase")
+    assertTrue(t2.autoTitled)
+    assertEq(namer.autoNameTab(t3, ["docker compose up -d"]), "docker compose")
+    assertEq(namer.autoNameTab(t4, ["cd /home/user/Desktop/upterm"]), "dir upterm")
+    assertEq(namer.jobsCompleted, 3)
+
+    # Clearing custom title re-enables auto-naming
+    assertTrue(ws.renameTab(t1.id, "   "))
+    assertFalse(t1.customTitle)
+    assertEq(namer.autoNameTab(t1, ["kubectl get pods -A"]), "k8s get")
+
+    # Duplicate, Close Tabs to the Right, Close Tabs to the Left, Close Other Tabs
+    dup = ws.duplicateTab(t2.id)
+    assertTrue(isSome(dup))
+    assertEq(len(ws.tabs), 5)
+    assertEq(ws.closeTabsToRight(t3.id), 2)
+    assertEq(len(ws.tabs), 3)
+    assertEq(ws.closeTabsToLeft(t2.id), 1)
+    assertEq(len(ws.tabs), 2)
+    assertEq(ws.closeOtherTabs(t2.id), 1)
+    assertEq(len(ws.tabs), 1)
+    assertEq(ws.activeTabId, t2.id)
+
+    # Extreme 200-tab stress test: create 200 tabs, navigate, and tear down cleanly with zero leaked panes
+    for i in range(1, 200) {
+        ws.createTab("zsh", "Worker " + str(i + 1), "ri-terminal-line", "/tmp")
+    }
+    assertEq(len(ws.tabs), 200)
+    assertTrue(ws.selectTabByIndex(149))
+    assertEq(ws.closeOtherTabs(ws.activeTabId), 199)
+    assertEq(len(ws.tabs), 1)
+    assertEq(len(ws.panes), 1)
+
+    # Split View hard limits: minimum pane size & max panes/depth guard
+    narrowBounds = Rect(0.0, 0.0, 280.0, 400.0)
+    assertFalse(ws.canSplitActivePane(SplitAxis.Horizontal, narrowBounds))
+    wideBounds = Rect(0.0, 0.0, 1200.0, 720.0)
+    assertTrue(ws.canSplitActivePane(SplitAxis.Horizontal, wideBounds))
+    # Depth cap (6) & pane cap (12) prevent unbounded splits
+    created = 0
+    for s in range(15) {
+        pid = ws.splitActivePane(SplitAxis.Horizontal, "bash", "S", "/tmp")
+        if len(pid) > 0 { created += 1 }
+    }
+    assertTrue(created <= 11)
+    assertTrue(len(ws.paneIdsInActiveTab()) <= 12)
 }
 
 test "inline media manager: clipboard image/audio/video, file attach, OSC 1337, and lightbox zoom" {

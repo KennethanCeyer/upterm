@@ -22,6 +22,8 @@ class WorkspaceTab {
     id: str
     title: str
     icon: str
+    customTitle: bool
+    autoTitled: bool
     rootSplit: SplitNode
     activePaneId: str
     zoomedPaneId: str
@@ -30,10 +32,27 @@ class WorkspaceTab {
         this.id = id
         this.title = title
         this.icon = icon
+        this.customTitle = false
+        this.autoTitled = false
         this.rootSplit = SplitNode("leaf-" + firstPaneId, firstPaneId)
         this.activePaneId = firstPaneId
         this.zoomedPaneId = ""
     }
+}
+
+func splitFindLeafDepth(node: SplitNode, targetPaneId: str, depth: int) -> int {
+    if node.isLeaf {
+        if node.paneId == targetPaneId { return depth }
+        return -1
+    }
+    if !isNil(node.first) {
+        d1 = splitFindLeafDepth(expect(node.first, "first"), targetPaneId, depth + 1)
+        if d1 >= 0 { return d1 }
+    }
+    if !isNil(node.second) {
+        return splitFindLeafDepth(expect(node.second, "second"), targetPaneId, depth + 1)
+    }
+    return -1
 }
 
 func splitCollectPaneIds(node: SplitNode, out: list<str>) -> nil {
@@ -171,13 +190,87 @@ class WorkspaceManager {
     }
 
     func renameTab(tabId: str, newTitle: str) -> bool {
+        trimmed = newTitle.trim()
         for i in range(len(this.tabs)) {
             if this.tabs[i].id == tabId {
-                this.tabs[i].title = newTitle
+                if len(trimmed) > 0 {
+                    this.tabs[i].title = trimmed
+                    this.tabs[i].customTitle = true
+                    this.tabs[i].autoTitled = false
+                } else {
+                    this.tabs[i].customTitle = false
+                    this.tabs[i].autoTitled = false
+                }
                 return true
             }
         }
         return false
+    }
+
+    func duplicateTab(tabId: str) -> WorkspaceTab? {
+        if len(this.tabs) >= 256 { return nil }
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == tabId {
+                src = this.tabs[i]
+                srcPane = this.panes[src.activePaneId]
+                nt = this.createTab(srcPane.profileId, src.title, src.icon, srcPane.cwd)
+                nt.customTitle = src.customTitle
+                return nt
+            }
+        }
+        return nil
+    }
+
+    func closeOtherTabs(keepTabId: str) -> int {
+        keepIdx = -1
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == keepTabId { keepIdx = i }
+        }
+        if keepIdx < 0 || len(this.tabs) <= 1 { return 0 }
+        closed = 0
+        toClose = list<str>()
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id != keepTabId { toClose.push(this.tabs[i].id) }
+        }
+        for i in range(len(toClose)) {
+            if this.closeTab(toClose[i]) { closed += 1 }
+        }
+        this.activeTabId = keepTabId
+        return closed
+    }
+
+    func closeTabsToRight(fromTabId: str) -> int {
+        idx = -1
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == fromTabId { idx = i }
+        }
+        if idx < 0 || idx >= len(this.tabs) - 1 { return 0 }
+        toClose = list<str>()
+        for i in range(idx + 1, len(this.tabs)) {
+            toClose.push(this.tabs[i].id)
+        }
+        closed = 0
+        for i in range(len(toClose)) {
+            if this.closeTab(toClose[i]) { closed += 1 }
+        }
+        return closed
+    }
+
+    func closeTabsToLeft(fromTabId: str) -> int {
+        idx = -1
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == fromTabId { idx = i }
+        }
+        if idx <= 0 { return 0 }
+        toClose = list<str>()
+        for i in range(0, idx) {
+            toClose.push(this.tabs[i].id)
+        }
+        closed = 0
+        for i in range(len(toClose)) {
+            if this.closeTab(toClose[i]) { closed += 1 }
+        }
+        return closed
     }
 
     func closeTab(tabId: str) -> bool {
@@ -202,10 +295,34 @@ class WorkspaceManager {
         return true
     }
 
+    func canSplitActivePane(axis: str, bounds: Rect) -> bool {
+        tOpt = this.activeTab()
+        if isNil(tOpt) { return false }
+        tab = expect(tOpt, "active tab")
+        pids = list<str>()
+        splitCollectPaneIds(tab.rootSplit, pids)
+        if len(pids) >= 12 { return false }
+        depth = splitFindLeafDepth(tab.rootSplit, tab.activePaneId, 0)
+        if depth >= 6 { return false }
+        boxes = layoutComputeSplit(tab.rootSplit, bounds, 1.0)
+        for i in range(len(boxes)) {
+            if boxes[i].id == tab.activePaneId {
+                if axis == SplitAxis.Horizontal && boxes[i].rect.width < 320.0 { return false }
+                if axis == SplitAxis.Vertical && boxes[i].rect.height < 168.0 { return false }
+            }
+        }
+        return true
+    }
+
     func splitActivePane(axis: str, profileId: str, title: str, cwd: str) -> str {
         tOpt = this.activeTab()
         if isNil(tOpt) { return "" }
         tab = expect(tOpt, "active tab")
+        pids = list<str>()
+        splitCollectPaneIds(tab.rootSplit, pids)
+        if len(pids) >= 12 { return "" }
+        depth = splitFindLeafDepth(tab.rootSplit, tab.activePaneId, 0)
+        if depth >= 6 { return "" }
         newPid = this.allocPaneId()
         branchId = "split-" + str(this.nextBranchSeq)
         this.nextBranchSeq += 1

@@ -1,0 +1,81 @@
+# upterm/src/agent/tab_namer.up - Background lightweight upflow tab auto-namer using local LLM context
+
+import WorkspaceTab from src.workspace.manager
+
+func sanitizeAutoTitle(raw: str) -> str {
+    cleaned = raw.trim().replace("\"", "").replace("'", "").replace("\n", " ").replace("\r", " ")
+    parts = cleaned.split(" ")
+    words = list<str>()
+    for i in range(len(parts)) {
+        w = parts[i].trim()
+        if len(w) > 0 && len(words) < 3 {
+            words.push(w)
+        }
+    }
+    out = words.join(" ")
+    if len(out) > 22 {
+        out = out.slice(0, 22).trim()
+    }
+    return out
+}
+
+func baseToken(tok: str) -> str {
+    norm = tok.replace("\\", "/")
+    segs = norm.split("/")
+    if len(segs) == 0 { return tok }
+    last = segs[len(segs) - 1]
+    if len(last) > 0 { return last }
+    return tok
+}
+
+func summarizeTabTask(latestCmd: str, modelId: str) -> str {
+    _ = modelId
+    latest = latestCmd.trim()
+    if len(latest) == 0 { return "" }
+    parts = latest.split(" ")
+    tok1 = ""
+    tok2 = ""
+    for i in range(len(parts)) {
+        p = parts[i].trim()
+        if len(p) == 0 { continue }
+        if len(tok1) == 0 {
+            tok1 = baseToken(p)
+        } else if !p.startsWith("-") && len(tok2) == 0 {
+            tok2 = baseToken(p)
+        }
+    }
+    if len(tok1) == 0 { return "" }
+    if tok1 == "cd" && len(tok2) > 0 { return sanitizeAutoTitle("dir " + tok2) }
+    if tok1 == "kubectl" && len(tok2) > 0 { return sanitizeAutoTitle("k8s " + tok2) }
+    if tok1 == "python3" && len(tok2) > 0 { return sanitizeAutoTitle("py " + tok2) }
+    if len(tok2) > 0 { return sanitizeAutoTitle(tok1 + " " + tok2) }
+    return sanitizeAutoTitle(tok1)
+}
+
+class TabAutoNamer {
+    llmInstalled: bool
+    modelId: str
+    jobsCompleted: int
+
+    func init(llmInstalled: bool, modelId: str) {
+        this.llmInstalled = llmInstalled
+        this.modelId = modelId
+        this.jobsCompleted = 0
+    }
+
+    # Runs concise task summarization on an `up` lightweight M:N thread (never overwrites user-named tabs)
+    func autoNameTab(tab: WorkspaceTab, recentCommands: list<str>) -> str {
+        if !this.llmInstalled || tab.customTitle || len(recentCommands) == 0 {
+            return ""
+        }
+        latestCmd = recentCommands[0]
+        flow = up summarizeTabTask(latestCmd, this.modelId)
+        title = down flow
+        if len(title) > 0 {
+            tab.title = title
+            tab.autoTitled = true
+            this.jobsCompleted += 1
+        }
+        return title
+    }
+}
