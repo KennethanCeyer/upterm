@@ -61,8 +61,8 @@ int main(int argc, char** argv) {
         printf("embedded_icons=%u extracted=%u\n", cnt, got);
         return (cnt >= 1 && got >= 1) ? 0 : 1;
     }
-    if (argc != 3) {
-        fprintf(stderr, "Usage: %s <target.exe> <icon.ico>\n       %s --check <target.exe>\n", argv[0], argv[0]);
+    if (argc != 3 && argc != 4) {
+        fprintf(stderr, "Usage: %s <target.exe> <icon.ico> [app.manifest]\n       %s --check <target.exe>\n", argv[0], argv[0]);
         return 2;
     }
     FILE* f = fopen(argv[2], "rb");
@@ -136,6 +136,27 @@ int main(int argc, char** argv) {
         return 11;
     }
 
+    int embedded_manifest = 0;
+    if (argc == 4 && argv[3][0]) {
+        FILE* mf = fopen(argv[3], "rb");
+        if (mf) {
+            fseek(mf, 0, SEEK_END);
+            long msz = ftell(mf);
+            fseek(mf, 0, SEEK_SET);
+            if (msz > 0 && msz < 65536) {
+                uint8_t* mbuf = (uint8_t*)malloc((size_t)msz);
+                if (mbuf && fread(mbuf, 1, (size_t)msz, mf) == (size_t)msz) {
+                    if (UpdateResourceW(hRes, MAKEINTRESOURCEW(24) /* RT_MANIFEST */, MAKEINTRESOURCEW(1),
+                                        MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), mbuf, (DWORD)msz)) {
+                        embedded_manifest = 1;
+                    }
+                }
+                free(mbuf);
+            }
+            fclose(mf);
+        }
+    }
+
     if (!EndUpdateResourceW(hRes, FALSE)) {
         fprintf(stderr, "EndUpdateResourceW failed (%lu)\n", (unsigned long)GetLastError());
         free(grp); free(buf);
@@ -144,6 +165,6 @@ int main(int argc, char** argv) {
     uint16_t icount = hdr->count;
     free(grp);
     free(buf);
-    printf("embedded %u icon sizes into %s\n", (unsigned)icount, argv[1]);
+    printf("embedded %u icon sizes%s into %s\n", (unsigned)icount, embedded_manifest ? " + asInvoker manifest" : "", argv[1]);
     return 0;
 }

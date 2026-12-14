@@ -1,7 +1,85 @@
 # upterm/src/media/inline_media.up - Inline terminal image, audio, video, and embed media + zoom lightbox
 
+import file
+import os
 import ClipboardKind, ClipboardPayload, platformClipboardFromFile, platformMediaKindFromMime from upkit.platform.platform
 import OscMediaSignal from vt.emulator
+
+enum ImagePathDisplayMode {
+    None = "none"
+    Inline = "inline"
+    LinkPreview = "link-preview"
+}
+
+class ImagePathLineResult {
+    mode: str
+    paths: list<str>
+
+    func init(mode: str, paths: list<str>) {
+        this.mode = mode
+        this.paths = paths
+    }
+}
+
+func isLocalImageExt(raw: str) -> bool {
+    low = raw.toLower()
+    return low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") ||
+           low.endsWith(".webp") || low.endsWith(".bmp") || low.endsWith(".gif") || low.endsWith(".ico")
+}
+
+func resolveLocalImagePath(raw: str) -> str {
+    s = raw.trim()
+    if s == "" || s.startsWith("http://") || s.startsWith("https://") { return "" }
+    if s.startsWith("file://") {
+        s = s.slice(7, len(s))
+    }
+    if !isLocalImageExt(s) { return "" }
+    if s.startsWith("~/") {
+        h = os.env("HOME")
+        if h != "" { s = h + s.slice(1, len(s)) }
+    }
+    if !file.exists(s) { return "" }
+    return s
+}
+
+func stripTrailingPunct(tok: str) -> str {
+    endPos = len(tok)
+    while endPos > 0 {
+        tail = tok.readN(endPos - 1, 1)
+        if tail == "." || tail == ":" {
+            endPos -= 1
+        } else {
+            break
+        }
+    }
+    if endPos < len(tok) { return tok.slice(0, endPos) }
+    return tok
+}
+
+func classifyOutputImageLine(line: str) -> ImagePathLineResult {
+    found = list<str>()
+    nonImg = 0
+    # Split cleanly on spaces, tabs, commas, semicolons, quotes, and brackets
+    norm = line.replace("\t", " ").replace(",", " ").replace(";", " ").replace("\"", " ").replace("'", " ").replace("`", " ").replace("(", " ").replace(")", " ").replace("[", " ").replace("]", " ")
+    parts = norm.split(" ")
+    for i in range(len(parts)) {
+        tok = stripTrailingPunct(parts[i].trim())
+        if tok == "" { continue }
+        resolved = resolveLocalImagePath(tok)
+        if resolved != "" {
+            found.push(resolved)
+        } else {
+            nonImg += 1
+        }
+    }
+    if len(found) == 0 {
+        return ImagePathLineResult(ImagePathDisplayMode.None, found)
+    }
+    if nonImg == 0 {
+        return ImagePathLineResult(ImagePathDisplayMode.Inline, found)
+    }
+    return ImagePathLineResult(ImagePathDisplayMode.LinkPreview, found)
+}
 
 enum MediaKind {
     Image = "image"
@@ -171,6 +249,16 @@ class InlineMediaManager {
         if !this.byId.has(itemId) { return false }
         this.lightbox.openItem(this.byId[itemId])
         return true
+    }
+
+    func ingestOutputLine(paneId: str, lineIdx: int, line: str) -> ImagePathLineResult {
+        res = classifyOutputImageLine(line)
+        if res.mode == ImagePathDisplayMode.Inline {
+            for i in range(len(res.paths)) {
+                this.attachFromFile(paneId, lineIdx, res.paths[i])
+            }
+        }
+        return res
     }
 
     func removeForPane(paneId: str) -> int {

@@ -39,10 +39,10 @@ up build --target x86_64-windows-gnu -O2 -o "$ROOT/dist/windows-x64/upterm.exe" 
 if [ -f "$ROOT/docs/assets/upterm.ico" ] && [ -f "$ROOT/scripts/embed_win_icon.c" ]; then
   EMBED_EXE="$(mktemp /tmp/embed_win_icon.XXXXXX.exe)"
   zig cc -O2 -target x86_64-windows-gnu "$ROOT/scripts/embed_win_icon.c" -o "$EMBED_EXE" -lkernel32 -luser32 -lshell32
-  if "$EMBED_EXE" "$ROOT/dist/windows-x64/upterm.exe" "$ROOT/docs/assets/upterm.ico" 2>/dev/null; then
+  if "$EMBED_EXE" "$ROOT/dist/windows-x64/upterm.exe" "$ROOT/docs/assets/upterm.ico" "$ROOT/scripts/upterm.manifest" 2>/dev/null; then
     "$EMBED_EXE" --check "$ROOT/dist/windows-x64/upterm.exe"
   else
-    echo "NOTE: skipping Win32 PE icon resource update (non-Windows host without Win32 interop)"
+    echo "NOTE: skipping Win32 PE icon/manifest update (non-Windows host without Win32 interop)"
   fi
   rm -f "$EMBED_EXE"
 fi
@@ -50,6 +50,13 @@ cp -r "$ROOT/themes" "$ROOT/dist/windows-x64/"
 cp -r "$ROOT/extensions" "$ROOT/dist/windows-x64/"
 if [ -f "$ROOT/docs/assets/upterm.ico" ]; then
   cp "$ROOT/docs/assets/upterm.ico" "$ROOT/dist/windows-x64/upterm.ico"
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd "$ROOT/dist" && sha256sum \
+    linux-x64/upterm linux-x64/libupkit_native.so \
+    windows-x64/upterm.exe windows-x64/upkit_native.dll > SHA256SUMS.txt)
+  echo "Generated $ROOT/dist/SHA256SUMS.txt"
 fi
 
 echo "[3/4] Linux dist artifacts:"

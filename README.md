@@ -58,6 +58,8 @@ up build -O2 -o upterm src/main.up
 
 </details>
 
+For platform-specific security verification, Authenticode code signing, SmartScreen handling, SHA-256 checksums, and user-scoped Windows/Linux installers, see the [Installation and Security Guide](./docs/INSTALL.md).
+
 ## Quick Start
 
 Launch the native desktop window directly, or list detected shells and themes from your shell:
@@ -103,9 +105,9 @@ Type `@` for inline command autocomplete or ask a local model ([Gemma 3](https:/
 </details>
 
 <details>
-<summary>Inline media preview and fuzzy command search</summary>
+<summary>Inline media preview, smart image links, and command search</summary>
 
-Attach local images inline at the cursor with `@attach`, inspect them in the zoomable lightbox, and open the bottom-docked fuzzy command search with `Ctrl+Shift+F`.
+Pure local image path lines (single or comma/space-separated paths) render inline directly in the terminal, while image paths mixed with text stay clickable without shifting lines, showing a floating hover preview above the cursor and opening a zoomable overlay lightbox on click. Open the bottom-docked command history search with `Ctrl+Shift+F`.
 
 <img src="./docs/assets/feat_media_dark.webp#gh-dark-mode-only" width="760" alt="Inline media preview and fuzzy command search" />
 <img src="./docs/assets/feat_media_light.webp#gh-light-mode-only" width="760" alt="Inline media preview and fuzzy command search" />
