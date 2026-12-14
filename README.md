@@ -6,7 +6,7 @@
 <h1 align="center">upterm</h1>
 
 <p align="center">
-  A minimalist cross-platform terminal with 88 themes, inline media, <code>@</code> commands, a local LLM agent, and JavaScript plugins.
+  A minimalist cross-platform terminal with nested splits, 88 live themes, inline media, a local LLM agent, and native IME support.
 </p>
 
 <p align="center">
@@ -17,8 +17,8 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" width="760" alt="upterm live demo" />
-  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" width="760" alt="upterm live demo" />
+  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" width="760" alt="upterm native desktop window demo" />
+  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" width="760" alt="upterm native desktop window demo" />
 </p>
 
 ## Install
@@ -60,7 +60,7 @@ up build -O2 -o upterm src/main.up
 
 ## Quick Start
 
-Launch the desktop terminal window directly, or run commands from your existing shell:
+Launch the native desktop window directly, or list detected shells and themes from your shell:
 
 ```bash
 upterm
@@ -70,79 +70,55 @@ upterm --themes
 
 ## Features
 
-Expand any section below to view the command and a live recording of `upterm`.
+Expand any section below to view a recording captured directly from the native `upterm` desktop window.
 
 <details>
-<summary>Cross-platform shell profiles</summary>
+<summary>Tabs, nested split panes, and drag-to-split</summary>
 
-Automatically discovers installed shells across Linux, macOS, and Windows, including `zsh`, `bash`, `fish`, [PowerShell](https://github.com/PowerShell/PowerShell), `cmd.exe`, and [WSL](https://github.com/microsoft/WSL) distributions.
+Open multiple shell profiles (`zsh`, `bash`, `fish`, [PowerShell](https://github.com/PowerShell/PowerShell), [WSL](https://github.com/microsoft/WSL)), switch tabs with `Alt+1..9`, and drag any tab or split header to arrange horizontal and vertical panes with inactive-pane dimming.
 
-```bash
-upterm --profiles
-```
-
-<img src="./docs/assets/feat_profiles_dark.webp#gh-dark-mode-only" width="760" alt="Cross-platform shell profiles" />
-<img src="./docs/assets/feat_profiles_light.webp#gh-light-mode-only" width="760" alt="Cross-platform shell profiles" />
+<img src="./docs/assets/feat_split_dark.webp#gh-dark-mode-only" width="760" alt="Tabs and nested split panes" />
+<img src="./docs/assets/feat_split_light.webp#gh-light-mode-only" width="760" alt="Tabs and nested split panes" />
 
 </details>
 
 <details>
-<summary>88 built-in themes and .colortheme palettes</summary>
+<summary>88 built-in themes and live Settings drawer</summary>
 
-Switch between flat monochrome palettes (`mono-dark`, `mono-light`, `up-dark`, `up-light`), 82 developer classics (`brogrammer`, `dracula`, `tokyo-night`, `nord`, `catppuccin`, `gruvbox`), or custom `.colortheme` files.
+Open the right Settings drawer (`...`) to preview 88 built-in palettes including `mono-dark`, `mono-light`, `brogrammer`, `dracula`, `tokyo-night`, `nord`, `catppuccin`, and `gruvbox`, or load custom `.colortheme` files.
 
-```bash
-upterm --load-colortheme themes/brogrammer.colortheme
-upterm --themes
-```
-
-<img src="./docs/assets/feat_themes_dark.webp#gh-dark-mode-only" width="760" alt="88 built-in themes and .colortheme palettes" />
-<img src="./docs/assets/feat_themes_light.webp#gh-light-mode-only" width="760" alt="88 built-in themes and .colortheme palettes" />
+<img src="./docs/assets/feat_themes_dark.webp#gh-dark-mode-only" width="760" alt="88 built-in themes and live Settings drawer" />
+<img src="./docs/assets/feat_themes_light.webp#gh-light-mode-only" width="760" alt="88 built-in themes and live Settings drawer" />
 
 </details>
 
 <details>
-<summary>@ special commands and JavaScript plugins</summary>
+<summary>Inline @ commands, local LLM agent, and safety guardrail</summary>
 
-Use built-in `@` commands (`@config`, `@theme`, `@split`, `@tab`, `@attach`, `@ext`, `@plugin`, `@agent`) or drop in custom JavaScript commands such as `@sysinfo` and `@calc`.
+Type `@` for inline command autocomplete or ask a local model ([Gemma 3](https://en.wikipedia.org/wiki/Gemma_(language_model)), [Phi-4 Mini](https://en.wikipedia.org/wiki/Phi_(language_model)), or [Llama 3.2](https://en.wikipedia.org/wiki/Llama_(language_model))). The floating Agent HUD and aura highlight active runs while the guardrail blocks destructive commands such as `rm -rf`.
 
-```bash
-upterm --at "@help"
-upterm --at "@calc (12 + 8) * 3"
-```
-
-<img src="./docs/assets/feat_at_dark.webp#gh-dark-mode-only" width="760" alt="@ special commands and JavaScript plugins" />
-<img src="./docs/assets/feat_at_light.webp#gh-light-mode-only" width="760" alt="@ special commands and JavaScript plugins" />
+<img src="./docs/assets/feat_agent_dark.webp#gh-dark-mode-only" width="760" alt="Inline @ commands, local LLM agent, and safety guardrail" />
+<img src="./docs/assets/feat_agent_light.webp#gh-light-mode-only" width="760" alt="Inline @ commands, local LLM agent, and safety guardrail" />
 
 </details>
 
 <details>
-<summary>Local LLM agent and context-aware safety guardrail</summary>
+<summary>Inline media preview and fuzzy command search</summary>
 
-Ask `@ <question>` with an opt-in local model ([Gemma 3](https://en.wikipedia.org/wiki/Gemma_(language_model)), [Phi-4 Mini](https://en.wikipedia.org/wiki/Phi_(language_model)), or [Llama 3.2](https://en.wikipedia.org/wiki/Llama_(language_model))). The guardrail blocks destructive commands such as `rm -rf` while allowing safe flags such as `tail -f`.
+Attach local images inline at the cursor with `@attach`, inspect them in the zoomable lightbox, and open the bottom-docked fuzzy command search with `Ctrl+Shift+F`.
 
-```bash
-upterm --guardrail "rm -rf /tmp/x"
-upterm --guardrail "tail -f /var/log/app.log"
-```
-
-<img src="./docs/assets/feat_guardrail_dark.webp#gh-dark-mode-only" width="760" alt="Local LLM agent and safety guardrail" />
-<img src="./docs/assets/feat_guardrail_light.webp#gh-light-mode-only" width="760" alt="Local LLM agent and safety guardrail" />
+<img src="./docs/assets/feat_media_dark.webp#gh-dark-mode-only" width="760" alt="Inline media preview and fuzzy command search" />
+<img src="./docs/assets/feat_media_light.webp#gh-light-mode-only" width="760" alt="Inline media preview and fuzzy command search" />
 
 </details>
 
 <details>
-<summary>JavaScript extensions and inline media preview</summary>
+<summary>Native IME composition and Unicode search</summary>
 
-Run in-process JavaScript extensions (such as YouTube previews, JSON inspection, and Git status) and scaffold new `@` command plugins in one command.
+Type multibyte [IME](https://en.wikipedia.org/wiki/Input_method) scripts such as Korean, Japanese, and Chinese with inline preedit underlines directly at the cursor, and search terminal history with `Ctrl+F` match highlighting.
 
-```bash
-upterm --eval-ext "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90"
-upterm --plugin-scaffold ./my-plugin hello @hello
-```
-
-<img src="./docs/assets/feat_ext_dark.webp#gh-dark-mode-only" width="760" alt="JavaScript extensions and plugin scaffolding" />
-<img src="./docs/assets/feat_ext_light.webp#gh-light-mode-only" width="760" alt="JavaScript extensions and plugin scaffolding" />
+<img src="./docs/assets/feat_ime_dark.webp#gh-dark-mode-only" width="760" alt="Native IME composition and Unicode search" />
+<img src="./docs/assets/feat_ime_light.webp#gh-light-mode-only" width="760" alt="Native IME composition and Unicode search" />
 
 </details>
 
