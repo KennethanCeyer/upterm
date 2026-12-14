@@ -31,12 +31,16 @@ jobs:
       - name: Install up compiler
         run: |
           curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+          git clone --depth 1 https://github.com/KennethanCeyer/up.git /tmp/up-main
+          rm -rf "$HOME/.local/share/up/runtime"
+          cp -R /tmp/up-main/runtime "$HOME/.local/share/up/runtime"
+          up build -O0 --no-cache -o /tmp/up-new /tmp/up-main/src/main.up
+          mv -f /tmp/up-new "$HOME/.local/bin/up"
+          rm -rf /tmp/up-main
           up version
 
-      - name: Install upkit sibling dependency and build native bridge
-        run: |
-          git clone --depth 1 --branch main https://github.com/KennethanCeyer/upkit.git ../upkit
-          bash ../upkit/native/build_native.sh
+      - name: Install upkit sibling dependency
+        run: git clone --depth 1 --branch main https://github.com/KennethanCeyer/upkit.git ../upkit
 
       - name: Lint source and tests
         run: up lint src/ tests/
