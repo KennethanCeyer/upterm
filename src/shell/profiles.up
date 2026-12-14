@@ -1,0 +1,175 @@
+# upterm/src/shell/profiles.up - Cross-platform shell discovery (zsh, bash, PowerShell, CMD, WSL distros)
+
+import os
+import file
+import process
+import platformCurrentOs, platformIsWsl from upkit.platform.platform
+
+class ShellProfile {
+    id: str
+    name: str
+    command: str
+    shellKind: str
+    icon: str
+    cwd: str
+    available: bool
+    isDefault: bool
+
+    func init(id: str, name: str, command: str, shellKind: str, icon: str, available: bool) {
+        this.id = id
+        this.name = name
+        this.command = command
+        this.shellKind = shellKind
+        this.icon = icon
+        this.cwd = ""
+        this.available = available
+        this.isDefault = false
+    }
+}
+
+func shellFirstExisting(paths: list<str>) -> str {
+    for i in range(len(paths)) {
+        if file.exists(paths[i]) { return paths[i] }
+    }
+    return ""
+}
+
+func shellCleanWslName(raw: str) -> str {
+    # wsl.exe -l -q outputs UTF-16LE NUL-interleaved bytes on Windows; strip non-printable chars cleanly
+    sb = StrBuf()
+    for i in range(len(raw)) {
+        b = raw.byteAt(i)
+        if b >= 32 && b <= 126 {
+            sb.appendByte(byte(b))
+        }
+    }
+    return sb.str().trim()
+}
+
+func shellDiscoverWslDistros() -> list<str> {
+    out = list<str>()
+    wslBin = shellFirstExisting(["/mnt/c/Windows/System32/wsl.exe", "C:/Windows/System32/wsl.exe"])
+    if wslBin == "" { return out }
+    raw = process.capture("'" + wslBin + "' -l -q 2>/dev/null | tr -d '\\000\\r'")
+    if raw == "" { return out }
+    lines = raw.split("\n")
+    for i in range(len(lines)) {
+        nm = shellCleanWslName(lines[i])
+        if nm != "" && !nm.contains("Windows Subsystem") {
+            out.push(nm)
+        }
+    }
+    return out
+}
+
+class ShellProfileManager {
+    profiles: list<ShellProfile>
+    byId: Map<str, ShellProfile>
+    defaultId: str
+
+    func init() {
+        this.profiles = list<ShellProfile>()
+        this.byId = Map<str, ShellProfile>()
+        this.defaultId = ""
+    }
+
+    func register(p: ShellProfile) -> nil {
+        if !this.byId.has(p.id) {
+            this.profiles.push(p)
+        }
+        this.byId[p.id] = p
+        if p.isDefault || (this.defaultId == "" && p.available) {
+            this.defaultId = p.id
+        }
+    }
+
+    func discover() -> list<ShellProfile> {
+        curOs = platformCurrentOs()
+        isWsl = platformIsWsl()
+        envShell = os.env("SHELL")
+
+        zshPath = shellFirstExisting(["/usr/bin/zsh", "/bin/zsh", "/opt/homebrew/bin/zsh"])
+        if zshPath != "" {
+            p = ShellProfile("zsh", "Zsh", zshPath, "zsh", "ri-terminal-box-line", true)
+            if envShell.endsWith("zsh") || curOs == "macos" { p.isDefault = true }
+            this.register(p)
+        }
+
+        bashPath = shellFirstExisting(["/bin/bash", "/usr/bin/bash"])
+        if bashPath != "" {
+            p = ShellProfile("bash", "Bash", bashPath, "bash", "ri-terminal-line", true)
+            if envShell.endsWith("bash") && this.defaultId == "" { p.isDefault = true }
+            this.register(p)
+        }
+
+        fishPath = shellFirstExisting(["/usr/bin/fish", "/opt/homebrew/bin/fish", "/usr/local/bin/fish"])
+        if fishPath != "" {
+            this.register(ShellProfile("fish", "Fish", fishPath, "fish", "ri-command-line", true))
+        }
+
+        pwshPath = shellFirstExisting(["/usr/bin/pwsh", "/usr/local/bin/pwsh", "/opt/homebrew/bin/pwsh", "/mnt/c/Program Files/PowerShell/7/pwsh.exe"])
+        if pwshPath != "" {
+            this.register(ShellProfile("pwsh", "PowerShell 7", pwshPath, "powershell", "ri-code-s-slash-line", true))
+        }
+
+        winPsPath = shellFirstExisting(["/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"])
+        if winPsPath != "" {
+            p = ShellProfile("powershell", "Windows PowerShell", winPsPath + " -NoLogo", "powershell", "ri-window-line", true)
+            if curOs == "windows" { p.isDefault = true }
+            this.register(p)
+        } else {
+            this.register(ShellProfile("powershell", "PowerShell", "powershell.exe -NoLogo", "powershell", "ri-window-line", false))
+        }
+
+        cmdPath = shellFirstExisting(["/mnt/c/Windows/System32/cmd.exe", "C:/Windows/System32/cmd.exe"])
+        if cmdPath != "" {
+            this.register(ShellProfile("cmd", "Command Prompt", cmdPath, "cmd", "ri-terminal-window-line", true))
+        }
+
+        if curOs == "windows" || isWsl {
+            distros = shellDiscoverWslDistros()
+            wslBin = shellFirstExisting(["/mnt/c/Windows/System32/wsl.exe", "C:/Windows/System32/wsl.exe"])
+            if wslBin == "" { wslBin = "wsl.exe" }
+            for i in range(len(distros)) {
+                d = distros[i]
+                pid = "wsl-" + d.toLower()
+                this.register(ShellProfile(pid, "WSL (" + d + ")", wslBin + " -d " + d, "wsl", "ri-ubuntu-line", true))
+            }
+            if len(distros) == 0 {
+                this.register(ShellProfile("wsl-default", "WSL Default", wslBin, "wsl", "ri-ubuntu-line", true))
+            }
+        }
+
+        shPath = shellFirstExisting(["/bin/sh", "/usr/bin/sh"])
+        if shPath != "" {
+            this.register(ShellProfile("sh", "POSIX sh", shPath, "sh", "ri-terminal-line", true))
+        }
+
+        return this.profiles
+    }
+
+    func get(id: str) -> ShellProfile {
+        if this.byId.has(id) { return this.byId[id] }
+        return this.defaultProfile()
+    }
+
+    func defaultProfile() -> ShellProfile {
+        if this.defaultId != "" && this.byId.has(this.defaultId) {
+            return this.byId[this.defaultId]
+        }
+        if len(this.profiles) > 0 { return this.profiles[0] }
+        return ShellProfile("sh", "POSIX sh", "/bin/sh", "sh", "ri-terminal-line", true)
+    }
+
+    func listAvailable() -> list<ShellProfile> {
+        out = list<ShellProfile>()
+        for i in range(len(this.profiles)) {
+            if this.profiles[i].available { out.push(this.profiles[i]) }
+        }
+        return out
+    }
+
+    func commandForProfile(id: str) -> str {
+        return this.get(id).command
+    }
+}

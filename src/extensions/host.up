@@ -1,0 +1,236 @@
+# upterm/src/extensions/host.up - JavaScript Extension Host running on fastest embedded JS runtime (JSC FTL / V8)
+
+import file
+import path
+import json
+import FastJsRuntime from upkit.platform.native_host
+
+class ExtensionManifest {
+    id: str
+    name: str
+    version: str
+    description: str
+    entry: str
+    hooks: list<str>
+    permissions: list<str>
+    enabled: bool
+
+    func init(id: str, name: str, version: str, description: str, entry: str) {
+        this.id = id
+        this.name = name
+        this.version = version
+        this.description = description
+        this.entry = entry
+        this.hooks = list<str>()
+        this.permissions = list<str>()
+        this.enabled = true
+    }
+
+    func hasHook(hookName: str) -> bool {
+        for i in range(len(this.hooks)) {
+            if this.hooks[i] == hookName { return true }
+        }
+        return false
+    }
+
+    func hasPermission(perm: str) -> bool {
+        for i in range(len(this.permissions)) {
+            if this.permissions[i] == perm { return true }
+        }
+        return false
+    }
+}
+
+class ExtensionBlock {
+    extId: str
+    kind: str
+    title: str
+    subtitle: str
+    url: str
+    embedUrl: str
+    thumbnailUrl: str
+    videoId: str
+    startSec: int
+    rawJson: str
+
+    func init(extId: str, kind: str, title: str) {
+        this.extId = extId
+        this.kind = kind
+        this.title = title
+        this.subtitle = ""
+        this.url = ""
+        this.embedUrl = ""
+        this.thumbnailUrl = ""
+        this.videoId = ""
+        this.startSec = 0
+        this.rawJson = ""
+    }
+}
+
+func parseExtensionManifest(raw: str) -> ExtensionManifest? {
+    doc = json.parse(raw)
+    if !doc.isValid() || doc.kind() != "object" { return nil }
+    if !doc.has("id") || !doc.has("entry") { return nil }
+    id = doc.get("id").asStr()
+    name = id
+    if doc.has("name") { name = doc.get("name").asStr() }
+    ver = "0.1.0"
+    if doc.has("version") { ver = doc.get("version").asStr() }
+    desc = ""
+    if doc.has("description") { desc = doc.get("description").asStr() }
+    entry = doc.get("entry").asStr()
+    m = ExtensionManifest(id, name, ver, desc, entry)
+    if doc.has("hooks") {
+        hArr = doc.get("hooks")
+        for i in range(hArr.len()) { m.hooks.push(hArr.at(i).asStr()) }
+    }
+    if doc.has("permissions") {
+        pArr = doc.get("permissions")
+        for i in range(pArr.len()) { m.permissions.push(pArr.at(i).asStr()) }
+    }
+    return m
+}
+
+class ExtensionHost {
+    js: FastJsRuntime
+    manifests: list<ExtensionManifest>
+    byId: Map<str, ExtensionManifest>
+    lastError: str
+    bootstrapped: bool
+
+    func init(nativeHint: str) {
+        this.js = FastJsRuntime(nativeHint)
+        this.manifests = list<ExtensionManifest>()
+        this.byId = Map<str, ExtensionManifest>()
+        this.lastError = ""
+        this.bootstrapped = false
+        this.initRuntimeGlobals()
+    }
+
+    func initRuntimeGlobals() -> nil {
+        prelude = """globalThis.__uptermExts = globalThis.__uptermExts || {};
+globalThis.__uptermCommands = globalThis.__uptermCommands || {};
+globalThis.upterm = {
+  apiVersion: '1.0',
+  registerExtension(id, handlers) {
+    globalThis.__uptermExts[id] = handlers || {};
+    return true;
+  },
+  registerCommand(extId, cmdId, title, fn) {
+    globalThis.__uptermCommands[extId + ':' + cmdId] = { extId, cmdId, title, fn };
+  }
+};
+'ok';"""
+        res = this.js.eval(prelude)
+        this.bootstrapped = res.ok
+    }
+
+    func engineName() -> str {
+        return this.js.engineName
+    }
+
+    func loadInline(manifestJson: str, jsSource: str) -> bool {
+        mOpt = parseExtensionManifest(manifestJson)
+        if isNil(mOpt) {
+            this.lastError = "invalid extension manifest"
+            return false
+        }
+        m = expect(mOpt, "manifest")
+        wrapped = "(function(upterm, __extId) {\n" + jsSource + "\n})(globalThis.upterm, " + json.object().setStr("v", m.id).get("v").stringify() + "); 'loaded';"
+        res = this.js.eval(wrapped)
+        if !res.ok {
+            this.lastError = res.error
+            return false
+        }
+        if !this.byId.has(m.id) {
+            this.manifests.push(m)
+        }
+        this.byId[m.id] = m
+        return true
+    }
+
+    func loadFromDirectory(extDir: str) -> bool {
+        mPath = path.join(extDir, "manifest.json")
+        if !file.exists(mPath) {
+            this.lastError = "manifest.json not found in " + extDir
+            return false
+        }
+        mRaw = file.readAll(mPath)
+        mOpt = parseExtensionManifest(mRaw)
+        if isNil(mOpt) {
+            this.lastError = "failed to parse manifest.json in " + extDir
+            return false
+        }
+        m = expect(mOpt, "manifest")
+        jsPath = path.join(extDir, m.entry)
+        if !file.exists(jsPath) {
+            this.lastError = "entry script not found: " + jsPath
+            return false
+        }
+        return this.loadInline(mRaw, file.readAll(jsPath))
+    }
+
+    func setEnabled(extId: str, enabled: bool) -> bool {
+        if !this.byId.has(extId) { return false }
+        this.byId[extId].enabled = enabled
+        return true
+    }
+
+    func dispatchHook(hookName: str, payloadJson: str) -> list<ExtensionBlock> {
+        blocks = list<ExtensionBlock>()
+        for i in range(len(this.manifests)) {
+            m = this.manifests[i]
+            if !m.enabled || !m.hasHook(hookName) { continue }
+            callCode = "(function(){" +
+                "const ext = globalThis.__uptermExts[" + json.object().setStr("v", m.id).get("v").stringify() + "];" +
+                "if (!ext || typeof ext[" + json.object().setStr("v", hookName).get("v").stringify() + "] !== 'function') return '[]';" +
+                "const out = ext[" + json.object().setStr("v", hookName).get("v").stringify() + "](" + payloadJson + ");" +
+                "if (!out) return '[]';" +
+                "const arr = Array.isArray(out) ? out : [out];" +
+                "return JSON.stringify(arr);" +
+                "})();"
+            res = this.js.eval(callCode)
+            if !res.ok {
+                this.lastError = res.error
+                continue
+            }
+            parsed = json.parse(res.output)
+            if !parsed.isValid() || parsed.kind() != "array" { continue }
+            for bi in range(parsed.len()) {
+                item = parsed.at(bi)
+                if item.kind() != "object" { continue }
+                kind = "card"
+                if item.has("kind") { kind = item.get("kind").asStr() }
+                title = m.name
+                if item.has("title") { title = item.get("title").asStr() }
+                blk = ExtensionBlock(m.id, kind, title)
+                if item.has("subtitle") { blk.subtitle = item.get("subtitle").asStr() }
+                if item.has("url") { blk.url = item.get("url").asStr() }
+                if item.has("embedUrl") { blk.embedUrl = item.get("embedUrl").asStr() }
+                if item.has("thumbnailUrl") { blk.thumbnailUrl = item.get("thumbnailUrl").asStr() }
+                if item.has("videoId") { blk.videoId = item.get("videoId").asStr() }
+                if item.has("startSec") { blk.startSec = item.get("startSec").asInt() }
+                blk.rawJson = item.stringify()
+                blocks.push(blk)
+            }
+        }
+        return blocks
+    }
+
+    func invokeCommand(extId: str, cmdId: str, argJson: str) -> str {
+        key = extId + ":" + cmdId
+        code = "(function(){" +
+            "const c = globalThis.__uptermCommands[" + json.object().setStr("v", key).get("v").stringify() + "];" +
+            "if (!c || typeof c.fn !== 'function') return JSON.stringify({ok:false,error:'command not found'});" +
+            "const r = c.fn(" + argJson + ");" +
+            "return typeof r === 'string' ? r : JSON.stringify(r ?? {ok:true});" +
+            "})();"
+        res = this.js.eval(code)
+        if !res.ok { return res.error }
+        return res.output
+    }
+
+    func shutdown() -> nil {
+        this.js.shutdown()
+    }
+}

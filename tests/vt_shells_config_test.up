@@ -1,0 +1,134 @@
+# upterm/tests/vt_shells_config_test.up - Unit & edge-case tests for VT100 emulator, shell discovery, and settings
+
+import file
+import path
+import ThemeRegistry from upkit.theme.tokens
+import VtEmulator, ansi256ToHex from src.vt.emulator
+import ShellProfile, ShellProfileManager, shellCleanWslName from src.shell.profiles
+import UptermSettings, defaultSettingsPath from src.config.settings
+
+test "VT100 ANSI SGR 16/256/TrueColor, cursor movement, erase, alt-screen, and OSC protocols" {
+    vt = VtEmulator(40, 6, 120)
+    esc = chr(27)
+    bel = chr(7)
+
+    # SGR styles: bold, italic, underline, inverse, strike, 256-color, TrueColor, reset
+    vt.feed(esc + "[1;3;4;7;9;31;42mHi" + esc + "[22;23;24;27;29;39;49m")
+    assertEq(vt.style.fg, "")
+    assertEq(vt.style.bg, "")
+    assertFalse(vt.style.bold)
+
+    vt.feed(esc + "[38;5;200;48;2;10;20;30mRGB")
+    assertTrue(vt.style.fg.startsWith("rgb("))
+    assertEq(vt.style.bg, "rgb(10,20,30)")
+    assertEq(ansi256ToHex(240), "rgb(88,88,88)")
+    assertEq(ansi256ToHex(1), "#E06C75")
+    vt.feed(esc + "[2;91;104mDimBright" + esc + "[m\r\n")
+    assertEq(vt.style.fg, "")
+    assertFalse(vt.style.dim)
+
+    # Cursor move, tab, backspace, bell, erase line
+    vt.feed("ABCD\bX\tZ" + bel)
+    assertEq(vt.bellCount, 1)
+    vt.feed(esc + "[2;1HLine2" + esc + "[1K")
+    vt.feed(esc + "[1A" + esc + "[1B" + esc + "[2C" + esc + "[1D" + esc + "[1G")
+    vt.feed(esc + "[0K" + esc + "[2K")
+
+    # Alternate screen buffer save/restore + bracketed paste + cursor visibility
+    vt.feed(esc + "[?2004h" + esc + "[?25l")
+    assertTrue(vt.bracketedPaste)
+    assertFalse(vt.cursorVisible)
+    vt.feed(esc + "[?1049hALT_CONTENT")
+    assertTrue(vt.altScreenActive)
+    assertTrue(vt.snapshotText().contains("ALT_CONTENT"))
+    vt.feed(esc + "[?1049l" + esc + "[?2004l" + esc + "[?25h")
+    assertFalse(vt.altScreenActive)
+    assertFalse(vt.bracketedPaste)
+    assertTrue(vt.cursorVisible)
+    assertFalse(vt.snapshotText().contains("ALT_CONTENT"))
+
+    # OSC 0/2 title, OSC 7 cwd, OSC 8 hyperlink, OSC 1337 inline media
+    vt.feed(esc + "]0;my-zsh-session" + bel)
+    assertEq(vt.title, "my-zsh-session")
+    vt.feed(esc + "]7;file://localhost/home/user/project" + esc + "\\")
+    assertEq(vt.cwd, "/home/user/project")
+    vt.feed(esc + "]8;;https://blog.sungmin.me" + bel)
+    assertEq(vt.activeHyperlink, "https://blog.sungmin.me")
+    vt.feed(esc + "]1337;File=name=shot.png;mime=image/png:iVBORw0KGgo=" + bel)
+    sigs = vt.drainMediaSignals()
+    assertEq(len(sigs), 1)
+    assertEq(sigs[0].name, "shot.png")
+    assertEq(sigs[0].mimeType, "image/png")
+    assertEq(sigs[0].base64Data, "iVBORw0KGgo=")
+
+    # Scrollback, search, resize, and erase display
+    for i in range(12) {
+        vt.feed("row-item-" + str(i) + "\r\n")
+    }
+    assertTrue(len(vt.scrollback) > 0)
+    hitsInsens = vt.search("ROW-ITEM-5", false)
+    assertTrue(len(hitsInsens) >= 1)
+    hitsSens = vt.search("ROW-ITEM-5", true)
+    assertEq(len(hitsSens), 0)
+    vt.resize(80, 4)
+    vt.resize(80, 10)
+    vt.feed(esc + "[0J" + esc + "[2J" + esc + "[3J")
+    assertEq(len(vt.scrollback), 0)
+}
+
+test "cross-platform shell profile discovery including zsh, bash, PowerShell, and WSL" {
+    mgr = ShellProfileManager()
+    all = mgr.discover()
+    assertTrue(len(all) >= 2)
+    avail = mgr.listAvailable()
+    assertTrue(len(avail) >= 2)
+    defProf = mgr.defaultProfile()
+    assertTrue(len(defProf.command) > 0)
+    assertTrue(len(mgr.commandForProfile(defProf.id)) > 0)
+    assertEq(mgr.get("unknown-id").id, defProf.id)
+
+    # WSL UTF-16LE name sanitizer edge case
+    assertEq(shellCleanWslName("  Ubuntu-22.04 \r\n"), "Ubuntu-22.04")
+    custom = ShellProfile("custom-sh", "Custom", "/bin/sh", "sh", "ri-terminal-line", true)
+    mgr.register(custom)
+    assertEq(mgr.get("custom-sh").name, "Custom")
+}
+
+test "settings JSON persistence, normalization clamping, and extension flags" {
+    themes = ThemeRegistry()
+    st = UptermSettings()
+    st.themeId = "nonexistent-theme"
+    st.fontSize = 99
+    st.lineHeight = 5.0
+    st.cursorStyle = "invalid"
+    st.scrollbackLines = 5
+    st.opacity = 0.1
+    st.jsEnginePreference = "bad"
+    st.normalize(themes)
+
+    assertEq(st.themeId, "sungmin-dark")
+    assertEq(st.fontSize, 36)
+    assertEq(st.lineHeight, 2.2)
+    assertEq(st.cursorStyle, "bar")
+    assertEq(st.scrollbackLines, 200)
+    assertEq(st.opacity, 0.4)
+    assertEq(st.jsEnginePreference, "auto")
+
+    st.themeId = "sungmin-light"
+    st.fontSize = 15
+    st.disabledExtensions.push("git-status")
+    assertTrue(st.isExtensionEnabled("youtube-preview"))
+    assertFalse(st.isExtensionEnabled("git-status"))
+
+    tmpCfg = path.join(file.tempDir(), "upterm_settings_test.json")
+    assertTrue(st.saveToFile(tmpCfg))
+    loaded = UptermSettings()
+    assertTrue(loaded.loadFromFile(tmpCfg, themes))
+    assertEq(loaded.themeId, "sungmin-light")
+    assertEq(loaded.fontSize, 15)
+    assertFalse(loaded.isExtensionEnabled("git-status"))
+    assertFalse(loaded.applyJson("{broken-json", themes))
+    assertFalse(loaded.loadFromFile("/tmp/does_not_exist_upterm.json", themes))
+    assertTrue(defaultSettingsPath().contains("config.json"))
+    file.remove(tmpCfg)
+}

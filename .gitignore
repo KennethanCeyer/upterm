@@ -1,0 +1,5 @@
+*.o
+*.ll
+.up-cache/
+upterm
+upterm.exe

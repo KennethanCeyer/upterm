@@ -1,0 +1,169 @@
+# upterm/tests/workspace_media_ext_test.up - Tests for multi-tab split workspace, inline media lightbox, and JS extensions
+
+import file
+import path
+import json
+import Rect, SplitAxis from upkit.core.layout
+import ClipboardKind, ClipboardPayload, platformClipboardFromDataUri from upkit.platform.platform
+import OscMediaSignal from src.vt.emulator
+import WorkspaceManager from src.workspace.manager
+import MediaKind, InlineMediaManager from src.media.inline_media
+import ExtensionHost from src.extensions.host
+
+test "workspace multi-tab, recursive split view, resize, zoom, broadcast, and pane closing" {
+    ws = WorkspaceManager()
+    assertEq(ws.activePaneId(), "")
+    assertEq(ws.cycleTab(1), "")
+
+    t1 = ws.createTab("zsh", "Zsh", "ri-terminal-box-line", "/tmp")
+    t2 = ws.createTab("bash", "Bash", "ri-terminal-line", "/tmp")
+    assertEq(len(ws.tabs), 2)
+    assertEq(ws.activeTabId, t2.id)
+    assertTrue(ws.selectTab(t1.id))
+    assertFalse(ws.selectTab("missing"))
+    assertTrue(ws.selectTabByIndex(1))
+    assertFalse(ws.selectTabByIndex(9))
+    assertEq(ws.cycleTab(1), t1.id)
+    assertTrue(ws.renameTab(t1.id, "Main Zsh"))
+    assertFalse(ws.renameTab("bad", "X"))
+
+    # Recursive split: Horizontal then Vertical
+    p2 = ws.splitActivePane(SplitAxis.Horizontal, "bash", "Right", "/tmp")
+    p3 = ws.splitActivePane(SplitAxis.Vertical, "sh", "BottomRight", "/tmp")
+    pids = ws.paneIdsInActiveTab()
+    assertEq(len(pids), 3)
+    assertTrue(ws.resizeBranch("split-1", 0.35))
+    assertFalse(ws.resizeBranch("missing-branch", 0.5))
+
+    bounds = Rect(0.0, 0.0, 1200.0, 800.0)
+    boxes = ws.computeActiveLayout(bounds)
+    assertEq(len(boxes), 3)
+
+    # Zoom active pane -> layout yields single full-bounds box
+    assertTrue(ws.toggleZoomActivePane())
+    zBoxes = ws.computeActiveLayout(bounds)
+    assertEq(len(zBoxes), 1)
+    assertEq(zBoxes[0].rect.width, 1200.0)
+    assertFalse(ws.toggleZoomActivePane())
+
+    # Cycle pane & broadcast input
+    cycled = ws.cyclePane(1)
+    assertTrue(len(cycled) > 0)
+    ws.broadcastEnabled = false
+    assertEq(len(ws.broadcastTargets()), 1)
+    ws.broadcastEnabled = true
+    assertEq(len(ws.broadcastTargets()), 3)
+
+    # Close panes & tabs cleanly
+    assertTrue(ws.closePane(p3))
+    assertEq(len(ws.paneIdsInActiveTab()), 2)
+    assertTrue(ws.closePane(p2))
+    assertEq(len(ws.paneIdsInActiveTab()), 1)
+    assertTrue(ws.closeTab(t1.id))
+    assertEq(len(ws.tabs), 1)
+    assertTrue(ws.closePane(ws.activePaneId()))
+    assertEq(len(ws.tabs), 0)
+}
+
+test "inline media manager: clipboard image/audio/video, file attach, OSC 1337, and lightbox zoom" {
+    mm = InlineMediaManager()
+
+    # Image paste -> lightbox open -> zoom in/out/reset -> close
+    imgPay = platformClipboardFromDataUri("data:image/png;base64,iVBORw0KGgo=", "clip.png")
+    imgOpt = mm.attachFromClipboard("pane-1", 4, imgPay)
+    assertTrue(isSome(imgOpt))
+    imgItem = expect(imgOpt, "img")
+    assertEq(imgItem.kind, MediaKind.Image)
+    assertTrue(mm.openLightbox(imgItem.id))
+    assertFalse(mm.openLightbox("missing"))
+    assertTrue(mm.lightbox.open)
+    assertEq(mm.lightbox.zoomIn(), 125)
+    assertEq(mm.lightbox.zoomIn(), 150)
+    assertEq(mm.lightbox.zoomOut(), 125)
+    assertEq(mm.lightbox.resetZoom(), 100)
+
+    # Audio & video clipboard payloads
+    audPay = platformClipboardFromDataUri("data:audio/wav;base64,UklGRg==", "memo.wav")
+    audOpt = mm.attachFromClipboard("pane-1", 5, audPay)
+    assertEq(expect(audOpt, "aud").kind, MediaKind.Audio)
+
+    vidPay = platformClipboardFromDataUri("data:video/mp4;base64,AAAA", "demo.mp4")
+    vidOpt = mm.attachFromClipboard("pane-1", 6, vidPay)
+    assertEq(expect(vidOpt, "vid").kind, MediaKind.Video)
+
+    # Plain text ignored by media manager
+    txtPay = ClipboardPayload(ClipboardKind.Text, "text/plain")
+    assertTrue(isNil(mm.attachFromClipboard("pane-1", 7, txtPay)))
+
+    # File attachment & OSC 1337 & Embed
+    tmpVid = path.join(file.tempDir(), "upterm_clip.mp4")
+    file.writeAll(tmpVid, "MP4BYTES")
+    fOpt = mm.attachFromFile("pane-1", 8, tmpVid)
+    assertEq(expect(fOpt, "vidfile").kind, MediaKind.Video)
+    file.remove(tmpVid)
+
+    oscItem = mm.attachFromOsc("pane-1", OscMediaSignal("term.png", "image/png", "AA==", 9))
+    assertEq(oscItem.provider, "osc1337")
+    embItem = mm.attachEmbed("pane-1", 10, "YouTube Video", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", "youtube")
+    assertEq(embItem.kind, MediaKind.Embed)
+    assertTrue(isSome(mm.getById(embItem.id)))
+    assertTrue(isNil(mm.getById("none")))
+    assertEq(len(mm.itemsForPane("pane-1")), 6)
+
+    # Removing pane clears items & closes open lightbox for that pane
+    assertEq(mm.removeForPane("pane-1"), 6)
+    assertFalse(mm.lightbox.open)
+    assertEq(len(mm.itemsForPane("pane-1")), 0)
+}
+
+test "JS extension host on JavaScriptCore FTL: YouTube, JSON, Git extensions and error isolation" {
+    eh = ExtensionHost("/home/user/Desktop/upkit/native")
+    assertEq(eh.engineName(), "JavaScriptCore-FTL")
+    assertTrue(eh.bootstrapped)
+
+    assertTrue(eh.loadFromDirectory("/home/user/Desktop/upterm/extensions/youtube-preview"))
+    assertTrue(eh.loadFromDirectory("/home/user/Desktop/upterm/extensions/json-inspector"))
+    assertTrue(eh.loadFromDirectory("/home/user/Desktop/upterm/extensions/git-status"))
+    assertFalse(eh.loadFromDirectory("/tmp/nonexistent_ext_dir"))
+
+    # YouTube URL detection across watch?v=, youtu.be/, shorts/, timestamps, and deduplication
+    ytPayload = json.object().setStr("text", "Watch https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1m30s and https://youtu.be/abcDEF12345?t=45 and dup https://youtu.be/dQw4w9WgXcQ").stringify()
+    ytBlocks = eh.dispatchHook("onOutput", ytPayload)
+    assertEq(len(ytBlocks), 2)
+    assertEq(ytBlocks[0].kind, "youtube")
+    assertEq(ytBlocks[0].videoId, "dQw4w9WgXcQ")
+    assertEq(ytBlocks[0].startSec, 90)
+    assertTrue(ytBlocks[0].embedUrl.contains("youtube-nocookie.com/embed/dQw4w9WgXcQ?start=90"))
+    assertEq(ytBlocks[1].videoId, "abcDEF12345")
+    assertEq(ytBlocks[1].startSec, 45)
+
+    # Extension command invocation
+    cmdOut = eh.invokeCommand("youtube-preview", "parse", "{\"url\":\"https://youtube.com/shorts/xyzXYZ12345\"}")
+    assertTrue(cmdOut.contains("xyzXYZ12345"))
+    missOut = eh.invokeCommand("youtube-preview", "nope", "{}")
+    assertTrue(missOut.contains("not found"))
+
+    # JSON inspector + Git status extensions
+    jBlocks = eh.dispatchHook("onOutput", "{\"text\":\"{\\\"status\\\":\\\"ok\\\",\\\"ms\\\":12}\"}")
+    assertEq(len(jBlocks), 1)
+    assertEq(jBlocks[0].kind, "json")
+
+    gBlocks = eh.dispatchHook("onOutput", "{\"text\":\"On branch main\\nChanges not staged for commit\"}")
+    assertEq(len(gBlocks), 1)
+    assertEq(gBlocks[0].title, "git:main")
+    assertEq(gBlocks[0].subtitle, "modified")
+
+    # Disable extension & verify isolated exception handling in buggy extension
+    assertTrue(eh.setEnabled("youtube-preview", false))
+    assertFalse(eh.setEnabled("missing", false))
+    assertEq(len(eh.dispatchHook("onOutput", ytPayload)), 0)
+
+    badManifest = "{\"id\":\"faulty\",\"name\":\"Faulty\",\"entry\":\"index.js\",\"hooks\":[\"onOutput\"]}"
+    assertTrue(eh.loadInline(badManifest, "upterm.registerExtension('faulty', { onOutput() { throw new Error('ext-crash'); } });"))
+    resAfterCrash = eh.dispatchHook("onOutput", "{\"text\":\"hello\"}")
+    assertEq(len(resAfterCrash), 0)
+    assertTrue(eh.lastError.contains("ext-crash"))
+    assertFalse(eh.loadInline("{invalid", ""))
+
+    eh.shutdown()
+}

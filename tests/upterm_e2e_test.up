@@ -1,0 +1,118 @@
+# upterm/tests/upterm_e2e_test.up - Full end-to-end tests: live zsh/bash PTYs, split view, clipboard media, lightbox, YouTube JS ext, Light/Dark design audit
+
+import file
+import path
+import time
+import SplitAxis from upkit.core.layout
+import ClipboardKind, ClipboardPayload, platformClipboardFromDataUri from upkit.platform.platform
+import UptermApp from src.app.upterm_app
+
+test "E2E: live interactive zsh + bash split PTYs, broadcast, OSC 1337 media, and YouTube extension hook" {
+    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    t1 = app.openNewTab("zsh", "/tmp", true)
+    assertTrue(len(t1) > 0)
+    p1 = app.workspace.activePaneId()
+
+    # Split right with interactive bash PTY
+    p2 = app.splitActive(SplitAxis.Horizontal, "bash", "/tmp", true)
+    assertTrue(len(p2) > 0)
+    assertEq(len(app.workspace.paneIdsInActiveTab()), 2)
+
+    # Enable broadcast and send a command + YouTube link to BOTH interactive shells
+    assertTrue(app.dispatchAction("broadcast:toggle"))
+    sent = app.sendCommand("echo UPTERM_LIVE_SHELL_OK && echo 'https://youtu.be/dQw4w9WgXcQ?t=42'")
+    assertEq(sent, 2)
+
+    # Poll live PTYs until output & JS extension hook settle
+    for step in range(45) {
+        app.pollAll()
+        s1 = app.sessions[p1].vt.snapshotText()
+        s2 = app.sessions[p2].vt.snapshotText()
+        if s1.contains("UPTERM_LIVE_SHELL_OK") && s2.contains("UPTERM_LIVE_SHELL_OK") && len(app.extBlocks) >= 1 {
+            break
+        }
+        time.sleepMs(20)
+    }
+
+    assertTrue(app.sessions[p1].vt.snapshotText().contains("UPTERM_LIVE_SHELL_OK"))
+    assertTrue(app.sessions[p2].vt.snapshotText().contains("UPTERM_LIVE_SHELL_OK"))
+    assertTrue(len(app.extBlocks) >= 1)
+    assertTrue(len(app.media.itemsForPane(p1)) + len(app.media.itemsForPane(p2)) >= 1)
+
+    # Exercise live resize & bracketed paste path on active PTY
+    app.sessions[p1].resize(app.host, 120, 36)
+    app.sessions[p1].vt.bracketedPaste = true
+    assertTrue(app.sessions[p1].sendPaste(app.host, "echo pasted") > 0)
+    app.sessions[p1].vt.bracketedPaste = false
+    assertTrue(app.sessions[p1].sendLine(app.host, "exit 0") > 0)
+    for step in range(20) {
+        app.pollAll()
+        if !app.sessions[p1].running { break }
+        time.sleepMs(15)
+    }
+
+    app.shutdown()
+}
+
+test "E2E: clipboard image/audio/video inline render, click-to-zoom lightbox, overlays, and Light/Dark design compliance" {
+    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app.openNewTab("sh", "/tmp", false)
+    pid = app.workspace.activePaneId()
+
+    # Paste image, audio, and video from clipboard -> rendered inline in terminal
+    imgId = app.handlePaste(platformClipboardFromDataUri("data:image/png;base64,iVBORw0KGgo=", "diagram.png"))
+    assertTrue(imgId.startsWith("media-"))
+    audId = app.handlePaste(platformClipboardFromDataUri("data:audio/wav;base64,UklGRg==", "sample.wav"))
+    assertTrue(audId.startsWith("media-"))
+    vidId = app.handlePaste(platformClipboardFromDataUri("data:video/mp4;base64,AAAA", "clip.mp4"))
+    assertTrue(vidId.startsWith("media-"))
+
+    # Paste YouTube URL text -> triggers YouTube JS extension onPaste
+    txtPay = ClipboardPayload(ClipboardKind.Text, "text/plain")
+    txtPay.textData = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+    assertEq(app.handlePaste(txtPay), "text-pasted")
+    assertEq(len(app.media.itemsForPane(pid)), 4)
+
+    # Attach local video file
+    tmpVid = path.join(file.tempDir(), "upterm_e2e_video.webm")
+    file.writeAll(tmpVid, "WEBM")
+    fId = app.attachMediaFile(tmpVid)
+    assertTrue(fId.startsWith("media-"))
+    file.remove(tmpVid)
+
+    # Click inline image -> open lightbox -> zoom -> render HTML in Dark & Light themes
+    assertTrue(app.dispatchAction("lightbox:open:" + imgId))
+    assertTrue(app.media.lightbox.open)
+    assertEq(app.media.lightbox.zoomIn(), 125)
+    assertTrue(app.dispatchAction("palette:toggle"))
+    assertTrue(app.dispatchAction("settings:toggle"))
+    assertTrue(app.dispatchAction("search:toggle"))
+
+    htmlDark = app.renderHtml()
+    assertTrue(htmlDark.contains("data-theme=\"dark\""))
+    assertTrue(htmlDark.contains("upkit-image-card"))
+    assertTrue(htmlDark.contains("upkit-audio-card"))
+    assertTrue(htmlDark.contains("upkit-video-card"))
+    assertTrue(htmlDark.contains("upterm-embed-card"))
+    assertTrue(htmlDark.contains("upkit-lightbox"))
+    assertTrue(htmlDark.contains("JavaScriptCore-FTL"))
+    assertEq(len(app.driver.auditDesignCompliance()), 0)
+
+    # Switch to Sungmin Light theme and verify Light design compliance
+    assertTrue(app.dispatchAction("theme:toggleMode"))
+    htmlLight = app.renderHtml()
+    assertTrue(htmlLight.contains("data-theme=\"light\""))
+    assertEq(len(app.driver.auditDesignCompliance()), 0)
+
+    # Close lightbox, tab actions, and split actions
+    assertTrue(app.dispatchAction("lightbox:close"))
+    assertFalse(app.media.lightbox.open)
+    assertTrue(app.dispatchAction("tab:new"))
+    assertTrue(app.dispatchAction("pane:splitRight"))
+    assertTrue(app.dispatchAction("pane:splitDown"))
+    assertTrue(app.dispatchAction("pane:zoom"))
+    assertTrue(app.dispatchAction("pane:close"))
+    assertFalse(app.dispatchAction("unknown:action"))
+
+    app.shutdown()
+}

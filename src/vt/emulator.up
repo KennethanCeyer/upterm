@@ -1,0 +1,510 @@
+# upterm/src/vt/emulator.up - VT100/ANSI/256-color/TrueColor/OSC terminal emulator with scrollback and inline media signals
+
+enum VtParseState {
+    Normal = 0
+    Esc = 1
+    Csi = 2
+    Osc = 3
+    OscEsc = 4
+}
+
+class CellStyle {
+    fg: str
+    bg: str
+    bold: bool
+    dim: bool
+    italic: bool
+    underline: bool
+    inverse: bool
+    strike: bool
+
+    func init() {
+        this.fg = ""
+        this.bg = ""
+        this.bold = false
+        this.dim = false
+        this.italic = false
+        this.underline = false
+        this.inverse = false
+        this.strike = false
+    }
+
+    func reset() -> nil {
+        this.fg = ""
+        this.bg = ""
+        this.bold = false
+        this.dim = false
+        this.italic = false
+        this.underline = false
+        this.inverse = false
+        this.strike = false
+    }
+}
+
+class SearchHit {
+    lineIdx: int
+    colIdx: int
+    length: int
+
+    func init(lineIdx: int, colIdx: int, length: int) {
+        this.lineIdx = lineIdx
+        this.colIdx = colIdx
+        this.length = length
+    }
+}
+
+class OscMediaSignal {
+    name: str
+    mimeType: str
+    base64Data: str
+    lineIdx: int
+
+    func init(name: str, mimeType: str, base64Data: str, lineIdx: int) {
+        this.name = name
+        this.mimeType = mimeType
+        this.base64Data = base64Data
+        this.lineIdx = lineIdx
+    }
+}
+
+func ansiBasicColor(idx: int) -> str {
+    match idx {
+        0 => return "#18181B"
+        1 => return "#E06C75"
+        2 => return "#98C379"
+        3 => return "#E5C07B"
+        4 => return "#61AFEF"
+        5 => return "#C678DD"
+        6 => return "#56B6C2"
+        7 => return "#D4D4D8"
+        8 => return "#52525B"
+        9 => return "#F08C94"
+        10 => return "#B5DCA0"
+        11 => return "#F0D49B"
+        12 => return "#84C3F5"
+        13 => return "#D79BE8"
+        14 => return "#7CCDD6"
+        15 => return "#FAFAFA"
+        _ => return "#D4D4D8"
+    }
+}
+
+func ansi256ToHex(n: int) -> str {
+    idx = clamp(n, 0, 255)
+    if idx < 16 { return ansiBasicColor(idx) }
+    if idx >= 232 {
+        g = 8 + (idx - 232) * 10
+        return "rgb(" + str(g) + "," + str(g) + "," + str(g) + ")"
+    }
+    v = idx - 16
+    r = (v // 36) * 51
+    g = ((v // 6) % 6) * 51
+    b = (v % 6) * 51
+    return "rgb(" + str(r) + "," + str(g) + "," + str(b) + ")"
+}
+
+class VtEmulator {
+    cols: int
+    rows: int
+    maxScrollback: int
+    cursorRow: int
+    cursorCol: int
+    savedRow: int
+    savedCol: int
+    cursorVisible: bool
+    bracketedPaste: bool
+    altScreenActive: bool
+    bellCount: int
+    title: str
+    cwd: str
+    activeHyperlink: str
+    style: CellStyle
+    state: int
+    csiBuf: str
+    oscBuf: str
+    screen: list<str>
+    altBackup: list<str>
+    scrollback: list<str>
+    mediaSignals: list<OscMediaSignal>
+
+    func init(cols: int, rows: int, maxScrollback: int) {
+        this.cols = max(10, cols)
+        this.rows = max(4, rows)
+        this.maxScrollback = max(100, maxScrollback)
+        this.cursorRow = 0
+        this.cursorCol = 0
+        this.savedRow = 0
+        this.savedCol = 0
+        this.cursorVisible = true
+        this.bracketedPaste = false
+        this.altScreenActive = false
+        this.bellCount = 0
+        this.title = "upterm"
+        this.cwd = ""
+        this.activeHyperlink = ""
+        this.style = CellStyle()
+        this.state = VtParseState.Normal
+        this.csiBuf = ""
+        this.oscBuf = ""
+        this.screen = list<str>()
+        this.altBackup = list<str>()
+        this.scrollback = list<str>()
+        this.mediaSignals = list<OscMediaSignal>()
+        for r in range(this.rows) {
+            this.screen.push("")
+        }
+    }
+
+    func resize(newCols: int, newRows: int) -> nil {
+        this.cols = max(10, newCols)
+        nr = max(4, newRows)
+        while len(this.screen) < nr {
+            this.screen.push("")
+        }
+        while len(this.screen) > nr {
+            topLine = this.screen.remove(0)
+            if !this.altScreenActive { this.pushScrollback(topLine) }
+        }
+        this.rows = nr
+        this.cursorRow = clamp(this.cursorRow, 0, this.rows - 1)
+        this.cursorCol = clamp(this.cursorCol, 0, this.cols - 1)
+    }
+
+    func pushScrollback(line: str) -> nil {
+        this.scrollback.push(line)
+        if len(this.scrollback) > this.maxScrollback {
+            this.scrollback.remove(0)
+        }
+    }
+
+    func clearScreen() -> nil {
+        for r in range(this.rows) {
+            this.screen[r] = ""
+        }
+        this.cursorRow = 0
+        this.cursorCol = 0
+    }
+
+    func newLine() -> nil {
+        this.cursorCol = 0
+        if this.cursorRow + 1 < this.rows {
+            this.cursorRow += 1
+        } else {
+            topLine = this.screen.remove(0)
+            if !this.altScreenActive {
+                this.pushScrollback(topLine)
+            }
+            this.screen.push("")
+        }
+    }
+
+    func putCharAtCursor(ch: str) -> nil {
+        if this.cursorCol >= this.cols {
+            this.newLine()
+        }
+        rowText = this.screen[this.cursorRow]
+        rlen = len(rowText)
+        if this.cursorCol >= rlen {
+            if this.cursorCol > rlen {
+                pad = " ".repeat(this.cursorCol - rlen)
+                rowText = rowText + pad
+            }
+            this.screen[this.cursorRow] = rowText + ch
+        } else {
+            pre = rowText.slice(0, this.cursorCol)
+            post = ""
+            if this.cursorCol + 1 < rlen {
+                post = rowText.slice(this.cursorCol + 1, rlen)
+            }
+            this.screen[this.cursorRow] = pre + ch + post
+        }
+        this.cursorCol += 1
+    }
+
+    func applySgr(params: list<int>) -> nil {
+        if len(params) == 0 {
+            this.style.reset()
+            return
+        }
+        i = 0
+        while i < len(params) {
+            p = params[i]
+            if p == 0 { this.style.reset() }
+            else if p == 1 { this.style.bold = true }
+            else if p == 2 { this.style.dim = true }
+            else if p == 3 { this.style.italic = true }
+            else if p == 4 { this.style.underline = true }
+            else if p == 7 { this.style.inverse = true }
+            else if p == 9 { this.style.strike = true }
+            else if p == 22 { this.style.bold = false; this.style.dim = false }
+            else if p == 23 { this.style.italic = false }
+            else if p == 24 { this.style.underline = false }
+            else if p == 27 { this.style.inverse = false }
+            else if p == 29 { this.style.strike = false }
+            else if p >= 30 && p <= 37 { this.style.fg = ansiBasicColor(p - 30) }
+            else if p == 39 { this.style.fg = "" }
+            else if p >= 40 && p <= 47 { this.style.bg = ansiBasicColor(p - 40) }
+            else if p == 49 { this.style.bg = "" }
+            else if p >= 90 && p <= 97 { this.style.fg = ansiBasicColor(p - 90 + 8) }
+            else if p >= 100 && p <= 107 { this.style.bg = ansiBasicColor(p - 100 + 8) }
+            else if (p == 38 || p == 48) && i + 2 < len(params) && params[i + 1] == 5 {
+                col = ansi256ToHex(params[i + 2])
+                if p == 38 { this.style.fg = col } else { this.style.bg = col }
+                i += 2
+            } else if (p == 38 || p == 48) && i + 4 < len(params) && params[i + 1] == 2 {
+                r = clamp(params[i + 2], 0, 255)
+                g = clamp(params[i + 3], 0, 255)
+                b = clamp(params[i + 4], 0, 255)
+                col = "rgb(" + str(r) + "," + str(g) + "," + str(b) + ")"
+                if p == 38 { this.style.fg = col } else { this.style.bg = col }
+                i += 4
+            }
+            i += 1
+        }
+    }
+
+    func parseCsiNums(raw: str) -> list<int> {
+        out = list<int>()
+        if raw == "" { return out }
+        parts = raw.split(";")
+        for i in range(len(parts)) {
+            t = parts[i].trim()
+            if t == "" { out.push(0) } else { out.push(t.toInt()) }
+        }
+        return out
+    }
+
+    func handleCsi(finalByte: int) -> nil {
+        raw = this.csiBuf
+        isPrivate = raw.startsWith("?")
+        if isPrivate { raw = raw.slice(1, len(raw)) }
+        nums = this.parseCsiNums(raw)
+        p0 = 0
+        if len(nums) >= 1 { p0 = nums[0] }
+        p1 = 0
+        if len(nums) >= 2 { p1 = nums[1] }
+
+        if finalByte == 109 { # 'm' SGR
+            this.applySgr(nums)
+            return
+        }
+        if isPrivate && (finalByte == 104 || finalByte == 108) { # 'h' / 'l'
+            enable = finalByte == 104
+            if p0 == 1049 {
+                if enable && !this.altScreenActive {
+                    this.altBackup = this.screen.clone()
+                    this.savedRow = this.cursorRow
+                    this.savedCol = this.cursorCol
+                    this.altScreenActive = true
+                    this.clearScreen()
+                } else if !enable && this.altScreenActive {
+                    this.screen = this.altBackup.clone()
+                    this.altBackup.clear()
+                    this.cursorRow = clamp(this.savedRow, 0, this.rows - 1)
+                    this.cursorCol = clamp(this.savedCol, 0, this.cols - 1)
+                    this.altScreenActive = false
+                }
+            } else if p0 == 2004 {
+                this.bracketedPaste = enable
+            } else if p0 == 25 {
+                this.cursorVisible = enable
+            }
+            return
+        }
+        if finalByte == 65 { # 'A' up
+            n = max(1, p0)
+            this.cursorRow = max(0, this.cursorRow - n)
+        } else if finalByte == 66 { # 'B' down
+            n = max(1, p0)
+            this.cursorRow = min(this.rows - 1, this.cursorRow + n)
+        } else if finalByte == 67 { # 'C' forward
+            n = max(1, p0)
+            this.cursorCol = min(this.cols - 1, this.cursorCol + n)
+        } else if finalByte == 68 { # 'D' back
+            n = max(1, p0)
+            this.cursorCol = max(0, this.cursorCol - n)
+        } else if finalByte == 72 || finalByte == 102 { # 'H' / 'f' cursor pos
+            rr = max(1, p0) - 1
+            cc = max(1, p1) - 1
+            this.cursorRow = clamp(rr, 0, this.rows - 1)
+            this.cursorCol = clamp(cc, 0, this.cols - 1)
+        } else if finalByte == 71 { # 'G' horizontal abs
+            this.cursorCol = clamp(max(1, p0) - 1, 0, this.cols - 1)
+        } else if finalByte == 74 { # 'J' erase display
+            if p0 == 2 {
+                this.clearScreen()
+            } else if p0 == 3 {
+                this.scrollback.clear()
+                this.clearScreen()
+            } else if p0 == 0 {
+                cur = this.screen[this.cursorRow]
+                if this.cursorCol < len(cur) { this.screen[this.cursorRow] = cur.slice(0, this.cursorCol) }
+                for r in range(this.cursorRow + 1, this.rows) { this.screen[r] = "" }
+            }
+        } else if finalByte == 75 { # 'K' erase line
+            cur = this.screen[this.cursorRow]
+            if p0 == 2 {
+                this.screen[this.cursorRow] = ""
+            } else if p0 == 0 {
+                if this.cursorCol < len(cur) { this.screen[this.cursorRow] = cur.slice(0, this.cursorCol) }
+            } else if p0 == 1 {
+                if this.cursorCol < len(cur) {
+                    this.screen[this.cursorRow] = " ".repeat(this.cursorCol) + cur.slice(this.cursorCol, len(cur))
+                } else {
+                    this.screen[this.cursorRow] = ""
+                }
+            }
+        }
+    }
+
+    func handleOsc(payload: str) -> nil {
+        semi = payload.indexOf(";")
+        if semi < 0 { return }
+        code = payload.slice(0, semi)
+        rest = payload.slice(semi + 1, len(payload))
+        if code == "0" || code == "2" {
+            this.title = rest
+        } else if code == "7" {
+            if rest.startsWith("file://") {
+                noProto = rest.slice(7, len(rest))
+                sl = noProto.indexOf("/")
+                if sl >= 0 { this.cwd = noProto.slice(sl, len(noProto)) }
+            } else {
+                this.cwd = rest
+            }
+        } else if code == "8" {
+            sep = rest.indexOf(";")
+            if sep >= 0 {
+                this.activeHyperlink = rest.slice(sep + 1, len(rest))
+            }
+        } else if code == "1337" && rest.startsWith("File=") {
+            body = rest.slice(5, len(rest))
+            colon = body.indexOf(":")
+            if colon >= 0 {
+                meta = body.slice(0, colon)
+                b64 = body.slice(colon + 1, len(body))
+                name = "inline-media"
+                mime = "image/png"
+                kvs = meta.split(";")
+                for i in range(len(kvs)) {
+                    kv = kvs[i].trim()
+                    if kv.startsWith("name=") { name = kv.readN(5, len(kv) - 5).toStr() }
+                    if kv.startsWith("mime=") { mime = kv.readN(5, len(kv) - 5).toStr() }
+                }
+                linePos = len(this.scrollback) + this.cursorRow
+                this.mediaSignals.push(OscMediaSignal(name, mime, b64, linePos))
+            }
+        }
+    }
+
+    func feed(chunk: str) -> nil {
+        chs = chunk.chars()
+        for i in range(len(chs)) {
+            ch = chs[i]
+            b = ord(ch)
+            if this.state == VtParseState.Normal {
+                if b == 27 {
+                    this.state = VtParseState.Esc
+                } else if b == 13 {
+                    this.cursorCol = 0
+                } else if b == 10 {
+                    this.newLine()
+                } else if b == 8 {
+                    if this.cursorCol > 0 { this.cursorCol -= 1 }
+                } else if b == 9 {
+                    nextTab = ((this.cursorCol // 8) + 1) * 8
+                    this.cursorCol = min(this.cols - 1, nextTab)
+                } else if b == 7 {
+                    this.bellCount += 1
+                } else if b >= 32 {
+                    this.putCharAtCursor(ch)
+                }
+            } else if this.state == VtParseState.Esc {
+                if b == 91 { # '['
+                    this.csiBuf = ""
+                    this.state = VtParseState.Csi
+                } else if b == 93 { # ']'
+                    this.oscBuf = ""
+                    this.state = VtParseState.Osc
+                } else {
+                    this.state = VtParseState.Normal
+                }
+            } else if this.state == VtParseState.Csi {
+                if b >= 64 && b <= 126 {
+                    this.handleCsi(b)
+                    this.state = VtParseState.Normal
+                } else {
+                    this.csiBuf = this.csiBuf + ch
+                }
+            } else if this.state == VtParseState.Osc {
+                if b == 7 {
+                    this.handleOsc(this.oscBuf)
+                    this.state = VtParseState.Normal
+                } else if b == 27 {
+                    this.state = VtParseState.OscEsc
+                } else {
+                    this.oscBuf = this.oscBuf + ch
+                }
+            } else if this.state == VtParseState.OscEsc {
+                if b == 92 { # '\\'
+                    this.handleOsc(this.oscBuf)
+                }
+                this.state = VtParseState.Normal
+            }
+        }
+    }
+
+    func allLines() -> list<str> {
+        out = list<str>()
+        for i in range(len(this.scrollback)) {
+            out.push(this.scrollback[i])
+        }
+        for r in range(len(this.screen)) {
+            out.push(this.screen[r])
+        }
+        return out
+    }
+
+    func snapshotText() -> str {
+        lines = this.allLines()
+        lastNonEmpty = len(lines) - 1
+        while lastNonEmpty >= 0 && lines[lastNonEmpty].trim() == "" {
+            lastNonEmpty -= 1
+        }
+        if lastNonEmpty < 0 { return "" }
+        sb = StrBuf()
+        for i in range(lastNonEmpty + 1) {
+            if i > 0 { sb.append("\n") }
+            sb.append(lines[i])
+        }
+        return sb.str()
+    }
+
+    func search(query: str, caseSensitive: bool) -> list<SearchHit> {
+        hits = list<SearchHit>()
+        if query == "" { return hits }
+        q = query
+        if !caseSensitive { q = query.toLower() }
+        lines = this.allLines()
+        for i in range(len(lines)) {
+            ln = lines[i]
+            hay = ln
+            if !caseSensitive { hay = ln.toLower() }
+            idx = hay.indexOf(q)
+            if idx >= 0 {
+                hits.push(SearchHit(i, idx, len(query)))
+            }
+        }
+        return hits
+    }
+
+    func drainMediaSignals() -> list<OscMediaSignal> {
+        out = list<OscMediaSignal>()
+        for i in range(len(this.mediaSignals)) {
+            s = this.mediaSignals[i]
+            out.push(OscMediaSignal(s.name, s.mimeType, s.base64Data, s.lineIdx))
+        }
+        this.mediaSignals.clear()
+        return out
+    }
+}

@@ -1,0 +1,87 @@
+# upterm/src/pty/session.up - Interactive PTY terminal session binding NativeHost, ShellProfile, and VtEmulator
+
+import os
+import time
+import NativeHost from upkit.platform.native_host
+import VtEmulator from vt.emulator
+import ShellProfile from shell.profiles
+
+class TerminalSession {
+    id: str
+    profile: ShellProfile
+    cwd: str
+    vt: VtEmulator
+    ptySid: int
+    running: bool
+    exitCodeVal: int
+    lastOutputAtMs: int
+
+    func init(id: str, profile: ShellProfile, cwd: str, cols: int, rows: int, maxScrollback: int) {
+        this.id = id
+        this.profile = profile
+        this.cwd = cwd
+        if this.cwd == "" { this.cwd = os.cwd() }
+        this.vt = VtEmulator(cols, rows, maxScrollback)
+        this.vt.title = profile.name
+        this.vt.cwd = this.cwd
+        this.ptySid = -1
+        this.running = false
+        this.exitCodeVal = 0
+        this.lastOutputAtMs = 0
+    }
+
+    func start(host: NativeHost) -> bool {
+        sid = host.ptySpawn(this.profile.command, this.cwd)
+        if sid <= 0 { return false }
+        this.ptySid = sid
+        this.running = true
+        host.ptyResize(sid, this.vt.cols, this.vt.rows)
+        return true
+    }
+
+    func sendInput(host: NativeHost, data: str) -> int {
+        if !this.running || this.ptySid <= 0 { return -1 }
+        return host.ptyWrite(this.ptySid, data)
+    }
+
+    func sendPaste(host: NativeHost, text: str) -> int {
+        if this.vt.bracketedPaste {
+            wrapped = chr(27) + "[200~" + text + chr(27) + "[201~"
+            return this.sendInput(host, wrapped)
+        }
+        return this.sendInput(host, text)
+    }
+
+    func sendLine(host: NativeHost, cmd: str) -> int {
+        return this.sendInput(host, cmd + "\n")
+    }
+
+    func pollOutput(host: NativeHost) -> str {
+        if this.ptySid <= 0 { return "" }
+        chunk = host.ptyRead(this.ptySid)
+        if len(chunk) > 0 {
+            this.vt.feed(chunk)
+            this.lastOutputAtMs = time.nowMs()
+        }
+        if this.running && !host.ptyIsAlive(this.ptySid) {
+            this.running = false
+            this.exitCodeVal = host.ptyExitCode(this.ptySid)
+        }
+        return chunk
+    }
+
+    func resize(host: NativeHost, cols: int, rows: int) -> nil {
+        this.vt.resize(cols, rows)
+        if this.running && this.ptySid > 0 {
+            host.ptyResize(this.ptySid, this.vt.cols, this.vt.rows)
+        }
+    }
+
+    func close(host: NativeHost) -> nil {
+        if this.ptySid > 0 {
+            host.ptyClose(this.ptySid)
+            this.ptySid = -1
+        }
+        this.running = false
+    }
+}

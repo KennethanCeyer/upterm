@@ -1,0 +1,428 @@
+# upterm/src/app/upterm_app.up - Complete Universal Platform Terminal application powered by upkit
+
+import os
+import json
+import NodeKind, UiNode from upkit.core.node
+import Rect, SplitAxis, SplitNode from upkit.core.layout
+import ShortcutRegistry, UiEvent, makeKeyEvent from upkit.core.events
+import ThemeRegistry, ThemeSpec from upkit.theme.tokens
+import TabSpec, PaletteItem, uiColumn, uiRow, uiBox, uiSpacer, uiDivider, uiText, uiHeading, uiCode, uiIcon, uiBadge, uiKbd, uiButton, uiIconButton, uiToggle, uiSlider, uiSelect, uiSearchInput, uiTabBar, uiSplitView, uiDrawer, uiCommandPalette, uiImageView, uiAudioPlayer, uiVideoPlayer, uiMediaLightbox from upkit.widgets.widgets
+import ClipboardKind, ClipboardPayload, platformCurrentOs from upkit.platform.platform
+import NativeHost from upkit.platform.native_host
+import HeadlessDriver from upkit.platform.headless
+import ShellProfile, ShellProfileManager from shell.profiles
+import TerminalSession from pty.session
+import UptermSettings from config.settings
+import MediaKind, InlineMediaItem, InlineMediaManager from media.inline_media
+import WorkspaceManager, WorkspaceTab from workspace.manager
+import ExtensionHost, ExtensionBlock from extensions.host
+
+class UptermApp {
+    host: NativeHost
+    shells: ShellProfileManager
+    workspace: WorkspaceManager
+    settings: UptermSettings
+    themes: ThemeRegistry
+    media: InlineMediaManager
+    extensions: ExtensionHost
+    driver: HeadlessDriver
+    sessions: Map<str, TerminalSession>
+    extBlocks: list<ExtensionBlock>
+    paletteOpen: bool
+    paletteQuery: str
+    settingsOpen: bool
+    searchOpen: bool
+    searchQuery: str
+
+    func init(nativeHint: str, extensionsDir: str) {
+        this.host = NativeHost(nativeHint)
+        this.shells = ShellProfileManager()
+        this.shells.discover()
+        this.workspace = WorkspaceManager()
+        this.themes = ThemeRegistry()
+        this.settings = UptermSettings()
+        this.settings.normalize(this.themes)
+        this.media = InlineMediaManager()
+        this.extensions = ExtensionHost(nativeHint)
+        this.driver = HeadlessDriver(platformCurrentOs())
+        this.sessions = Map<str, TerminalSession>()
+        this.extBlocks = list<ExtensionBlock>()
+        this.paletteOpen = false
+        this.paletteQuery = ""
+        this.settingsOpen = false
+        this.searchOpen = false
+        this.searchQuery = ""
+
+        this.registerDefaultShortcuts()
+        if extensionsDir != "" {
+            this.extensions.loadFromDirectory(extensionsDir + "/youtube-preview")
+            this.extensions.loadFromDirectory(extensionsDir + "/json-inspector")
+            this.extensions.loadFromDirectory(extensionsDir + "/git-status")
+        }
+    }
+
+    func registerDefaultShortcuts() -> nil {
+        s = this.driver.shortcuts
+        s.register("Mod+T", "tab:new", "New Terminal Tab", "global")
+        s.register("Mod+W", "pane:close", "Close Active Pane", "global")
+        s.register("Mod+D", "pane:splitRight", "Split Pane Right", "terminal")
+        s.register("Mod+Shift+D", "pane:splitDown", "Split Pane Down", "terminal")
+        s.register("Mod+Shift+Enter", "pane:zoom", "Toggle Pane Zoom", "terminal")
+        s.register("Mod+K", "palette:toggle", "Command Palette", "global")
+        s.register("Mod+,", "settings:toggle", "Open Settings", "global")
+        s.register("Mod+F", "search:toggle", "Find in Terminal", "terminal")
+        s.register("Mod+Shift+L", "theme:toggleMode", "Toggle Light/Dark Theme", "global")
+        s.register("Mod+Shift+B", "broadcast:toggle", "Toggle Broadcast Input", "terminal")
+    }
+
+    func startSessionForPane(paneId: str, profileId: str, cwd: str, spawnLive: bool) -> TerminalSession {
+        prof = this.shells.get(profileId)
+        sess = TerminalSession(paneId, prof, cwd, 100, 30, this.settings.scrollbackLines)
+        if spawnLive {
+            sess.start(this.host)
+        }
+        this.sessions[paneId] = sess
+        return sess
+    }
+
+    func openNewTab(profileId: str, cwd: str, spawnLive: bool) -> str {
+        prof = this.shells.get(profileId)
+        tab = this.workspace.createTab(prof.id, prof.name, prof.icon, cwd)
+        this.startSessionForPane(tab.activePaneId, prof.id, cwd, spawnLive)
+        return tab.id
+    }
+
+    func splitActive(axis: str, profileId: str, cwd: str, spawnLive: bool) -> str {
+        prof = this.shells.get(profileId)
+        newPid = this.workspace.splitActivePane(axis, prof.id, prof.name, cwd)
+        if newPid == "" { return "" }
+        this.startSessionForPane(newPid, prof.id, cwd, spawnLive)
+        return newPid
+    }
+
+    func closePane(paneId: str) -> bool {
+        if this.sessions.has(paneId) {
+            this.sessions[paneId].close(this.host)
+            this.sessions.delete(paneId)
+        }
+        this.media.removeForPane(paneId)
+        return this.workspace.closePane(paneId)
+    }
+
+    func sendInput(data: str) -> int {
+        targets = this.workspace.broadcastTargets()
+        sent = 0
+        for i in range(len(targets)) {
+            pid = targets[i]
+            if this.sessions.has(pid) {
+                w = this.sessions[pid].sendInput(this.host, data)
+                if w > 0 { sent += 1 }
+            }
+        }
+        return sent
+    }
+
+    func sendCommand(cmd: str) -> int {
+        return this.sendInput(cmd + "\n")
+    }
+
+    func processExtensionBlocks(paneId: str, lineIdx: int, blocks: list<ExtensionBlock>) -> int {
+        added = 0
+        for i in range(len(blocks)) {
+            b = blocks[i]
+            this.extBlocks.push(b)
+            if b.kind == "youtube" && b.embedUrl != "" {
+                this.media.attachEmbed(paneId, lineIdx, b.title, b.embedUrl, b.thumbnailUrl, "youtube")
+            }
+            added += 1
+        }
+        return added
+    }
+
+    func pollAll() -> int {
+        pids = this.sessions.keys()
+        totalChunks = 0
+        for i in range(len(pids)) {
+            pid = pids[i]
+            sess = this.sessions[pid]
+            chunk = sess.pollOutput(this.host)
+            if len(chunk) > 0 {
+                totalChunks += 1
+                sigs = sess.vt.drainMediaSignals()
+                for si in range(len(sigs)) {
+                    this.media.attachFromOsc(pid, sigs[si])
+                }
+                if this.settings.enableJsExtensions {
+                    payload = json.object().setStr("paneId", pid).setStr("text", chunk).stringify()
+                    blocks = this.extensions.dispatchHook("onOutput", payload)
+                    this.processExtensionBlocks(pid, len(sess.vt.scrollback) + sess.vt.cursorRow, blocks)
+                }
+            }
+        }
+        return totalChunks
+    }
+
+    func handlePaste(payload: ClipboardPayload) -> str {
+        pid = this.workspace.activePaneId()
+        if pid == "" { return "no-pane" }
+        lineIdx = 0
+        if this.sessions.has(pid) {
+            s = this.sessions[pid]
+            lineIdx = len(s.vt.scrollback) + s.vt.cursorRow
+        }
+        if this.settings.enableInlineMedia && (payload.kind == ClipboardKind.Image || payload.kind == ClipboardKind.Audio || payload.kind == ClipboardKind.Video) {
+            itemOpt = this.media.attachFromClipboard(pid, lineIdx, payload)
+            if !isNil(itemOpt) {
+                return expect(itemOpt, "media item").id
+            }
+        }
+        if payload.kind == ClipboardKind.Text && payload.textData != "" {
+            if this.sessions.has(pid) {
+                this.sessions[pid].sendPaste(this.host, payload.textData)
+            }
+            if this.settings.enableJsExtensions {
+                extPay = json.object().setStr("paneId", pid).setStr("text", payload.textData).stringify()
+                blocks = this.extensions.dispatchHook("onPaste", extPay)
+                this.processExtensionBlocks(pid, lineIdx, blocks)
+            }
+            return "text-pasted"
+        }
+        return "ignored"
+    }
+
+    func attachMediaFile(filePath: str) -> str {
+        pid = this.workspace.activePaneId()
+        if pid == "" { return "" }
+        lineIdx = 0
+        if this.sessions.has(pid) {
+            s = this.sessions[pid]
+            lineIdx = len(s.vt.scrollback) + s.vt.cursorRow
+        }
+        itemOpt = this.media.attachFromFile(pid, lineIdx, filePath)
+        if isNil(itemOpt) { return "" }
+        return expect(itemOpt, "file media").id
+    }
+
+    func toggleThemeMode() -> str {
+        cur = this.themes.get(this.settings.themeId)
+        if cur.mode == "dark" {
+            this.settings.themeId = "sungmin-light"
+        } else {
+            this.settings.themeId = "sungmin-dark"
+        }
+        this.driver.setTheme(this.settings.themeId)
+        return this.settings.themeId
+    }
+
+    func dispatchAction(action: str) -> bool {
+        if action == "tab:new" {
+            this.openNewTab(this.settings.defaultShellId, os.cwd(), false)
+            return true
+        }
+        if action == "pane:splitRight" {
+            this.splitActive(SplitAxis.Horizontal, this.settings.defaultShellId, os.cwd(), false)
+            return true
+        }
+        if action == "pane:splitDown" {
+            this.splitActive(SplitAxis.Vertical, this.settings.defaultShellId, os.cwd(), false)
+            return true
+        }
+        if action == "pane:close" {
+            return this.closePane(this.workspace.activePaneId())
+        }
+        if action == "pane:zoom" {
+            this.workspace.toggleZoomActivePane()
+            return true
+        }
+        if action == "palette:toggle" {
+            this.paletteOpen = !this.paletteOpen
+            return true
+        }
+        if action == "settings:toggle" {
+            this.settingsOpen = !this.settingsOpen
+            return true
+        }
+        if action == "search:toggle" {
+            this.searchOpen = !this.searchOpen
+            return true
+        }
+        if action == "theme:toggleMode" {
+            this.toggleThemeMode()
+            return true
+        }
+        if action == "broadcast:toggle" {
+            this.workspace.broadcastEnabled = !this.workspace.broadcastEnabled
+            this.settings.broadcastInput = this.workspace.broadcastEnabled
+            return true
+        }
+        if action == "lightbox:close" {
+            this.media.lightbox.close()
+            return true
+        }
+        if action.startsWith("lightbox:open:") {
+            mid = action.slice(14, len(action))
+            return this.media.openLightbox(mid)
+        }
+        if action.startsWith("tab:select:") {
+            tid = action.slice(11, len(action))
+            return this.workspace.selectTab(tid)
+        }
+        if action.startsWith("tab:close:") {
+            tid = action.slice(10, len(action))
+            return this.workspace.closeTab(tid)
+        }
+        return false
+    }
+
+    func buildPaneNode(paneId: str, activePaneId: str) -> UiNode {
+        paneNode = uiColumn("pane-" + paneId, 4)
+        paneNode.setProp("class", "upterm-pane")
+        if paneId == activePaneId { paneNode.setProp("active", "true") }
+
+        hdr = uiRow("pane-hdr-" + paneId, 6)
+        hdr.setProp("class", "upterm-pane-hdr")
+        title = paneId
+        outText = ""
+        if this.sessions.has(paneId) {
+            sess = this.sessions[paneId]
+            title = sess.vt.title
+            outText = sess.vt.snapshotText()
+        }
+        hdr.addChild(uiIcon("pane-ic-" + paneId, "ri-terminal-box-line", 13))
+        hdr.addChild(uiText("pane-t-" + paneId, title, "secondary"))
+        hdr.addChild(uiSpacer("pane-sp-" + paneId))
+        hdr.addChild(uiIconButton("pane-split-r-" + paneId, "ri-layout-column-line", "Split Right", "pane:splitRight"))
+        hdr.addChild(uiIconButton("pane-split-d-" + paneId, "ri-layout-row-line", "Split Down", "pane:splitDown"))
+        hdr.addChild(uiIconButton("pane-close-" + paneId, "ri-close-line", "Close Pane", "pane:close"))
+        paneNode.addChild(hdr)
+
+        termBody = UiNode("term-out-" + paneId, NodeKind.Terminal)
+        termBody.setProp("class", "upterm-screen upkit-mono")
+        termBody.setText(outText)
+        paneNode.addChild(termBody)
+
+        # Render inline images, audio players, video players, and YouTube embed cards
+        mItems = this.media.itemsForPane(paneId)
+        for i in range(len(mItems)) {
+            mi = mItems[i]
+            if mi.kind == MediaKind.Image {
+                paneNode.addChild(uiImageView(mi.id, mi.src, mi.title, 440, 260, "lightbox:open:" + mi.id))
+            } else if mi.kind == MediaKind.Audio {
+                paneNode.addChild(uiAudioPlayer(mi.id, mi.src, mi.title, mi.durationSec, mi.mimeType))
+            } else if mi.kind == MediaKind.Video {
+                paneNode.addChild(uiVideoPlayer(mi.id, mi.src, mi.title, mi.poster, mi.mimeType, "lightbox:open:" + mi.id))
+            } else if mi.kind == MediaKind.Embed {
+                card = uiRow(mi.id, 8)
+                card.setProp("class", "upkit-media-card upterm-embed-card")
+                card.onEvent("click", "lightbox:open:" + mi.id)
+                card.addChild(uiIcon(mi.id + "-ic", "ri-youtube-line", 18))
+                card.addChild(uiText(mi.id + "-title", mi.title, "primary"))
+                card.addChild(uiBadge(mi.id + "-prov", mi.provider))
+                paneNode.addChild(card)
+            }
+        }
+        return paneNode
+    }
+
+    func buildSplitNode(node: SplitNode, activePaneId: str) -> UiNode {
+        if node.isLeaf {
+            return this.buildPaneNode(node.paneId, activePaneId)
+        }
+        leftUi = uiBox("empty-l-" + node.id)
+        rightUi = uiBox("empty-r-" + node.id)
+        if !isNil(node.first) { leftUi = this.buildSplitNode(expect(node.first, "first"), activePaneId) }
+        if !isNil(node.second) { rightUi = this.buildSplitNode(expect(node.second, "second"), activePaneId) }
+        return uiSplitView(node.id, node.axis, node.ratio, leftUi, rightUi)
+    }
+
+    func buildUiTree() -> UiNode {
+        root = uiColumn("upterm-root", 0)
+        root.setStyle("height", "100vh")
+
+        # Top tab bar + minimal controls
+        tabSpecs = list<TabSpec>()
+        for i in range(len(this.workspace.tabs)) {
+            wt = this.workspace.tabs[i]
+            tabSpecs.push(TabSpec(wt.id, wt.title, wt.icon, true))
+        }
+        topRow = uiRow("upterm-topbar", 8)
+        topRow.addChild(uiTabBar("upterm-tabs", tabSpecs, this.workspace.activeTabId, "tab:select", "tab:close"))
+        topRow.addChild(uiIconButton("btn-new-tab", "ri-add-line", "New Tab", "tab:new"))
+        topRow.addChild(uiSpacer("top-spacer"))
+        topRow.addChild(uiIconButton("btn-palette", "ri-command-line", "Command Palette", "palette:toggle"))
+        topRow.addChild(uiIconButton("btn-theme", "ri-contrast-2-line", "Toggle Theme", "theme:toggleMode"))
+        topRow.addChild(uiIconButton("btn-settings", "ri-settings-3-line", "Settings", "settings:toggle"))
+        root.addChild(topRow)
+
+        # Active workspace split panes
+        tOpt = this.workspace.activeTab()
+        if !isNil(tOpt) {
+            tab = expect(tOpt, "active tab")
+            if tab.zoomedPaneId != "" {
+                root.addChild(this.buildPaneNode(tab.zoomedPaneId, tab.activePaneId))
+            } else {
+                root.addChild(this.buildSplitNode(tab.rootSplit, tab.activePaneId))
+            }
+        }
+
+        # Bottom minimal status bar
+        statusBar = uiRow("upterm-status", 12)
+        statusBar.setProp("class", "upterm-statusbar")
+        statusBar.addChild(uiText("st-shell", this.settings.defaultShellId, "secondary"))
+        statusBar.addChild(uiBadge("st-js", this.extensions.engineName()))
+        statusBar.addChild(uiBadge("st-theme", this.settings.themeId))
+        if this.workspace.broadcastEnabled {
+            statusBar.addChild(uiBadge("st-bcast", "BROADCAST"))
+        }
+        statusBar.addChild(uiSpacer("st-sp"))
+        statusBar.addChild(uiText("st-panes", str(len(this.workspace.paneIdsInActiveTab())) + " panes", "tertiary"))
+        root.addChild(statusBar)
+
+        # Settings Drawer
+        if this.settingsOpen {
+            sBody = uiColumn("settings-body", 12)
+            sBody.addChild(uiHeading("set-h", 3, "Appearance & Shell"))
+            sBody.addChild(uiSelect("set-theme", this.settings.themeId, this.themes.listIds(), "settings:theme"))
+            sBody.addChild(uiSlider("set-font", 10.0, 28.0, float(this.settings.fontSize), 1.0, "settings:fontSize"))
+            sBody.addChild(uiToggle("set-media", "Inline Media", this.settings.enableInlineMedia, "settings:media"))
+            sBody.addChild(uiToggle("set-ext", "JS Extensions", this.settings.enableJsExtensions, "settings:ext"))
+            root.addChild(uiDrawer("settings-drawer", "Settings", "right", true, "settings:toggle", sBody))
+        }
+
+        # Command Palette
+        if this.paletteOpen {
+            items = [
+                PaletteItem("tab-new", "New Terminal Tab", this.driver.shortcuts.displayChord("Mod+T"), "ri-add-line", "Tabs"),
+                PaletteItem("split-r", "Split Pane Right", this.driver.shortcuts.displayChord("Mod+D"), "ri-layout-column-line", "Panes"),
+                PaletteItem("split-d", "Split Pane Down", this.driver.shortcuts.displayChord("Mod+Shift+D"), "ri-layout-row-line", "Panes"),
+                PaletteItem("theme-tgl", "Toggle Light / Dark Theme", this.driver.shortcuts.displayChord("Mod+Shift+L"), "ri-contrast-2-line", "Appearance"),
+                PaletteItem("bcast", "Toggle Broadcast Input", this.driver.shortcuts.displayChord("Mod+Shift+B"), "ri-broadcast-line", "Panes"),
+                PaletteItem("settings", "Open Settings", this.driver.shortcuts.displayChord("Mod+,"), "ri-settings-3-line", "App")
+            ]
+            root.addChild(uiCommandPalette("upterm-palette", true, this.paletteQuery, items, "palette:run"))
+        }
+
+        # Inline Media Click-to-Zoom Lightbox
+        lb = this.media.lightbox
+        if lb.open {
+            root.addChild(uiMediaLightbox("upterm-lightbox", true, lb.mediaKind, lb.src, lb.caption, lb.zoomPct, "lightbox:close"))
+        }
+
+        return root
+    }
+
+    func renderHtml() -> str {
+        this.driver.setTheme(this.settings.themeId)
+        tree = this.buildUiTree()
+        this.driver.mount(tree)
+        return this.driver.renderHtml("upterm")
+    }
+
+    func shutdown() -> nil {
+        pids = this.sessions.keys()
+        for i in range(len(pids)) {
+            this.sessions[pids[i]].close(this.host)
+        }
+        this.extensions.shutdown()
+    }
+}

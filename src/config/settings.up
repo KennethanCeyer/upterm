@@ -1,0 +1,138 @@
+# upterm/src/config/settings.up - Persistent JSON settings, themes, keybindings, and validation
+
+import file
+import path
+import json
+import platformConfigDir from upkit.platform.platform
+import ThemeRegistry from upkit.theme.tokens
+
+class UptermSettings {
+    themeId: str
+    fontFamily: str
+    fontSize: int
+    lineHeight: float
+    cursorStyle: str
+    cursorBlink: bool
+    scrollbackLines: int
+    defaultShellId: str
+    defaultWslDistro: str
+    opacity: float
+    bellMode: str
+    broadcastInput: bool
+    enableInlineMedia: bool
+    enableJsExtensions: bool
+    jsEnginePreference: str
+    keybindings: Map<str, str>
+    disabledExtensions: list<str>
+
+    func init() {
+        this.themeId = "sungmin-dark"
+        this.fontFamily = "Roboto Mono"
+        this.fontSize = 14
+        this.lineHeight = 1.5
+        this.cursorStyle = "bar"
+        this.cursorBlink = true
+        this.scrollbackLines = 10000
+        this.defaultShellId = "zsh"
+        this.defaultWslDistro = ""
+        this.opacity = 1.0
+        this.bellMode = "visual"
+        this.broadcastInput = false
+        this.enableInlineMedia = true
+        this.enableJsExtensions = true
+        this.jsEnginePreference = "auto"
+        this.keybindings = Map<str, str>()
+        this.disabledExtensions = list<str>()
+    }
+
+    func normalize(themes: ThemeRegistry) -> nil {
+        if !themes.has(this.themeId) { this.themeId = "sungmin-dark" }
+        this.fontSize = clamp(this.fontSize, 9, 36)
+        this.lineHeight = clamp(this.lineHeight, 1.1, 2.2)
+        if this.cursorStyle != "block" && this.cursorStyle != "bar" && this.cursorStyle != "underline" {
+            this.cursorStyle = "bar"
+        }
+        this.scrollbackLines = clamp(this.scrollbackLines, 200, 100000)
+        this.opacity = clamp(this.opacity, 0.4, 1.0)
+        if this.jsEnginePreference != "auto" && this.jsEnginePreference != "jsc" && this.jsEnginePreference != "v8" {
+            this.jsEnginePreference = "auto"
+        }
+    }
+
+    func toJsonString() -> str {
+        obj = json.object()
+        obj.setStr("themeId", this.themeId)
+        obj.setStr("fontFamily", this.fontFamily)
+        obj.setInt("fontSize", this.fontSize)
+        obj.setFloat("lineHeight", this.lineHeight)
+        obj.setStr("cursorStyle", this.cursorStyle)
+        obj.setBool("cursorBlink", this.cursorBlink)
+        obj.setInt("scrollbackLines", this.scrollbackLines)
+        obj.setStr("defaultShellId", this.defaultShellId)
+        obj.setStr("defaultWslDistro", this.defaultWslDistro)
+        obj.setFloat("opacity", this.opacity)
+        obj.setStr("bellMode", this.bellMode)
+        obj.setBool("broadcastInput", this.broadcastInput)
+        obj.setBool("enableInlineMedia", this.enableInlineMedia)
+        obj.setBool("enableJsExtensions", this.enableJsExtensions)
+        obj.setStr("jsEnginePreference", this.jsEnginePreference)
+        dis = json.array()
+        for i in range(len(this.disabledExtensions)) {
+            dis.pushStr(this.disabledExtensions[i])
+        }
+        obj.set("disabledExtensions", dis)
+        return obj.stringify()
+    }
+
+    func applyJson(raw: str, themes: ThemeRegistry) -> bool {
+        doc = json.parse(raw)
+        if !doc.isValid() || doc.kind() != "object" { return false }
+        if doc.has("themeId") { this.themeId = doc.get("themeId").asStr() }
+        if doc.has("fontFamily") { this.fontFamily = doc.get("fontFamily").asStr() }
+        if doc.has("fontSize") { this.fontSize = doc.get("fontSize").asInt() }
+        if doc.has("lineHeight") { this.lineHeight = doc.get("lineHeight").asFloat() }
+        if doc.has("cursorStyle") { this.cursorStyle = doc.get("cursorStyle").asStr() }
+        if doc.has("cursorBlink") { this.cursorBlink = doc.get("cursorBlink").asBool() }
+        if doc.has("scrollbackLines") { this.scrollbackLines = doc.get("scrollbackLines").asInt() }
+        if doc.has("defaultShellId") { this.defaultShellId = doc.get("defaultShellId").asStr() }
+        if doc.has("defaultWslDistro") { this.defaultWslDistro = doc.get("defaultWslDistro").asStr() }
+        if doc.has("opacity") { this.opacity = doc.get("opacity").asFloat() }
+        if doc.has("bellMode") { this.bellMode = doc.get("bellMode").asStr() }
+        if doc.has("broadcastInput") { this.broadcastInput = doc.get("broadcastInput").asBool() }
+        if doc.has("enableInlineMedia") { this.enableInlineMedia = doc.get("enableInlineMedia").asBool() }
+        if doc.has("enableJsExtensions") { this.enableJsExtensions = doc.get("enableJsExtensions").asBool() }
+        if doc.has("jsEnginePreference") { this.jsEnginePreference = doc.get("jsEnginePreference").asStr() }
+        if doc.has("disabledExtensions") {
+            arr = doc.get("disabledExtensions")
+            this.disabledExtensions.clear()
+            for i in range(arr.len()) {
+                this.disabledExtensions.push(arr.at(i).asStr())
+            }
+        }
+        this.normalize(themes)
+        return true
+    }
+
+    func saveToFile(filePath: str) -> bool {
+        dir = path.dir(filePath)
+        if dir != "" && !file.exists(dir) { file.mkdir(dir) }
+        return file.writeAll(filePath, this.toJsonString()) >= 0
+    }
+
+    func loadFromFile(filePath: str, themes: ThemeRegistry) -> bool {
+        if !file.exists(filePath) { return false }
+        return this.applyJson(file.readAll(filePath), themes)
+    }
+
+    func isExtensionEnabled(extId: str) -> bool {
+        if !this.enableJsExtensions { return false }
+        for i in range(len(this.disabledExtensions)) {
+            if this.disabledExtensions[i] == extId { return false }
+        }
+        return true
+    }
+}
+
+func defaultSettingsPath() -> str {
+    return path.join(platformConfigDir("upterm"), "config.json")
+}

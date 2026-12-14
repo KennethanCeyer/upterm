@@ -1,0 +1,67 @@
+# upterm/src/main.up - Universal Platform Terminal CLI & Desktop GUI entrypoint
+
+import os
+import json
+import UptermApp from app.upterm_app
+import defaultSettingsPath from config.settings
+
+func printUptermHelp() -> nil {
+    print("upterm - Universal Platform Terminal (powered by upkit)")
+    print("Usage:")
+    print("  upterm --profiles         List discovered shells (zsh, bash, PowerShell, CMD, WSL)")
+    print("  upterm --check-design     Render Light & Dark UI and verify zero design-style issues")
+    print("  upterm --eval-ext <url>   Run built-in JS extensions on fastest embedded JS engine")
+    print("  upterm --help             Show this help")
+}
+
+func main() {
+    args = os.args()
+    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app.settings.loadFromFile(defaultSettingsPath(), app.themes)
+    app.openNewTab(app.settings.defaultShellId, os.cwd(), false)
+
+    if len(args) >= 2 {
+        cmd = args[1]
+        if cmd == "--help" || cmd == "-h" {
+            printUptermHelp()
+            app.shutdown()
+            return
+        }
+        if cmd == "--profiles" {
+            avail = app.shells.listAvailable()
+            print("Discovered shells (" + str(len(avail)) + "):")
+            for i in range(len(avail)) {
+                p = avail[i]
+                print("  -", p.id, ":", p.name, "->", p.command)
+            }
+            app.shutdown()
+            return
+        }
+        if cmd == "--check-design" {
+            htmlDark = app.renderHtml()
+            darkIssues = app.driver.auditDesignCompliance()
+            app.toggleThemeMode()
+            htmlLight = app.renderHtml()
+            lightIssues = app.driver.auditDesignCompliance()
+            print("upterm dark HTML:", len(htmlDark), "bytes | issues:", len(darkIssues))
+            print("upterm light HTML:", len(htmlLight), "bytes | issues:", len(lightIssues))
+            app.shutdown()
+            return
+        }
+        if cmd == "--eval-ext" && len(args) >= 3 {
+            url = args[2]
+            pay = json.object().setStr("text", url).stringify()
+            blocks = app.extensions.dispatchHook("onOutput", pay)
+            print("JS Engine:", app.extensions.engineName(), "| Blocks:", len(blocks))
+            for i in range(len(blocks)) {
+                print("  [" + blocks[i].kind + "]", blocks[i].title, "->", blocks[i].embedUrl)
+            }
+            app.shutdown()
+            return
+        }
+    }
+
+    html = app.renderHtml()
+    print("upterm initialized | engine:", app.extensions.engineName(), "| shells:", len(app.shells.listAvailable()), "| UI bytes:", len(html))
+    app.shutdown()
+}

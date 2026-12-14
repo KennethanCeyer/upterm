@@ -1,0 +1,8 @@
+[package]
+name = "upterm"
+version = "0.1.0"
+
+[dependencies]
+upkit = "../upkit"
+
+[dev]

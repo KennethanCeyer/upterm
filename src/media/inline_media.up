@@ -1,0 +1,192 @@
+# upterm/src/media/inline_media.up - Inline terminal image, audio, video, and embed media + zoom lightbox
+
+import ClipboardKind, ClipboardPayload, platformClipboardFromFile, platformMediaKindFromMime from upkit.platform.platform
+import OscMediaSignal from vt.emulator
+
+enum MediaKind {
+    Image = "image"
+    Audio = "audio"
+    Video = "video"
+    Embed = "embed"
+}
+
+class InlineMediaItem {
+    id: str
+    paneId: str
+    lineIdx: int
+    kind: str
+    mimeType: str
+    title: str
+    src: str
+    poster: str
+    durationSec: int
+    provider: str
+    zoomable: bool
+
+    func init(id: str, paneId: str, lineIdx: int, kind: str, mimeType: str, title: str, src: str) {
+        this.id = id
+        this.paneId = paneId
+        this.lineIdx = lineIdx
+        this.kind = kind
+        this.mimeType = mimeType
+        this.title = title
+        this.src = src
+        this.poster = ""
+        this.durationSec = 0
+        this.provider = "local"
+        this.zoomable = kind == MediaKind.Image || kind == MediaKind.Video || kind == MediaKind.Embed
+    }
+}
+
+class LightboxState {
+    open: bool
+    itemId: str
+    mediaKind: str
+    src: str
+    caption: str
+    zoomPct: int
+
+    func init() {
+        this.open = false
+        this.itemId = ""
+        this.mediaKind = MediaKind.Image
+        this.src = ""
+        this.caption = ""
+        this.zoomPct = 100
+    }
+
+    func openItem(item: InlineMediaItem) -> nil {
+        this.open = true
+        this.itemId = item.id
+        this.mediaKind = item.kind
+        this.src = item.src
+        this.caption = item.title
+        this.zoomPct = 100
+    }
+
+    func zoomIn() -> int {
+        this.zoomPct = clamp(this.zoomPct + 25, 25, 400)
+        return this.zoomPct
+    }
+
+    func zoomOut() -> int {
+        this.zoomPct = clamp(this.zoomPct - 25, 25, 400)
+        return this.zoomPct
+    }
+
+    func resetZoom() -> int {
+        this.zoomPct = 100
+        return this.zoomPct
+    }
+
+    func close() -> nil {
+        this.open = false
+        this.itemId = ""
+    }
+}
+
+class InlineMediaManager {
+    items: list<InlineMediaItem>
+    byId: Map<str, InlineMediaItem>
+    nextSeq: int
+    lightbox: LightboxState
+
+    func init() {
+        this.items = list<InlineMediaItem>()
+        this.byId = Map<str, InlineMediaItem>()
+        this.nextSeq = 1
+        this.lightbox = LightboxState()
+    }
+
+    func allocId() -> str {
+        id = "media-" + str(this.nextSeq)
+        this.nextSeq += 1
+        return id
+    }
+
+    func registerItem(item: InlineMediaItem) -> InlineMediaItem {
+        this.items.push(item)
+        this.byId[item.id] = item
+        return item
+    }
+
+    func attachFromClipboard(paneId: str, lineIdx: int, payload: ClipboardPayload) -> InlineMediaItem? {
+        if payload.kind == ClipboardKind.Empty || payload.kind == ClipboardKind.Text {
+            return nil
+        }
+        mk = MediaKind.Image
+        if payload.kind == ClipboardKind.Audio { mk = MediaKind.Audio }
+        else if payload.kind == ClipboardKind.Video { mk = MediaKind.Video }
+        else if payload.kind != ClipboardKind.Image { return nil }
+
+        src = payload.filePath
+        if payload.base64Data != "" {
+            src = "data:" + payload.mimeType + ";base64," + payload.base64Data
+        }
+        title = payload.fileName
+        if title == "" { title = "clipboard-" + mk }
+        item = InlineMediaItem(this.allocId(), paneId, lineIdx, mk, payload.mimeType, title, src)
+        return this.registerItem(item)
+    }
+
+    func attachFromFile(paneId: str, lineIdx: int, filePath: str) -> InlineMediaItem? {
+        pay = platformClipboardFromFile(filePath)
+        return this.attachFromClipboard(paneId, lineIdx, pay)
+    }
+
+    func attachFromOsc(paneId: str, sig: OscMediaSignal) -> InlineMediaItem {
+        ck = platformMediaKindFromMime(sig.mimeType)
+        mk = MediaKind.Image
+        if ck == ClipboardKind.Audio { mk = MediaKind.Audio }
+        else if ck == ClipboardKind.Video { mk = MediaKind.Video }
+        src = "data:" + sig.mimeType + ";base64," + sig.base64Data
+        item = InlineMediaItem(this.allocId(), paneId, sig.lineIdx, mk, sig.mimeType, sig.name, src)
+        item.provider = "osc1337"
+        return this.registerItem(item)
+    }
+
+    func attachEmbed(paneId: str, lineIdx: int, title: str, embedUrl: str, posterUrl: str, provider: str) -> InlineMediaItem {
+        item = InlineMediaItem(this.allocId(), paneId, lineIdx, MediaKind.Embed, "text/html", title, embedUrl)
+        item.poster = posterUrl
+        item.provider = provider
+        return this.registerItem(item)
+    }
+
+    func getById(id: str) -> InlineMediaItem? {
+        if this.byId.has(id) { return this.byId[id] }
+        return nil
+    }
+
+    func itemsForPane(paneId: str) -> list<InlineMediaItem> {
+        out = list<InlineMediaItem>()
+        for i in range(len(this.items)) {
+            if this.items[i].paneId == paneId {
+                out.push(this.items[i])
+            }
+        }
+        return out
+    }
+
+    func openLightbox(itemId: str) -> bool {
+        if !this.byId.has(itemId) { return false }
+        this.lightbox.openItem(this.byId[itemId])
+        return true
+    }
+
+    func removeForPane(paneId: str) -> int {
+        kept = list<InlineMediaItem>()
+        removed = 0
+        for i in range(len(this.items)) {
+            it = this.items[i]
+            if it.paneId == paneId {
+                this.byId.delete(it.id)
+                if this.lightbox.itemId == it.id { this.lightbox.close() }
+                removed += 1
+            } else {
+                kept.push(it)
+            }
+        }
+        this.items = kept
+        return removed
+    }
+}

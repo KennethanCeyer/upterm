@@ -1,0 +1,302 @@
+# upterm/src/workspace/manager.up - Multi-tab and recursive split-view workspace manager
+
+import Rect, SplitAxis, SplitNode, ComputedBox, splitMakeBranch, layoutComputeSplit from upkit.core.layout
+
+class WorkspacePane {
+    id: str
+    tabId: str
+    title: str
+    profileId: str
+    cwd: str
+
+    func init(id: str, tabId: str, title: str, profileId: str, cwd: str) {
+        this.id = id
+        this.tabId = tabId
+        this.title = title
+        this.profileId = profileId
+        this.cwd = cwd
+    }
+}
+
+class WorkspaceTab {
+    id: str
+    title: str
+    icon: str
+    rootSplit: SplitNode
+    activePaneId: str
+    zoomedPaneId: str
+
+    func init(id: str, title: str, icon: str, firstPaneId: str) {
+        this.id = id
+        this.title = title
+        this.icon = icon
+        this.rootSplit = SplitNode("leaf-" + firstPaneId, firstPaneId)
+        this.activePaneId = firstPaneId
+        this.zoomedPaneId = ""
+    }
+}
+
+func splitCollectPaneIds(node: SplitNode, out: list<str>) -> nil {
+    if node.isLeaf {
+        out.push(node.paneId)
+        return
+    }
+    if !isNil(node.first) { splitCollectPaneIds(expect(node.first, "first"), out) }
+    if !isNil(node.second) { splitCollectPaneIds(expect(node.second, "second"), out) }
+}
+
+func splitReplaceLeaf(node: SplitNode, targetPaneId: str, branchId: str, axis: str, newPaneId: str) -> SplitNode {
+    if node.isLeaf {
+        if node.paneId == targetPaneId {
+            leftLeaf = SplitNode("leaf-" + targetPaneId, targetPaneId)
+            rightLeaf = SplitNode("leaf-" + newPaneId, newPaneId)
+            return splitMakeBranch(branchId, axis, 0.5, leftLeaf, rightLeaf)
+        }
+        return node
+    }
+    if !isNil(node.first) {
+        node.first = splitReplaceLeaf(expect(node.first, "first"), targetPaneId, branchId, axis, newPaneId)
+    }
+    if !isNil(node.second) {
+        node.second = splitReplaceLeaf(expect(node.second, "second"), targetPaneId, branchId, axis, newPaneId)
+    }
+    return node
+}
+
+func splitRemoveLeaf(node: SplitNode, targetPaneId: str) -> SplitNode? {
+    if node.isLeaf {
+        if node.paneId == targetPaneId { return nil }
+        return node
+    }
+    fRes: SplitNode? = nil
+    sRes: SplitNode? = nil
+    if !isNil(node.first) { fRes = splitRemoveLeaf(expect(node.first, "first"), targetPaneId) }
+    if !isNil(node.second) { sRes = splitRemoveLeaf(expect(node.second, "second"), targetPaneId) }
+    if isNil(fRes) && isNil(sRes) { return nil }
+    if isNil(fRes) { return sRes }
+    if isNil(sRes) { return fRes }
+    node.first = fRes
+    node.second = sRes
+    return node
+}
+
+func splitUpdateRatio(node: SplitNode, branchId: str, newRatio: float) -> bool {
+    if node.isLeaf { return false }
+    if node.id == branchId {
+        node.ratio = clamp(newRatio, 0.1, 0.9)
+        return true
+    }
+    if !isNil(node.first) && splitUpdateRatio(expect(node.first, "first"), branchId, newRatio) { return true }
+    if !isNil(node.second) && splitUpdateRatio(expect(node.second, "second"), branchId, newRatio) { return true }
+    return false
+}
+
+class WorkspaceManager {
+    tabs: list<WorkspaceTab>
+    panes: Map<str, WorkspacePane>
+    activeTabId: str
+    nextTabSeq: int
+    nextPaneSeq: int
+    nextBranchSeq: int
+    broadcastEnabled: bool
+
+    func init() {
+        this.tabs = list<WorkspaceTab>()
+        this.panes = Map<str, WorkspacePane>()
+        this.activeTabId = ""
+        this.nextTabSeq = 1
+        this.nextPaneSeq = 1
+        this.nextBranchSeq = 1
+        this.broadcastEnabled = false
+    }
+
+    func allocPaneId() -> str {
+        id = "pane-" + str(this.nextPaneSeq)
+        this.nextPaneSeq += 1
+        return id
+    }
+
+    func createTab(profileId: str, title: str, icon: str, cwd: str) -> WorkspaceTab {
+        tabId = "tab-" + str(this.nextTabSeq)
+        this.nextTabSeq += 1
+        paneId = this.allocPaneId()
+        pane = WorkspacePane(paneId, tabId, title, profileId, cwd)
+        this.panes[paneId] = pane
+        tab = WorkspaceTab(tabId, title, icon, paneId)
+        this.tabs.push(tab)
+        this.activeTabId = tabId
+        return tab
+    }
+
+    func activeTab() -> WorkspaceTab? {
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == this.activeTabId { return this.tabs[i] }
+        }
+        if len(this.tabs) > 0 { return this.tabs[0] }
+        return nil
+    }
+
+    func activePaneId() -> str {
+        t = this.activeTab()
+        if isNil(t) { return "" }
+        return expect(t, "active tab").activePaneId
+    }
+
+    func selectTab(tabId: str) -> bool {
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == tabId {
+                this.activeTabId = tabId
+                return true
+            }
+        }
+        return false
+    }
+
+    func selectTabByIndex(idx: int) -> bool {
+        if idx < 0 || idx >= len(this.tabs) { return false }
+        this.activeTabId = this.tabs[idx].id
+        return true
+    }
+
+    func cycleTab(delta: int) -> str {
+        n = len(this.tabs)
+        if n == 0 { return "" }
+        cur = 0
+        for i in range(n) {
+            if this.tabs[i].id == this.activeTabId { cur = i }
+        }
+        nxt = (cur + delta + n) % n
+        this.activeTabId = this.tabs[nxt].id
+        return this.activeTabId
+    }
+
+    func renameTab(tabId: str, newTitle: str) -> bool {
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == tabId {
+                this.tabs[i].title = newTitle
+                return true
+            }
+        }
+        return false
+    }
+
+    func closeTab(tabId: str) -> bool {
+        idx = -1
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].id == tabId { idx = i }
+        }
+        if idx < 0 { return false }
+        tab = this.tabs[idx]
+        pids = list<str>()
+        splitCollectPaneIds(tab.rootSplit, pids)
+        for i in range(len(pids)) {
+            this.panes.delete(pids[i])
+        }
+        this.tabs.remove(idx)
+        if len(this.tabs) == 0 {
+            this.activeTabId = ""
+        } else if this.activeTabId == tabId {
+            newIdx = min(idx, len(this.tabs) - 1)
+            this.activeTabId = this.tabs[newIdx].id
+        }
+        return true
+    }
+
+    func splitActivePane(axis: str, profileId: str, title: str, cwd: str) -> str {
+        tOpt = this.activeTab()
+        if isNil(tOpt) { return "" }
+        tab = expect(tOpt, "active tab")
+        newPid = this.allocPaneId()
+        branchId = "split-" + str(this.nextBranchSeq)
+        this.nextBranchSeq += 1
+        pane = WorkspacePane(newPid, tab.id, title, profileId, cwd)
+        this.panes[newPid] = pane
+        tab.rootSplit = splitReplaceLeaf(tab.rootSplit, tab.activePaneId, branchId, axis, newPid)
+        tab.activePaneId = newPid
+        tab.zoomedPaneId = ""
+        return newPid
+    }
+
+    func closePane(paneId: str) -> bool {
+        tOpt = this.activeTab()
+        if isNil(tOpt) { return false }
+        tab = expect(tOpt, "active tab")
+        newRoot = splitRemoveLeaf(tab.rootSplit, paneId)
+        this.panes.delete(paneId)
+        if isNil(newRoot) {
+            return this.closeTab(tab.id)
+        }
+        tab.rootSplit = expect(newRoot, "split root")
+        if tab.zoomedPaneId == paneId { tab.zoomedPaneId = "" }
+        pids = list<str>()
+        splitCollectPaneIds(tab.rootSplit, pids)
+        if tab.activePaneId == paneId && len(pids) > 0 {
+            tab.activePaneId = pids[0]
+        }
+        return true
+    }
+
+    func paneIdsInActiveTab() -> list<str> {
+        out = list<str>()
+        tOpt = this.activeTab()
+        if isNil(tOpt) { return out }
+        splitCollectPaneIds(expect(tOpt, "active tab").rootSplit, out)
+        return out
+    }
+
+    func cyclePane(delta: int) -> str {
+        tOpt = this.activeTab()
+        if isNil(tOpt) { return "" }
+        tab = expect(tOpt, "active tab")
+        pids = this.paneIdsInActiveTab()
+        n = len(pids)
+        if n == 0 { return "" }
+        cur = 0
+        for i in range(n) {
+            if pids[i] == tab.activePaneId { cur = i }
+        }
+        nxt = (cur + delta + n) % n
+        tab.activePaneId = pids[nxt]
+        return tab.activePaneId
+    }
+
+    func toggleZoomActivePane() -> bool {
+        tOpt = this.activeTab()
+        if isNil(tOpt) { return false }
+        tab = expect(tOpt, "active tab")
+        if tab.zoomedPaneId == tab.activePaneId {
+            tab.zoomedPaneId = ""
+            return false
+        }
+        tab.zoomedPaneId = tab.activePaneId
+        return true
+    }
+
+    func resizeBranch(branchId: str, newRatio: float) -> bool {
+        tOpt = this.activeTab()
+        if isNil(tOpt) { return false }
+        return splitUpdateRatio(expect(tOpt, "active tab").rootSplit, branchId, newRatio)
+    }
+
+    func computeActiveLayout(bounds: Rect) -> list<ComputedBox> {
+        tOpt = this.activeTab()
+        if isNil(tOpt) { return list<ComputedBox>() }
+        tab = expect(tOpt, "active tab")
+        if tab.zoomedPaneId != "" {
+            out = list<ComputedBox>()
+            out.push(ComputedBox(tab.zoomedPaneId, bounds))
+            return out
+        }
+        return layoutComputeSplit(tab.rootSplit, bounds, 2.0)
+    }
+
+    func broadcastTargets() -> list<str> {
+        if this.broadcastEnabled {
+            return this.paneIdsInActiveTab()
+        }
+        out = list<str>()
+        pid = this.activePaneId()
+        if pid != "" { out.push(pid) }
+        return out
+    }
+}
