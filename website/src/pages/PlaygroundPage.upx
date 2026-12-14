@@ -1,6 +1,6 @@
 import { TerminalSimulator } from '../components/TerminalSimulator.upx'
 
-export func PlaygroundPage({ navigate }) {
+export func PlaygroundPage({ navigate, theme }) {
     const go = (e, path) => {
         e.preventDefault()
         navigate(path)
@@ -9,23 +9,23 @@ export func PlaygroundPage({ navigate }) {
     return <div className="section">
         <div className="container">
             <p className="section-eyebrow">Interactive Preview</p>
-            <h1 className="section-title">Terminal Workspace & @ Command Simulator</h1>
+            <h1 className="section-title">Try upterm in your browser.</h1>
             <p className="section-lead">
-                Explore upterm directly in the browser. Switch split layouts, monochrome palettes, and shell profiles, click quick @ commands or type your own, click inline media cards to open the zoomable lightbox, and press Ctrl+Shift+F for fuzzy command history search.
+                Click inside the terminal to type commands or @ shortcuts, toggle splits, open the Settings drawer, or press Ctrl+Shift+F for fuzzy history.
             </p>
 
-            <TerminalSimulator compact={false} />
+            <TerminalSimulator compact={false} siteTheme={theme} showControls={true} />
 
             <div className="btn-row" style={{ marginTop: "32px" }}>
                 <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
                     <i className="ri-download-line" aria-hidden="true" />
                     <span>Install Native Binary</span>
                 </a>
-                <a href="/docs/agent-and-guardrail" className="btn-secondary" onClick={(e) => go(e, "/docs/agent-and-guardrail")}>
+                <a href="/docs/at-commands-and-agent" className="btn-secondary" onClick={(e) => go(e, "/docs/at-commands-and-agent")}>
                     <i className="ri-shield-check-line" aria-hidden="true" />
-                    <span>Read Agent & Guardrail Docs</span>
+                    <span>Agent & Guardrail Docs</span>
                 </a>
-                <a href="/docs/plugins-and-shortcuts" className="btn-secondary" onClick={(e) => go(e, "/docs/plugins-and-shortcuts")}>
+                <a href="/docs/shortcuts-reference" className="btn-secondary" onClick={(e) => go(e, "/docs/shortcuts-reference")}>
                     <i className="ri-keyboard-line" aria-hidden="true" />
                     <span>Keyboard Shortcuts</span>
                 </a>

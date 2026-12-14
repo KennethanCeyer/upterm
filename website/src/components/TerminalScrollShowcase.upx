@@ -1,0 +1,587 @@
+import { useEffect, useRef, useState } from 'react'
+
+const TOUR_CHAPTERS = [
+    {
+        id: "splits",
+        num: "01",
+        tab: "Tabs & Splits",
+        title: "Tabs, splits, and instant recovery.",
+        summary: "Run zsh, bash, PowerShell, and WSL side by side with drag-to-split docking and 5-second tab restore.",
+        callouts: [
+            {
+                id: "tabs",
+                side: "left",
+                topPct: 14,
+                ax: 280, ay: 56, ex: 224, ey: 96, lx: 192, ly: 96,
+                badge: "Alt+1..9",
+                title: "Multi-Tab Bar",
+                desc: "Hold Alt for numbered badges; reopen closed panes within 5s via Ctrl+Shift+T."
+            },
+            {
+                id: "dim",
+                side: "left",
+                topPct: 60,
+                ax: 336, ay: 224, ex: 226, ey: 340, lx: 192, ly: 340,
+                badge: "Alt+Arrow",
+                title: "Inactive Dimming",
+                desc: "Unfocused split panes dim gently so keyboard focus stays obvious."
+            },
+            {
+                id: "grip",
+                side: "right",
+                topPct: 26,
+                ax: 590, ay: 88, ex: 896, ey: 170, lx: 928, ly: 170,
+                badge: "Ctrl+D",
+                title: "Drag Grip Bar",
+                desc: "Drag to re-dock splits, swap panes, promote to a tab, or tear off into a new window."
+            }
+        ]
+    },
+    {
+        id: "themes",
+        num: "02",
+        tab: "88 Themes",
+        title: "88 built-in themes, live Settings drawer.",
+        summary: "Preview Nord, Tokyo Night, Dracula, Mono Dark, Mono Light, or custom .colortheme files without restarting.",
+        callouts: [
+            {
+                id: "ansi",
+                side: "left",
+                topPct: 24,
+                ax: 336, ay: 162, ex: 224, ey: 162, lx: 192, ly: 162,
+                badge: "24-bit RGB",
+                title: "Semantic ANSI",
+                desc: "Full 16, 256, and TrueColor SGR rendering across dark and light palettes."
+            },
+            {
+                id: "palette",
+                side: "right",
+                topPct: 24,
+                ax: 786, ay: 168, ex: 896, ey: 168, lx: 928, ly: 168,
+                badge: "Ctrl+,",
+                title: "88 Live Palettes",
+                desc: "Dual-swatch dropdown switches every open split instantly with zero reload."
+            },
+            {
+                id: "scale",
+                side: "right",
+                topPct: 64,
+                ax: 786, ay: 374, ex: 896, ey: 374, lx: 928, ly: 374,
+                badge: "Ctrl++ / -",
+                title: "Icons & Font Scale",
+                desc: "Pick native window icons and resize typography from 10 px to 28 px live."
+            }
+        ]
+    },
+    {
+        id: "agent",
+        num: "03",
+        tab: "Local Agent",
+        title: "Opt-in local LLM with safety guardrails.",
+        summary: "Type @ to query local open-weights models in RAM-only memory while destructive commands are blocked.",
+        callouts: [
+            {
+                id: "aura",
+                side: "left",
+                topPct: 16,
+                ax: 248, ay: 112, ex: 214, ey: 112, lx: 192, ly: 112,
+                badge: "Visual Frame",
+                title: "Pulsing Agent Aura",
+                desc: "A translucent blue border glow signals whenever the local agent is active."
+            },
+            {
+                id: "guard",
+                side: "left",
+                topPct: 54,
+                ax: 320, ay: 206, ex: 224, ey: 326, lx: 192, ly: 326,
+                badge: "Guardrail",
+                title: "Destructive Block",
+                desc: "Stops rm -rf, git push -f, and DROP TABLE while allowing safe flags like tail -f."
+            },
+            {
+                id: "hud",
+                side: "right",
+                topPct: 62,
+                ax: 686, ay: 376, ex: 896, ey: 376, lx: 928, ly: 376,
+                badge: "0 B on Disk",
+                title: "Floating Agent HUD",
+                desc: "Streams Gemma 3, Phi-4 Mini, or Llama 3.2 output backed by volatile RAM memory."
+            }
+        ]
+    },
+    {
+        id: "media",
+        num: "04",
+        tab: "Media & IME",
+        title: "Inline images and native CJK IME.",
+        summary: "Render local image paths inline with a zoomable Lightbox and compose Korean, Japanese, and Chinese right at the cursor.",
+        callouts: [
+            {
+                id: "thumbs",
+                side: "left",
+                topPct: 22,
+                ax: 288, ay: 168, ex: 224, ey: 152, lx: 192, ly: 152,
+                badge: "25%–400%",
+                title: "Inline Thumbnails",
+                desc: "Pure image paths render inline; click any card to inspect in the zoom Lightbox."
+            },
+            {
+                id: "ime",
+                side: "left",
+                topPct: 62,
+                ax: 312, ay: 294, ex: 224, ey: 366, lx: 192, ly: 366,
+                badge: "CJK Native",
+                title: "Cursor Preedit IME",
+                desc: "Inline underline composition directly on the terminal cell with no floating box."
+            },
+            {
+                id: "hover",
+                side: "right",
+                topPct: 38,
+                ax: 608, ay: 230, ex: 896, ey: 236, lx: 928, ly: 236,
+                badge: "Alt+Shift+V",
+                title: "Smart Links & Clip",
+                desc: "Mixed text image paths preview on hover without shifting rows; multi-image clipboard."
+            }
+        ]
+    },
+    {
+        id: "search",
+        num: "05",
+        tab: "Search & Plugins",
+        title: "Fuzzy history and sandboxed .up plugins.",
+        summary: "Search command history with fzf-style subsequence matching and extend @ commands inside upx sandboxes.",
+        callouts: [
+            {
+                id: "plugin",
+                side: "left",
+                topPct: 24,
+                ax: 332, ay: 170, ex: 224, ey: 162, lx: 192, ly: 162,
+                badge: "upx Sandbox",
+                title: "Sandboxed .up Plugins",
+                desc: "Runs @calc, @sysinfo, git-status, and youtube-preview with bounded step limits."
+            },
+            {
+                id: "ghost",
+                side: "right",
+                topPct: 24,
+                ax: 560, ay: 216, ex: 896, ey: 168, lx: 928, ly: 168,
+                badge: "Right / End",
+                title: "Ghost Completion",
+                desc: "Accept inline command auto-suggestions in a single keystroke."
+            },
+            {
+                id: "fzf",
+                side: "right",
+                topPct: 68,
+                ax: 720, ay: 408, ex: 896, ey: 408, lx: 928, ly: 408,
+                badge: "Ctrl+Shift+F",
+                title: "Bottom Fuzzy Bar",
+                desc: "Ranks past commands by subsequence match; press Enter to run immediately."
+            }
+        ]
+    }
+]
+
+func clamp01(v) {
+    if v < 0 { return 0 }
+    if v > 1 { return 1 }
+    return v
+}
+
+func computeTerminalPose(progress, chapterCount) {
+    const seg = progress * chapterCount
+    const idx = Math.min(chapterCount - 1, Math.floor(seg))
+    const localT = clamp01(seg - idx)
+    // Smooth pop-out peak during chapter entry/exit, settles cleanly in middle for easy reading
+    const transitionWave = Math.sin(localT * Math.PI)
+    const popImpulse = Math.pow(Math.sin(Math.min(1, localT * 2.1) * Math.PI), 1.4) * (localT < 0.48 ? 1 : 0)
+    const dir = (idx % 2 === 0) ? 1 : -1
+
+    const rx = (2.2 + popImpulse * 4.4) * (1 - localT * 0.35)
+    const ry = dir * (1.8 + popImpulse * 5.2) * (1 - localT * 0.45)
+    const ty = 8 - transitionWave * 10 - popImpulse * 8
+    const tz = popImpulse * 28 + transitionWave * 10
+    const sc = 0.985 + popImpulse * 0.032 + transitionWave * 0.012
+    const shadowStrength = 0.55 + popImpulse * 0.45 + transitionWave * 0.2
+
+    return {
+        rx: rx,
+        ry: ry,
+        ty: ty,
+        tz: tz,
+        sc: sc,
+        shadowStrength: shadowStrength
+    }
+}
+
+export func TerminalScrollShowcase({ theme }) {
+    const trackRef = useRef(null)
+    const [progress, setProgress] = useState(0.06)
+    const [activeIdx, setActiveIdx] = useState(0)
+    const [reducedMotion, setReducedMotion] = useState(false)
+
+    useEffect(() => {
+        if typeof window === "undefined" { return }
+        const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
+        setReducedMotion(mq.matches)
+
+        let rafId = 0
+        const update = () => {
+            rafId = 0
+            const el = trackRef.current
+            if !el { return }
+            const rect = el.getBoundingClientRect()
+            const scrollable = Math.max(1, rect.height - window.innerHeight)
+            const clamped = clamp01(-rect.top / scrollable)
+            setProgress(clamped)
+            const idx = Math.min(TOUR_CHAPTERS.length - 1, Math.floor(clamped * TOUR_CHAPTERS.length * 0.9999))
+            setActiveIdx(idx)
+        }
+
+        const onScroll = () => {
+            if rafId === 0 {
+                rafId = window.requestAnimationFrame(update)
+            }
+        }
+
+        update()
+        window.addEventListener("scroll", onScroll, { passive: true })
+        window.addEventListener("resize", onScroll, { passive: true })
+        return () => {
+            if rafId !== 0 { window.cancelAnimationFrame(rafId) }
+            window.removeEventListener("scroll", onScroll)
+            window.removeEventListener("resize", onScroll)
+        }
+    }, [])
+
+    const jumpTo = (idx) => {
+        setActiveIdx(idx)
+        if typeof window === "undefined" || !trackRef.current { return }
+        if window.innerWidth <= 1080 {
+            setProgress((idx + 0.3) / TOUR_CHAPTERS.length)
+            return
+        }
+        const rect = trackRef.current.getBoundingClientRect()
+        const top = rect.top + window.scrollY
+        const scrollable = Math.max(1, rect.height - window.innerHeight)
+        const targetP = (idx + 0.22) / TOUR_CHAPTERS.length
+        window.scrollTo({ top: top + Math.min(1, targetP) * scrollable, behavior: "smooth" })
+    }
+
+    const active = TOUR_CHAPTERS[activeIdx] || TOUR_CHAPTERS[0]
+    const pose = reducedMotion
+        ? { rx: 0, ry: 0, ty: 0, tz: 0, sc: 1, shadowStrength: 0.7 }
+        : computeTerminalPose(progress, TOUR_CHAPTERS.length)
+
+    const isDark = theme === "dark"
+    const termThemeClass = activeIdx === 1
+        ? "ut-theme-nord"
+        : (isDark ? "ut-theme-mono-dark" : "ut-theme-mono-light")
+
+    const winTransform = "perspective(1500px) translate3d(0px, " + pose.ty.toFixed(1) + "px, " + pose.tz.toFixed(1) + "px) rotateX(" + pose.rx.toFixed(2) + "deg) rotateY(" + pose.ry.toFixed(2) + "deg) scale(" + pose.sc.toFixed(4) + ")"
+    const shadowY = Math.round(22 + pose.shadowStrength * 22)
+    const shadowBlur = Math.round(48 + pose.shadowStrength * 44)
+    const shadowSpread = -Math.round(12 + pose.shadowStrength * 6)
+    const shadowAlpha = isDark ? (0.68 + pose.shadowStrength * 0.22).toFixed(2) : (0.14 + pose.shadowStrength * 0.14).toFixed(2)
+    const rimAlpha = isDark ? (0.04 + pose.shadowStrength * 0.05).toFixed(2) : (0.04 + pose.shadowStrength * 0.04).toFixed(2)
+    const dynamicShadow = "0 " + shadowY + "px " + shadowBlur + "px " + shadowSpread + "px rgba(0, 0, 0, " + shadowAlpha + "), 0 8px 24px -6px rgba(0, 0, 0, " + (isDark ? "0.55" : "0.10") + "), 0 0 0 1px rgba(" + (isDark ? "255, 255, 255" : "16, 18, 22") + ", " + rimAlpha + ")"
+
+    const leftCallouts = active.callouts.filter((c) => c.side === "left")
+    const rightCallouts = active.callouts.filter((c) => c.side === "right")
+
+    return <section className="ut-tour-section" aria-label="Interactive scroll feature tour">
+        <div className="ut-tour-track" ref={trackRef}>
+            <div className="ut-tour-sticky">
+                <div className="container">
+                    <div className="ut-tour-top">
+                        <div>
+                            <p className="section-eyebrow tnum">{active.num} / 05  FEATURE WALKTHROUGH</p>
+                            <h2 className="ut-tour-heading">{active.title}</h2>
+                            <p className="ut-tour-sub">{active.summary}</p>
+                        </div>
+
+                        <div className="ut-tour-nav" role="tablist" aria-label="Walkthrough chapters">
+                            {TOUR_CHAPTERS.map((ch, idx) => <button
+                                key={ch.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={idx === activeIdx}
+                                className={idx === activeIdx ? "ut-tour-tab is-active" : "ut-tour-tab"}
+                                onClick={() => jumpTo(idx)}
+                            >
+                                <span className="tnum">{ch.num}</span>
+                                <span>{ch.tab}</span>
+                            </button>)}
+                        </div>
+                    </div>
+
+                    <div className="ut-tour-rail" aria-hidden="true">
+                        <div className="ut-tour-rail-fill" style={{ width: Math.max(8, Math.round(progress * 100)) + "%" }} />
+                    </div>
+
+                    <div className="ut-tour-canvas">
+                        <div className="ut-callout-col ut-callout-left">
+                            {leftCallouts.map((c) => <div
+                                key={active.id + "-" + c.id}
+                                className="ut-callout-card"
+                                style={{ top: c.topPct + "%" }}
+                            >
+                                <span className="ut-callout-badge tnum">{c.badge}</span>
+                                <strong className="ut-callout-title">{c.title}</strong>
+                                <p className="ut-callout-desc">{c.desc}</p>
+                            </div>)}
+                        </div>
+
+                        <div className="ut-tour-center">
+                            <div
+                                className={"ut-window ut-tour-win " + termThemeClass + (activeIdx === 2 ? " has-agent-aura" : "")}
+                                style={{ transform: winTransform, boxShadow: dynamicShadow }}
+                            >
+                                <div className="ut-titlebar">
+                                    <div className="ut-tabs">
+                                        <span className="ut-tab is-active">
+                                            {activeIdx === 0 && <span className="ut-alt-badge tnum">1</span>}
+                                            <i className="ri-terminal-box-line ut-tab-ic" aria-hidden="true" />
+                                            <span className="ut-tab-label">Zsh</span>
+                                            <i className="ri-close-line ut-tab-close-static" aria-hidden="true" />
+                                        </span>
+                                        <span className="ut-tab">
+                                            {activeIdx === 0 && <span className="ut-alt-badge tnum">2</span>}
+                                            <i className="ri-terminal-line ut-tab-ic" aria-hidden="true" />
+                                            <span className="ut-tab-label">Bash</span>
+                                        </span>
+                                        {activeIdx === 0 && <span className="ut-tab">
+                                            <span className="ut-alt-badge tnum">3</span>
+                                            <i className="ri-ubuntu-line ut-tab-ic" aria-hidden="true" />
+                                            <span className="ut-tab-label">WSL</span>
+                                        </span>}
+                                    </div>
+                                    <div className="ut-tab-actions">
+                                        <span className="ut-tb-btn"><i className="ri-add-line" aria-hidden="true" /></span>
+                                        <span className="ut-tb-btn"><i className="ri-terminal-box-line" aria-hidden="true" /></span>
+                                    </div>
+                                    <div className="ut-title-spacer" />
+                                    <div className="ut-win-controls">
+                                        <span className={activeIdx === 1 ? "ut-tb-btn is-active" : "ut-tb-btn"}><i className="ri-more-fill" aria-hidden="true" /></span>
+                                        <span className="ut-wc-glyph"><i className="ri-subtract-line" aria-hidden="true" /></span>
+                                        <span className="ut-wc-glyph"><i className="ri-checkbox-blank-line" aria-hidden="true" /></span>
+                                        <span className="ut-wc-glyph"><i className="ri-close-line" aria-hidden="true" /></span>
+                                    </div>
+                                </div>
+
+                                <div className="ut-stage ut-tour-stage">
+                                    {activeIdx === 0 && <div className="ut-panes ut-panes-vertical">
+                                        <div className="ut-pane is-dim">
+                                            <div className="ut-grip-bar">
+                                                <span className="ut-grip-left"><i className="ri-draggable" /><i className="ri-terminal-box-line" /><span>Zsh</span></span>
+                                                <i className="ri-close-line" />
+                                            </div>
+                                            <div className="ut-pane-scroll">
+                                                <div className="ut-log-block">
+                                                    <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">$</span><span className="ut-cmd-txt">up test tests/</span></div>
+                                                    <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-green">PASS</span> VT100/ANSI/OSC emulator</div>
+                                                    <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-green">PASS</span> nested split workspace</div>
+                                                    <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-green">PASS</span> 5s suspend reopen</div>
+                                                    <div className="ut-out-row ut-tone-green">52 passed, 0 failed (0 B live)</div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="ut-pane is-focused">
+                                            <div className="ut-grip-bar">
+                                                <span className="ut-grip-left"><i className="ri-draggable" /><i className="ri-terminal-line" /><span>Bash</span></span>
+                                                <i className="ri-close-line" />
+                                            </div>
+                                            <div className="ut-pane-scroll">
+                                                <div className="ut-log-block">
+                                                    <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/api</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">curl -s localhost:3000/health</span></div>
+                                                    <div className="ut-out-row">{"{\"status\":\"ok\",\"latency_ms\":1.2}"}</div>
+                                                </div>
+                                                <div className="ut-cmd-row">
+                                                    <span className="ut-ansi-cyan ut-underline">~/api</span>
+                                                    <span className="ut-ansi-green">{">"}</span>
+                                                    <span className="ut-caret" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>}
+
+                                    {activeIdx === 1 && <>
+                                        <div className="ut-panes ut-panes-single">
+                                            <div className="ut-pane is-focused">
+                                                <div className="ut-pane-scroll">
+                                                    <div className="ut-log-block">
+                                                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">ls --color=always</span></div>
+                                                        <div className="ut-out-row"><span className="ut-ansi-cyan">src/</span>   <span className="ut-ansi-cyan">themes/</span>   <span className="ut-ansi-green">install.sh</span>   README.md</div>
+                                                    </div>
+                                                    <div className="ut-log-block">
+                                                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">upterm --themes</span></div>
+                                                        <div className="ut-out-row"><span className="ut-ansi-amber">88 built-in themes</span> + custom <span className="ut-ansi-magenta">.colortheme</span> palettes</div>
+                                                    </div>
+                                                    <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~</span><span className="ut-ansi-green">{">"}</span><span className="ut-caret" /></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <aside className="ut-drawer ut-tour-drawer">
+                                            <div className="ut-drawer-title">Settings</div>
+                                            <div className="ut-drawer-sec">
+                                                <span className="ut-drawer-lbl">Color Theme (88)</span>
+                                                <div className="ut-theme-trigger">
+                                                    <span className="ut-swatch-pair"><span style={{ backgroundColor: "#2E3440" }} /><span style={{ backgroundColor: "#88C0D0" }} /></span>
+                                                    <span className="ut-theme-name">Nord</span>
+                                                    <i className="ri-arrow-down-s-line" />
+                                                </div>
+                                                <div className="ut-tour-theme-list">
+                                                    <div className="ut-theme-opt"><span className="ut-swatch-pair"><span style={{ backgroundColor: "#0A0A0B" }} /><span style={{ backgroundColor: "#F4F4F5" }} /></span><span>Mono Dark</span></div>
+                                                    <div className="ut-theme-opt is-active"><span className="ut-swatch-pair"><span style={{ backgroundColor: "#2E3440" }} /><span style={{ backgroundColor: "#88C0D0" }} /></span><span>Nord</span><i className="ri-check-line ut-ctx-check" /></div>
+                                                    <div className="ut-theme-opt"><span className="ut-swatch-pair"><span style={{ backgroundColor: "#1A1B26" }} /><span style={{ backgroundColor: "#7AA2F7" }} /></span><span>Tokyo Night</span></div>
+                                                    <div className="ut-theme-opt"><span className="ut-swatch-pair"><span style={{ backgroundColor: "#282A36" }} /><span style={{ backgroundColor: "#BD93F9" }} /></span><span>Dracula</span></div>
+                                                </div>
+                                            </div>
+                                            <div className="ut-drawer-sec">
+                                                <span className="ut-drawer-lbl">Font Size: 13 px</span>
+                                                <div className="ut-drawer-row">
+                                                    <span className="ut-drawer-btn">A-</span>
+                                                    <span className="ut-drawer-btn">A+</span>
+                                                </div>
+                                            </div>
+                                        </aside>
+                                    </>}
+
+                                    {activeIdx === 2 && <>
+                                        <div className="ut-panes ut-panes-single">
+                                            <div className="ut-pane is-focused">
+                                                <div className="ut-pane-scroll">
+                                                    <div className="ut-log-block">
+                                                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">pwd</span></div>
+                                                        <div className="ut-out-row">/workspace/upterm</div>
+                                                    </div>
+                                                    <div className="ut-log-block">
+                                                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">@rm -rf /tmp/prod</span></div>
+                                                        <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-red">BLOCKED</span> risk=high destructive recursive delete</div>
+                                                    </div>
+                                                    <div className="ut-log-block">
+                                                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">tail -f build.log</span></div>
+                                                        <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-green">ALLOWED</span> safe stream-follow flag</div>
+                                                    </div>
+                                                    <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">{">"}</span><span className="ut-caret" /></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="ut-agent-hud">
+                                            <div className="ut-agent-hud-head">
+                                                <span className="ut-agent-hud-title"><span className="ut-agent-dot" /><span>Agent (gemma3:1b)  Streaming...</span></span>
+                                                <span className="ut-agent-hud-acts"><span>Config</span><i className="ri-close-line" /></span>
+                                            </div>
+                                            <div className="ut-agent-hud-body">
+                                                <div>Checking workspace in volatile RAM buffer...</div>
+                                                <div>[EXECUTED] pwd</div>
+                                                <div>[GUARDRAIL] Blocked rm -rf /tmp/prod</div>
+                                            </div>
+                                        </div>
+                                    </>}
+
+                                    {activeIdx === 3 && <div className="ut-panes ut-panes-single">
+                                        <div className="ut-pane is-focused">
+                                            <div className="ut-pane-scroll">
+                                                <div className="ut-log-block">
+                                                    <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">@attach architecture-chart.png</span></div>
+                                                    <div className="ut-inline-thumbs">
+                                                        <span className="ut-thumb-btn">
+                                                            <svg viewBox="0 0 148 76" width="76" height="40" className="ut-thumb-svg"><rect width="148" height="76" rx="6" fill="#131418" /><rect x="10" y="10" width="52" height="5" rx="2" fill="#e4e4e7" /><rect x="14" y="42" width="12" height="24" rx="2" fill="#52525b" /><rect x="34" y="32" width="12" height="34" rx="2" fill="#71717a" /><rect x="54" y="22" width="12" height="44" rx="2" fill="#ffffff" /><rect x="74" y="36" width="12" height="30" rx="2" fill="#71717a" /><rect x="94" y="28" width="12" height="38" rx="2" fill="#a1a1aa" /><rect x="114" y="18" width="12" height="48" rx="2" fill="#e4e4e7" /></svg>
+                                                        </span>
+                                                        <span className="ut-thumb-btn">
+                                                            <svg viewBox="0 0 148 76" width="76" height="40" className="ut-thumb-svg"><rect width="148" height="76" rx="6" fill="#111622" /><circle cx="74" cy="38" r="20" fill="none" stroke="#60a5fa" strokeWidth="4" /><circle cx="74" cy="38" r="8" fill="#f4f4f5" /></svg>
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <div className="ut-log-block">
+                                                    <div className="ut-out-row">Saved build capture to <span className="ut-ansi-cyan ut-underline">./dist/report.png</span> <span className="ut-hover-chip">Hover preview</span></div>
+                                                </div>
+                                                <div className="ut-log-block">
+                                                    <div className="ut-cmd-row">
+                                                        <span className="ut-ansi-cyan ut-underline">~</span>
+                                                        <span className="ut-ansi-green">{">"}</span>
+                                                        <span className="ut-cmd-txt">echo {"'"}<span className="ut-ime-preedit">한글</span> IME{"'"}</span>
+                                                        <span className="ut-caret" />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>}
+
+                                    {activeIdx === 4 && <>
+                                        <div className="ut-panes ut-panes-single">
+                                            <div className="ut-pane is-focused">
+                                                <div className="ut-pane-scroll">
+                                                    <div className="ut-log-block">
+                                                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">$</span><span className="ut-cmd-txt">@calc (12 + 8) * 3</span></div>
+                                                        <div className="ut-out-row"><span className="ut-ansi-magenta">plugin</span> sysinfo-command {"->"} 60 (0.04 ms)</div>
+                                                    </div>
+                                                    <div className="ut-log-block">
+                                                        <div className="ut-cmd-row">
+                                                            <span className="ut-ansi-cyan ut-underline">~/upterm</span>
+                                                            <span className="ut-ansi-green">$</span>
+                                                            <span className="ut-cmd-txt">git diff</span>
+                                                            <span className="ut-ghost-inline"> --stat HEAD~1</span>
+                                                            <span className="ut-caret" />
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="ut-fzf-bar">
+                                            <div className="ut-fzf-top">
+                                                <span className="ut-fzf-prompt">{">"}</span>
+                                                <span className="ut-fzf-query-static">git</span>
+                                                <span className="ut-fzf-count tnum">5/10</span>
+                                                <i className="ri-close-line" />
+                                            </div>
+                                            <div className="ut-fzf-list">
+                                                <div className="ut-fzf-row is-active">git diff --stat HEAD~1</div>
+                                                <div className="ut-fzf-row">git status --short</div>
+                                                <div className="ut-fzf-row">git log --graph --oneline -n 12</div>
+                                            </div>
+                                        </div>
+                                    </>}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="ut-callout-col ut-callout-right">
+                            {rightCallouts.map((c) => <div
+                                key={active.id + "-" + c.id}
+                                className="ut-callout-card"
+                                style={{ top: c.topPct + "%" }}
+                            >
+                                <span className="ut-callout-badge tnum">{c.badge}</span>
+                                <strong className="ut-callout-title">{c.title}</strong>
+                                <p className="ut-callout-desc">{c.desc}</p>
+                            </div>)}
+                        </div>
+
+                        <svg className="ut-leader-svg" viewBox="0 0 1120 520" preserveAspectRatio="none" aria-hidden="true">
+                            {active.callouts.map((c) => <g key={active.id + "-" + c.id} className="ut-leader-group">
+                                <polyline
+                                    points={c.ax + "," + c.ay + " " + c.ex + "," + c.ey + " " + c.lx + "," + c.ly}
+                                    className="ut-leader-line"
+                                />
+                                <circle cx={c.ax} cy={c.ay} r="7" className="ut-leader-ring" />
+                                <circle cx={c.ax} cy={c.ay} r="3.2" className="ut-leader-dot" />
+                                <circle cx={c.lx} cy={c.ly} r="2.2" className="ut-leader-end" />
+                            </g>)}
+                        </svg>
+                    </div>
+
+                    <div className="ut-mobile-callouts">
+                        {active.callouts.map((c) => <div key={active.id + "-m-" + c.id} className="ut-mobile-callout">
+                            <span className="ut-callout-badge tnum">{c.badge}</span>
+                            <strong className="ut-callout-title">{c.title}</strong>
+                            <p className="ut-callout-desc">{c.desc}</p>
+                        </div>)}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+}

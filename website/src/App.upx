@@ -47,8 +47,8 @@ export func getRouteMeta(route) {
         }
     }
     return {
-        title: "upterm | Native Minimalist Terminal for the up Ecosystem",
-        description: "A minimalist cross-platform terminal built on upkit with nested split panes, 88 live themes, inline media lightbox, a local LLM agent with safety guardrails, native IME, and sandboxed .up (upx) & JS plugins."
+        title: "upterm | Minimalist Native Desktop Terminal",
+        description: "Fast native desktop terminal with nested splits, 88 live themes, inline media lightbox, an opt-in local agent, native IME, and sandboxed .up plugins."
     }
 }
 
@@ -114,10 +114,10 @@ export func App({ initialPath }) {
     if route === "/install" {
         page = <InstallPage navigate={navigate} />
     } else if route === "/playground" {
-        page = <PlaygroundPage navigate={navigate} />
+        page = <PlaygroundPage navigate={navigate} theme={theme} />
     } else if route === "/docs" || route.startsWith("/docs/") {
         const slug = route === "/docs" ? "quick-start" : route.slice(6)
-        page = <DocsPage slug={slug} navigate={navigate} />
+        page = <DocsPage slug={slug} navigate={navigate} theme={theme} />
     }
 
     return <div>

@@ -1,28 +1,67 @@
+export const DOC_GROUPS = [
+    "Getting Started",
+    "Workspace & UI",
+    "Agent & Media",
+    "Extensions & Reference"
+]
+
 export const DOC_CHAPTERS = [
     {
         slug: "quick-start",
         group: "Getting Started",
-        title: "Quick Start & Profiles",
-        description: "Launch the native upterm desktop window, inspect detected shells, and understand the pure up module layout built on upkit.",
+        title: "Quick Start & Architecture",
+        subtitle: "Install, launch, and pure up module layout",
+        description: "Launch the native upterm window, verify detected shells and themes, and understand how upterm compiles into a single pure up binary on upkit.",
         sections: [
             {
                 id: "launch",
                 heading: "Launching upterm",
-                body: "Run upterm with no arguments to open the native cross-platform terminal window using your default shell profile. You can also list automatically discovered shells and all 88 built-in themes directly from the CLI.",
+                body: "Run `upterm` with no flags to open the native desktop window using your default shell profile. CLI flags let you inspect discovered shells, list all 88 built-in themes, or validate guardrails before opening a window.",
+                demo: {
+                    dark: "/images/hero_dark.webp",
+                    light: "/images/hero_light.webp",
+                    alt: "Native upterm desktop terminal window capture",
+                    caption: "Real native upterm desktop capture showing the minimal titlebar, ANSI prompt, and live shell output."
+                },
                 codeTitle: "shell",
                 codeLang: "bash",
-                code: "upterm\nupterm --profiles\nupterm --themes"
+                code: "upterm\nupterm --profiles\nupterm --themes\nupterm --no-gui"
             },
             {
-                id: "profiles",
-                heading: "Automatic Shell Profile Discovery",
-                body: "The shell discovery layer (src/shell/profiles.up) detects installed interactive shells across macOS, Linux, and Windows. Right-click the OS icon beside the new-tab button in the titlebar to switch your default shell immediately.",
+                id: "architecture",
+                heading: "Pure up Architecture on upkit",
+                body: "`upterm` depends on `upkit` via `upkg.toml` and builds into a single native executable with zero external C sidecar libraries. On Linux it binds GTK3, Cairo, Pango, GdkPixbuf, and JavaScriptCore dynamically through `up`'s C ABI layer; on Windows it binds Win32, DWM, and ConPTY directly.",
+                table: {
+                    headers: ["Module", "Responsibility"],
+                    rows: [
+                        ["src/vt/emulator.up", "Byte-level ANSI, CSI, SGR (16/256/24-bit RGB), alternate screen, bracketed paste, and OSC 0/2/7/8/1337"],
+                        ["src/pty/session.up", "Non-blocking forkpty and ConPTY streams with 5-second suspend support"],
+                        ["src/workspace/manager.up", "Multi-tab state, recursive split tree, zoom, broadcast input, and detach/restore"],
+                        ["src/media/inline_media.up", "Inline image rendering, hover previews, OSC 1337 media, and 25%–400% zoom lightbox"],
+                        ["src/commands/at_commands.up", "Inline @ router for workspace commands, themes, sandboxed plugins, and local LLM fallback"],
+                        ["src/agent/guardrail.up", "Context-aware destructive command guardrail and volatile RAM-only session timeline"]
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        slug: "shells-and-profiles",
+        group: "Getting Started",
+        title: "Shell Profiles & PTY Backends",
+        subtitle: "Auto-discovered zsh, bash, fish, PowerShell & WSL",
+        description: "Automatically detect interactive shells on macOS, Linux, and Windows, switch your default profile from the titlebar, and inspect how forkpty and ConPTY bind to the VT100 emulator.",
+        sections: [
+            {
+                id: "auto-discovery",
+                heading: "Automatic Profile Discovery",
+                body: "`src/shell/profiles.up` scans installed interactive shells at startup and populates the titlebar shell menu. Right-click the shell icon beside the `+` button to change your default shell immediately; your choice persists across restarts.",
                 table: {
                     headers: ["Profile", "Platform", "PTY Backend"],
                     rows: [
-                        ["zsh", "macOS, Linux", "Native forkpty via upkit"],
-                        ["bash", "Linux, macOS, Git Bash", "Native forkpty / ConPTY"],
-                        ["fish", "Linux, macOS", "Native forkpty via upkit"],
+                        ["zsh", "macOS, Linux", "Native POSIX forkpty via upkit"],
+                        ["bash", "Linux, macOS, Git Bash", "Native POSIX forkpty / Windows ConPTY"],
+                        ["fish", "Linux, macOS", "Native POSIX forkpty via upkit"],
                         ["PowerShell 7 / Windows PowerShell", "Windows", "Windows ConPTY"],
                         ["cmd.exe", "Windows", "Windows ConPTY"],
                         ["WSL distributions", "Windows", "ConPTY bridged to wsl.exe"]
@@ -30,53 +69,60 @@ export const DOC_CHAPTERS = [
                 }
             },
             {
-                id: "architecture",
-                heading: "Pure up Architecture on upkit",
-                body: "upterm depends on upkit via upkg.toml and compiles into a single self-contained native binary with no custom C sidecar libraries. On Linux it binds GTK3, Cairo, Pango, GdkPixbuf, and JavaScriptCore dynamically through up's C ABI layer; on Windows it binds Win32 and ConPTY directly.",
-                table: {
-                    headers: ["Module", "Responsibility"],
-                    rows: [
-                        ["src/vt/emulator.up", "Byte-level ANSI, CSI, SGR (16/256/24-bit RGB), alternate screen, bracketed paste, and OSC 0/2/7/8/1337"],
-                        ["src/pty/session.up", "Non-blocking PTY session wrapper linking forkpty and ConPTY streams to VtEmulator"],
-                        ["src/workspace/manager.up", "Multi-tab state and recursive horizontal/vertical split-pane layout tree"],
-                        ["src/media/inline_media.up", "Inline image rendering, hover previews, OSC 1337 attachments, and 25% to 400% zoom lightbox"],
-                        ["src/commands/at_commands.up", "Inline @ router for built-in commands, theme switching, sandboxed .up (upx) & JS plugins, and local agent fallback"],
-                        ["src/agent/guardrail.up", "Context-aware safety guardrail and volatile RAM-only session memory for local LLM runs"]
-                    ]
-                }
+                id: "vt-emulation",
+                heading: "VT100, TrueColor & OSC Emulation",
+                body: "Every PTY session feeds bytes into `VtEmulator` (`src/vt/emulator.up`) with bounded scrollback, alternate screen buffer isolation for full-screen TUI tools (`vim`, `htop`, `lazygit`), bracketed paste protection, and OSC `0/2` window titles, `7` working directory reporting, `8` hyperlinks, and `1337` inline media.",
+                bullets: [
+                    "16-color, 256-color indexed, and full 24-bit TrueColor RGB SGR styling.",
+                    "Wide CJK and grapheme cell alignment across zoom levels (`10 px` to `28 px`).",
+                    "Non-blocking PTY polling with automatic suspend during the 5-second close grace window."
+                ]
             }
         ]
     },
     {
         slug: "splits-and-tabs",
-        group: "Workspace",
-        title: "Tabs & Nested Split Panes",
-        description: "Organize parallel shells with multi-tab workspaces, arbitrary recursive splits, drag-to-split docking, pane zoom, and cross-window merging.",
+        group: "Workspace & UI",
+        title: "Tabs, Splits & Window Docking",
+        subtitle: "Recursive splits, drag-to-split, and 5s recovery",
+        description: "Organize parallel shells with multi-tab workspaces, arbitrary nested splits, inactive-pane dimming, drag-to-split docking, cross-window merging, and Chrome-style 5-second tab recovery.",
         sections: [
             {
-                id: "tabs",
-                heading: "Multi-Tab Navigation & Reopen Closed",
-                body: "Create new tabs with Ctrl+T and cycle through open tabs with Ctrl+Tab and Ctrl+Shift+Tab. Holding Alt displays numbered hint badges (1 through 9) directly on each tab so you can jump to any session with Alt+1 through Alt+9. Closing a tab or split pane suspends its PTY and scrollback for a 5-second grace period so Ctrl+Shift+T (Cmd+Shift+T on macOS) can restore it at its original index or split position before permanent cleanup.",
+                id: "multi-tab",
+                heading: "Tabs, Alt+1..9 Badges & 5-Second Recovery",
+                body: "Open tabs with `Ctrl+T` and cycle with `Ctrl+Tab` / `Ctrl+Shift+Tab`. Holding `Alt` overlays numbered hint badges (`1`–`9`) directly on each tab so you can jump immediately with `Alt+1` through `Alt+9`. Closing any tab or split pane (`Ctrl+W`) suspends its live PTY and scrollback for 5 seconds so `Ctrl+Shift+T` (`Cmd+Shift+T` on macOS) restores it at its exact index or split position.",
+                demo: {
+                    dark: "/images/feat_split_dark.webp",
+                    light: "/images/feat_split_light.webp",
+                    alt: "upterm split panes with grip bar and inactive pane dimming",
+                    caption: "Real upterm capture showing split-pane grip headers, inactive pane dimming, and live concurrent shells."
+                },
                 codeTitle: "inline @ workspace commands",
                 codeLang: "bash",
                 code: "@tab\n@split\n@split vertical"
             },
             {
-                id: "nested-splits",
-                heading: "Recursive Split Panes & Dimming",
-                body: "Split the active pane right with Ctrl+D or down with Ctrl+Shift+D as many levels deep as your layout requires. Move keyboard focus across panes with Alt+Arrow, toggle full-viewport zoom on the focused pane with Ctrl+Shift+Enter, and rely on subtle inactive-pane dimming to track keyboard focus immediately."
+                id: "recursive-splits",
+                heading: "Nested Splits, Pane Zoom & Dimming",
+                body: "Split the focused pane right with `Ctrl+D` or down with `Ctrl+Shift+D` as deeply as needed. Move keyboard focus across panes with `Alt+Arrow` and temporarily maximize the focused pane to fill the entire viewport with `Ctrl+Shift+Enter`. Unfocused panes dim subtly so keyboard focus is always obvious at a glance.",
+                demo: {
+                    dark: "/images/usecase_upterm_dark.png",
+                    light: "/images/usecase_upterm_light.png",
+                    alt: "upterm side-by-side split panes alongside the Settings drawer",
+                    caption: "Real GTK3 + Cairo capture showing two vertical split panes with dimming alongside the docked Settings drawer."
+                }
             },
             {
                 id: "drag-docking",
                 heading: "Drag-to-Split, Tear-Off & Window Merging",
-                body: "Drag any tab onto the Left, Right, Top, or Bottom edge of an active viewport to dock its running PTY into a split pane without restarting the shell. Drag a split pane's top grip bar to reorder, swap on center, promote back into a tab, tear off into a brand-new native window, or merge into another running upterm window.",
+                body: "Drag any tab or split-pane grip bar (`::`) to reshape your workspace without restarting running processes. A translucent blue drop-zone preview highlights the target edge before you release.",
                 table: {
                     headers: ["Gesture", "Behavior"],
                     rows: [
                         ["Drag tab onto pane edge", "Docks the live PTY into a horizontal or vertical split"],
                         ["Drag split grip bar to center", "Swaps the two split panes in place"],
                         ["Drag split grip bar to titlebar", "Promotes the split pane back into an independent tab"],
-                        ["Drag tab or pane outside window", "Tears off the live PTY into a new native window"],
+                        ["Drag tab or pane outside window", "Tears off the live PTY into a brand-new native window"],
                         ["Drag into another upterm window", "Merges tabs or docks splits across windows seamlessly"]
                     ]
                 }
@@ -85,75 +131,96 @@ export const DOC_CHAPTERS = [
     },
     {
         slug: "themes-and-settings",
-        group: "Workspace",
+        group: "Workspace & UI",
         title: "88 Themes & Settings Drawer",
-        description: "Switch across 88 built-in color palettes, toggle Light and Dark monochrome defaults, and load custom .colortheme files live without restarting.",
+        subtitle: "Live palettes, .colortheme import, icons & font scale",
+        description: "Preview 88 built-in Light and Dark palettes live from the right-docked Settings drawer, toggle monochrome modes, choose app icons, scale fonts, and import custom .colortheme files.",
         sections: [
             {
                 id: "settings-drawer",
-                heading: "Live Settings Drawer",
-                body: "Open the right-docked Settings drawer with Ctrl+, or by clicking the menu button in the titlebar. Preview any of the 88 built-in themes live, switch between Mono Dark and Mono Light with Ctrl+Shift+L, choose an application icon, and adjust font size between 10 px and 28 px (Ctrl+=, Ctrl+-, Ctrl+0 to reset to 13 px)."
+                heading: "Live Right-Docked Settings Drawer",
+                body: "Press `Ctrl+,` or click `...` in the titlebar to open the Settings drawer without interrupting your active shell. Switch themes with zero reload, toggle Mono Dark and Mono Light with `Ctrl+Shift+L`, pick an App Icon (`Up`, `Box`, `Win`, `Linux`, or custom file), and resize typography between `10 px` and `28 px` (`Ctrl+=`, `Ctrl+-`, `Ctrl+0` to reset to `13 px`).",
+                demo: {
+                    dark: "/images/feat_themes_dark.webp",
+                    light: "/images/feat_themes_light.webp",
+                    alt: "upterm Settings drawer switching across 88 built-in themes live",
+                    caption: "Real upterm capture showing the right-docked Settings drawer with dual-swatch theme selection."
+                }
             },
             {
-                id: "builtin-palettes",
-                heading: "Included Palette Families",
-                body: "upterm ships with flat monochrome palettes alongside established developer themes, selectable from the Settings drawer or via inline @theme commands.",
+                id: "palettes",
+                heading: "Built-In Palettes & Custom .colortheme",
+                body: "Switch palettes inline at any prompt with `@theme <id>` or point `@theme` to a custom `.colortheme` file containing foreground, background, cursor, selection, and 16 ANSI colors.",
                 codeTitle: "switching themes inline",
                 codeLang: "bash",
-                code: "@theme mono-dark\n@theme mono-light\n@theme tokyo-night\n@theme ./themes/custom.colortheme"
+                code: "@theme mono-dark\n@theme mono-light\n@theme nord\n@theme tokyo-night\n@theme ./themes/custom.colortheme"
             },
             {
-                id: "colortheme-format",
-                heading: "Custom .colortheme Files",
-                body: "Drop custom .colortheme files into your local theme directory or load them directly by path. Theme definitions specify foreground, background, cursor, selection, and the 16-color ANSI palette.",
+                id: "theme-families",
+                heading: "Included Theme Families",
+                body: "All 88 palettes share unified semantic tokens across window chrome, tabs, split dividers, and terminal cells.",
                 table: {
                     headers: ["Category", "Representative Themes"],
                     rows: [
                         ["Monochrome", "mono-dark, mono-light, up-dark, up-light, monochrome-ink, nord-slate"],
                         ["Classic Dark", "brogrammer, dracula, tokyo-night, one-dark, gruvbox-dark, solarized-dark, monokai-pro"],
-                        ["Modern & Low-Glare", "catppuccin-mocha, rose-pine, kanagawa, everforest-dark, vesper, oxocarbon-dark, flexoki-dark"],
-                        ["Light & High Contrast", "alabaster, papercolor-dark, github-dark, ayu-dark, poimandres, cyberdream, zenburn"]
+                        ["Low-Glare Modern", "catppuccin-mocha, rose-pine, kanagawa, everforest-dark, vesper, oxocarbon-dark, flexoki-dark"],
+                        ["Light & High Contrast", "alabaster, catppuccin-latte, gruvbox-light, github-light, ayu-light, rose-pine-dawn"]
                     ]
                 }
             }
         ]
     },
     {
-        slug: "agent-and-guardrail",
-        group: "Intelligence",
-        title: "Inline @ Commands & Local LLM Agent",
-        description: "Invoke inline @ commands, opt into local open-weights models (Gemma 3, Phi-4 Mini, Llama 3.2), and enforce context-aware command guardrails.",
+        slug: "at-commands-and-agent",
+        group: "Agent & Media",
+        title: "Inline @ Commands & Local Agent",
+        subtitle: "Opt-in local models, RAM memory & safety guardrails",
+        description: "Trigger inline @ command autocomplete without touching the shell line, query opt-in local open-weights LLMs backed by RAM-only context, and block destructive operations automatically.",
         sections: [
             {
                 id: "at-overlay",
                 heading: "Inline @ IntelliSense Overlay",
-                body: "Type @ as the first non-whitespace character on your prompt to open the inline command overlay without advancing the underlying shell line. Navigate suggestions with Up/Down arrows, accept with Tab or Right Arrow, run with Enter, or cancel cleanly with Esc.",
+                body: "Type `@` as the first non-whitespace character on a prompt to open the inline command overlay without advancing your shell line. Use `Up`/`Down` to highlight suggestions, `Tab` or `Right Arrow` to accept, `Enter` to execute, and `Esc` to dismiss cleanly.",
                 table: {
-                    headers: ["Command", "Purpose"],
+                    headers: ["Command", "Behavior"],
                     rows: [
-                        ["@agent", "Open the interactive local model selector and responsibility terms"],
-                        ["@agent config", "Configure force/recursive, database drop, and outbound network guardrails"],
-                        ["@ <question>", "Ask the active local LLM agent to explain output or suggest a safe shell command"],
-                        ["@theme <id>", "Switch to any built-in theme or custom .colortheme file immediately"],
-                        ["@split / @tab", "Create split panes or open new shell tabs directly from the keyboard"],
-                        ["@plugin install <dir>", "Install and register a local sandboxed .up (upx) or JS @ command plugin"]
+                        ["@agent", "Open the interactive model selector and responsibility terms"],
+                        ["@agent config", "Toggle force/recursive, DB drop, and outbound network guardrails"],
+                        ["@ <question>", "Query the local LLM agent using the current pane's volatile RAM timeline"],
+                        ["@theme <id>", "Switch to any of the 88 themes or load a custom .colortheme file"],
+                        ["@attach <path>", "Attach a local image, audio, or video file inline in the viewport"],
+                        ["@split / @tab", "Create horizontal or vertical splits or open new shell tabs"],
+                        ["@plugin install <dir>", "Register a sandboxed .up (upx) or legacy JS plugin"]
                     ]
                 }
             },
             {
-                id: "local-models",
-                heading: "Opt-In Local Models & Volatile Memory",
-                body: "When you ask @ <question>, upterm checks for an installed lightweight local model via Ollama and asks for explicit approval (@agent approve or @agent decline) before installing anything. Supported models include gemma3:1b (default), gemma3:4b, phi4-mini, llama3.2:1b, and llama3.2:3b. Each pane keeps an ephemeral RAM-only SessionContextMemory timeline with 5-second [TIME +MM:SS] markers and automatic byte-budget trimming; after a closed tab or pane passes its 5-second suspend grace period (or on exit), memory is freed immediately without writing anything to disk.",
-                codeTitle: "agent setup and queries",
+                id: "local-agent",
+                heading: "Opt-In Local LLM, Blue Aura & Floating HUD",
+                body: "When you type `@ <question>`, `upterm` checks for an installed local model via Ollama and asks for explicit approval (`@agent approve` or `@agent decline`) before downloading anything. Supported models include `gemma3:1b` (default), `gemma3:4b`, `phi4-mini`, `llama3.2:1b`, and `llama3.2:3b`. While the agent runs, a pulsing translucent blue aura highlights the viewport alongside the bottom-right streaming Agent HUD.",
+                demo: {
+                    dark: "/images/feat_agent_dark.webp",
+                    light: "/images/feat_agent_light.webp",
+                    alt: "upterm pulsing blue Agent Aura and bottom-right streaming Agent HUD",
+                    caption: "Real upterm capture showing the pulsing blue Agent Aura and floating bottom-right Agent HUD streaming gemma3:1b."
+                },
+                codeTitle: "agent setup & queries",
                 codeLang: "bash",
                 code: "@agent\n@agent approve\n@explain git log --oneline -n 10\n@find files over 50MB in /var/log"
             },
             {
+                id: "volatile-memory",
+                heading: "Volatile RAM-Only Session Memory",
+                body: "Each open pane keeps an ephemeral `SessionContextMemory` ring buffer in RAM recording commands, keybindings, directory transitions, and compact output summaries. Every 5 seconds it inserts a `[TIME +MM:SS]` marker and trims old entries automatically when the byte budget is reached. Once a closed pane passes its 5-second reopen grace window (or on exit), memory is freed immediately with `0 B` written to disk.",
+                note: "Never invoke `@` inside panes showing raw API tokens, SSH keys, or production credentials. Always inspect proposed commands before confirming."
+            },
+            {
                 id: "guardrail",
                 heading: "Context-Aware Safety Guardrail",
-                body: "Whenever the local agent proposes or runs terminal actions, upterm highlights the active pane with the floating Agent HUD and passes every command through guardrailEvaluate. Destructive operations are blocked before execution while safe flag combinations continue unobstructed.",
+                body: "Every command suggested or executed by the local agent passes through `guardrailEvaluate`. Destructive force and schema-drop operations are blocked before execution while safe `-f` flags remain unrestricted.",
                 table: {
-                    headers: ["Pattern", "Guardrail Action", "Reason"],
+                    headers: ["Pattern", "Action", "Reason"],
                     rows: [
                         ["rm -rf / rm -f", "Blocked", "Recursive or forced filesystem deletion"],
                         ["git push -f / git reset --hard", "Blocked", "Destructive remote rewrite or working tree wipe"],
@@ -167,83 +234,150 @@ export const DOC_CHAPTERS = [
         ]
     },
     {
-        slug: "media-and-ime",
-        group: "Terminal Engine",
-        title: "Inline Media & Native IME",
-        description: "Preview local images inline or via hover lightbox, search scrollback with Unicode match highlighting, and compose CJK scripts natively at the cursor.",
+        slug: "inline-media-and-clipboard",
+        group: "Agent & Media",
+        title: "Inline Media & Clipboard History",
+        subtitle: "Inline thumbnails, hover links, 25–400% Lightbox & multi-image paste",
+        description: "Display local images directly inside terminal output, hover mixed-text image paths without shifting lines, zoom images up to 400% in the Lightbox, and manage multi-image clipboard history.",
         sections: [
             {
-                id: "inline-media",
-                heading: "Inline Images & Smart Hover Links",
-                body: "Lines containing local image paths (single or comma/space-separated) render inline inside the terminal viewport. Image paths mixed into regular text remain clickable without shifting surrounding rows, displaying a floating hover preview above the cursor and opening a native zoomable Lightbox (25% to 400% via scroll wheel, Esc to close) on click."
+                id: "inline-thumbs",
+                heading: "Inline Image Paths & Smart Hover Links",
+                body: "Output lines containing pure local image paths (single or comma/space-separated) render immediately as compact rounded thumbnails inline in the viewport. When an image path appears mixed inside normal log text, `upterm` keeps line height unchanged and turns the path into a smart link that shows a floating hover preview above your cursor.",
+                demo: {
+                    dark: "/images/feat_media_dark.webp",
+                    light: "/images/feat_media_light.webp",
+                    alt: "upterm inline image thumbnails and bottom fuzzy search bar",
+                    caption: "Real upterm capture showing @attach rendering compact rounded inline thumbnails directly in terminal output."
+                },
+                codeTitle: "attaching media inline",
+                codeLang: "bash",
+                code: "@attach ./architecture-chart.png\n# Or print pure local image paths from any script:\necho ./dist/chart.png ./dist/capture.png"
             },
             {
-                id: "clipboard-history",
-                heading: "Multi-Image Clipboard & History",
-                body: "Copy selected terminal cells and inline images with Alt+C or Ctrl+Insert, paste text or rounded-box cropped images right at the cursor with Alt+V or Ctrl+V, remove cursor-adjacent inline images cleanly with Backspace or Delete, and inspect recent multi-image clipboard entries with Alt+Shift+V."
-            },
-            {
-                id: "search-and-fzf",
-                heading: "Unicode Search & Fuzzy Command History",
-                body: "Press Ctrl+F to highlight every matching span across scrollback (Enter for next, Shift+Enter for previous). Press Ctrl+Shift+F to open the bottom-docked fuzzy command search bar (fzf style) that ranks previous shell commands by subsequence match and runs the highlighted entry on Enter."
-            },
-            {
-                id: "native-ime",
-                heading: "Native IME Preedit Composition",
-                body: "upterm integrates directly with OS input method editors so multibyte scripts including Korean, Japanese, and Chinese render inline preedit underlines right at the active terminal cursor without floating off-screen composition boxes."
+                id: "lightbox-and-clipboard",
+                heading: "25%–400% Lightbox & Multi-Image Clipboard",
+                body: "Click any inline thumbnail or smart image link to open the native zoomable Lightbox (`25%` to `400%` via scroll wheel or toolbar buttons, `Esc` to close). Terminal selection and clipboard natively understand both text cells and inline images.",
+                bullets: [
+                    "`Alt+C`, `Ctrl+Insert`, or right-click copies selected text together with inline images.",
+                    "`Alt+V` or `Ctrl+V` pastes text or inserts rounded-box cropped images right at the cursor.",
+                    "`Alt+Shift+V` opens Clipboard History with recent text and multi-image entries newest-first.",
+                    "`Backspace` or `Delete` next to a pasted inline image removes it cleanly in WYSIWYG fashion."
+                ]
             }
         ]
     },
     {
-        slug: "plugins-and-shortcuts",
-        group: "Reference",
-        title: "Plugin API & Keyboard Shortcuts",
-        description: "Extend upterm with sandboxed .up (upx) and legacy JS event hooks and custom @ commands, and reference every built-in keyboard shortcut.",
+        slug: "ime-search-and-history",
+        group: "Agent & Media",
+        title: "Native IME, Search & Fuzzy History",
+        subtitle: "CJK cursor preedit, Ctrl+F highlight, fzf bar & ghost suggestions",
+        description: "Compose Korean, Japanese, and Chinese inline right at the terminal cursor, highlight Unicode matches across scrollback, search history with fzf-style subsequence ranking, and accept ghost auto-suggestions.",
         sections: [
             {
-                id: "plugin-manifest",
-                heading: "Plugin Manifest & Directories",
-                body: "Native .up extensions execute inside upx run --sandbox --max-steps 50000 with privileged imports blocked and bounded instruction budgets. Legacy .js plugins continue to run on upkit's embedded JavaScript runtime (JavaScriptCore FTL JIT on Linux/macOS, V8 worker on Windows). Place each plugin in its own directory containing manifest.json and index.up (or index.js) under ~/.config/upterm/plugins/<id>/ (Linux), ~/Library/Application Support/upterm/plugins/<id>/ (macOS), or %APPDATA%\\upterm\\plugins\\<id>\\ (Windows).",
+                id: "native-ime",
+                heading: "Native CJK IME Preedit Composition",
+                body: "`upterm` binds directly to OS input method editors so multibyte scripts including Korean, Japanese, and Chinese render inline preedit underlines right on the active terminal cell — never in detached off-screen composition windows.",
+                demo: {
+                    dark: "/images/feat_ime_dark.webp",
+                    light: "/images/feat_ime_light.webp",
+                    alt: "upterm inline Korean IME composition directly at the cursor",
+                    caption: "Real upterm capture demonstrating inline Korean (Hangul) IME composition at the active cursor."
+                }
+            },
+            {
+                id: "search-and-fzf",
+                heading: "Ctrl+F Scrollback Search & Ctrl+Shift+F Fuzzy History",
+                body: "Press `Ctrl+F` to highlight every Unicode match across the current pane (`Enter` for next, `Shift+Enter` for previous). Press `Ctrl+Shift+F` to open the bottom-docked `fzf`-style command history bar that ranks previous commands by subsequence match and runs the selected entry on `Enter`.",
+                bullets: [
+                    "Live ghost auto-suggestion previews your most recent matching command suffix after the cursor; press `Right Arrow` or `End` to accept.",
+                    "`Ctrl+Click` launches web URLs in your default browser and opens local file paths with the OS handler."
+                ]
+            }
+        ]
+    },
+    {
+        slug: "plugins-and-extensions",
+        group: "Extensions & Reference",
+        title: "Sandboxed .up Plugins & Extensions",
+        subtitle: "upx capability sandbox, built-in extensions & CLI scaffold",
+        description: "Extend upterm with sandboxed .up (upx) extensions or legacy JavaScript plugins to add custom @ commands, output badges, and inline preview cards with strict fault isolation.",
+        sections: [
+            {
+                id: "builtin-extensions",
+                heading: "Four Built-In Sandboxed .up Extensions",
+                body: "Every built-in extension is written in pure `up` and executes inside `upx run --sandbox --max-steps 50000`, which blocks privileged host imports (`os`, `file`, `process`, `c`) and stops runaway loops automatically.",
+                table: {
+                    headers: ["Extension", "Hooks / Commands", "What It Does"],
+                    rows: [
+                        ["extensions/youtube-preview", "onOutput, onPaste", "Detects YouTube watch, shorts, live, and youtu.be URLs with timestamps and renders expandable inline cards"],
+                        ["extensions/json-inspector", "onOutput", "Recognizes JSON object lines in terminal output and surfaces key-count summaries"],
+                        ["extensions/git-status", "onOutput", "Extracts branch and dirty-state badges from git status output"],
+                        ["extensions/sysinfo-command", "@sysinfo, @calc", "Registers built-in @sysinfo runtime readout and @calc expression evaluator"]
+                    ]
+                }
+            },
+            {
+                id: "manifest-and-code",
+                heading: "Manifest & Entry Module",
+                body: "Place each plugin in `~/.config/upterm/plugins/<id>/` (Linux), `~/Library/Application Support/upterm/plugins/<id>/` (macOS), or `%APPDATA%\\upterm\\plugins\\<id>\\` (Windows) with a `manifest.json` and `index.up` (or legacy `index.js`).",
                 codeTitle: "manifest.json",
                 codeLang: "json",
-                code: "{\n  \"id\": \"my-team-tools\",\n  \"name\": \"My Team Tools\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Adds custom @deploycheck command and output cards.\",\n  \"runtime\": \"upx\",\n  \"entry\": \"index.up\",\n  \"hooks\": [\"onOutput\"],\n  \"commands\": [\n    {\n      \"name\": \"deploycheck\",\n      \"usage\": \"@deploycheck <env>\",\n      \"description\": \"Inspect deployment status for the target environment.\"\n    }\n  ],\n  \"permissions\": [\"commands\", \"render.inline\"]\n}"
+                code: "{\n  \"id\": \"deploy-tools\",\n  \"name\": \"Deploy Tools\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Adds @deploycheck command and inline status cards.\",\n  \"runtime\": \"upx\",\n  \"entry\": \"index.up\",\n  \"hooks\": [\"onOutput\"],\n  \"commands\": [\n    {\n      \"name\": \"deploycheck\",\n      \"usage\": \"@deploycheck <env>\",\n      \"description\": \"Check release health for an environment.\"\n    }\n  ],\n  \"permissions\": [\"commands\", \"render.inline\"]\n}"
             },
             {
-                id: "plugin-api",
-                heading: "Sandboxed .up (upx) & Legacy JS API",
-                body: "Implement onOutput(text: str) -> str, onPaste(text: str) -> str, and onCommand(cmdId: str, argJson: str) -> str in index.up. Uncaught runtime errors and step-budget limits are isolated by ExtensionHost and recorded in lastError without disrupting the live terminal session.",
-                codeTitle: "index.up",
+                id: "plugin-entry",
+                heading: "Implementing Hooks & Scaffolding",
+                body: "Export `onOutput`, `onPaste`, and `onCommand` in `index.up`. Uncaught errors and step-budget limits are captured in `ExtensionHost.lastError` so live shells never crash.",
+                codeTitle: "index.up + CLI install",
                 codeLang: "up",
-                code: "func onOutput(text: str) -> str {\n    return \"[]\"\n}\n\nfunc onCommand(cmdId: str, argJson: str) -> str {\n    if cmdId == \"deploycheck\" {\n        return \"{\\\"ok\\\":true,\\\"status\\\":\\\"healthy\\\"}\"\n    }\n    return \"{\\\"ok\\\":false,\\\"error\\\":\\\"command not found\\\"}\"\n}"
-            },
+                code: "func onOutput(text: str) -> str {\n    return \"[]\"\n}\n\nfunc onCommand(cmdId: str, argJson: str) -> str {\n    if cmdId == \"deploycheck\" {\n        return \"{\\\"ok\\\":true,\\\"status\\\":\\\"healthy\\\"}\"\n    }\n    return \"{\\\"ok\\\":false,\\\"error\\\":\\\"unknown command\\\"}\"\n}\n\n# Scaffold & install from shell:\n# upterm --plugin-scaffold ./deploy-tools deploy-tools deploycheck\n# upterm --plugin-install ./deploy-tools"
+            }
+        ]
+    },
+    {
+        slug: "shortcuts-reference",
+        group: "Extensions & Reference",
+        title: "Keyboard Shortcuts & Gestures",
+        subtitle: "Complete reference for tabs, splits, clipboard & overlays",
+        description: "Quick reference for every default keyboard shortcut and mouse gesture across macOS, Linux, and Windows.",
+        sections: [
             {
-                id: "plugin-cli",
-                heading: "Scaffolding & Installing Plugins",
-                body: "Generate a starter template or install a plugin directory from the CLI or directly inside any running terminal pane.",
-                codeTitle: "shell",
-                codeLang: "bash",
-                code: "upterm --plugin-scaffold ./my-plugin my-plugin hello\nupterm --plugin-install ./my-plugin\n\n# Or directly inside upterm:\n@plugin install ./my-plugin\n@hello world"
-            },
-            {
-                id: "shortcuts-table",
-                heading: "Keyboard Shortcuts Reference",
-                body: "Default bindings across tabs, nested split panes, clipboard history, inline @ commands, search, and viewport appearance.",
+                id: "workspace-keys",
+                heading: "Tabs, Split Panes & Window Control",
+                body: "Manage tabs, nested split trees, pane focus, zoom, and 5-second tab recovery from the keyboard.",
                 table: {
-                    headers: ["Shortcut", "Action", "Scope"],
+                    headers: ["Shortcut", "Action", "Notes"],
                     rows: [
-                        ["Ctrl+T / Ctrl+W", "New terminal tab / Close active pane or tab (5s suspend)", "Workspace"],
-                        ["Ctrl+Shift+T / Cmd+Shift+T", "Reopen last closed tab or split pane within 5-second grace period", "Workspace"],
-                        ["Alt+1 .. Alt+9", "Jump to tab 1 through 9 (hold Alt for badges)", "Workspace"],
-                        ["Ctrl+Tab / Ctrl+Shift+Tab", "Cycle next or previous open tab", "Workspace"],
-                        ["Ctrl+D / Ctrl+Shift+D", "Split pane right / Split pane down", "Split Panes"],
-                        ["Alt+Arrow", "Move keyboard focus across split panes", "Split Panes"],
-                        ["Ctrl+Shift+Enter", "Toggle active split pane zoom", "Split Panes"],
-                        ["Ctrl+F / Ctrl+Shift+F", "Find in terminal / Fuzzy command history search", "Search"],
-                        ["Right Arrow / End", "Accept live ghost auto-suggestion", "Input"],
-                        ["Alt+C / Alt+V / Alt+Shift+V", "Copy / Paste / Open Clipboard History", "Clipboard"],
-                        ["Ctrl+, / Ctrl+Shift+L", "Open Settings drawer / Toggle Mono Dark & Light", "Appearance"],
-                        ["Ctrl+= / Ctrl+- / Ctrl+0", "Increase, decrease, or reset font size (13 px)", "Appearance"],
-                        ["Ctrl+L / Esc", "Clear viewport / Dismiss active overlay or lightbox", "Control"]
+                        ["Ctrl+T", "New terminal tab", "Opens current default shell profile"],
+                        ["Ctrl+W", "Close focused pane or tab", "Suspends live PTY & scrollback for 5 seconds"],
+                        ["Ctrl+Shift+T / Cmd+Shift+T", "Reopen closed tab or split", "Restores at original position within 5s grace period"],
+                        ["Alt+1 .. Alt+9", "Jump directly to tab 1–9", "Hold Alt to reveal numbered tab badges"],
+                        ["Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab", "Cycles through open tabs"],
+                        ["Ctrl+D / Ctrl+Shift+D", "Split right / split down", "Supports arbitrary nested split trees"],
+                        ["Alt+Arrow", "Move focus across splits", "Unfocused panes dim automatically"],
+                        ["Ctrl+Shift+Enter", "Toggle split pane zoom", "Maximizes or restores the focused pane"]
+                    ]
+                }
+            },
+            {
+                id: "input-and-overlays",
+                heading: "Clipboard, Search, @ Commands & Appearance",
+                body: "Default shortcuts for selection, multi-image clipboard history, search, inline `@` commands, and live appearance controls.",
+                table: {
+                    headers: ["Shortcut", "Action", "Notes"],
+                    rows: [
+                        ["Alt+C / Ctrl+Insert", "Copy selection", "Copies text cells and inline images together"],
+                        ["Alt+V / Ctrl+V", "Paste text or images", "Inserts rounded-box cropped images at cursor"],
+                        ["Alt+Shift+V", "Clipboard History", "Recent text and multi-image entries newest-first"],
+                        ["Ctrl+F", "Find in terminal", "Unicode scrollback match highlight (Enter / Shift+Enter)"],
+                        ["Ctrl+Shift+F", "Fuzzy command history", "Bottom-docked fzf subsequence ranker"],
+                        ["Right Arrow / End", "Accept ghost suggestion", "Completes live history auto-suggestion"],
+                        ["Type @", "Inline @ IntelliSense", "Tab/Right accepts, Enter runs, Esc cancels"],
+                        ["Ctrl+Click", "Open URL or local path", "Launches browser or OS file handler"],
+                        ["Ctrl+, / Ctrl+Shift+L", "Settings drawer / Light & Dark", "Live 88-theme switcher and monochrome toggle"],
+                        ["Ctrl+= / Ctrl+- / Ctrl+0", "Font zoom / reset", "Scales 10 px – 28 px (default 13 px)"],
+                        ["Ctrl+L / Esc", "Clear screen / close overlay", "Dismisses @, search, fzf, Settings, or Lightbox"]
                     ]
                 }
             }
