@@ -19,12 +19,38 @@ zig cc -O2 -shared -fPIC "$UPKIT_ROOT/native/upkit_native.c" -o "$ROOT/dist/linu
 up build -O2 -o "$ROOT/dist/linux-x64/upterm" "$ROOT/src/main.up"
 cp -r "$ROOT/themes" "$ROOT/dist/linux-x64/"
 cp -r "$ROOT/extensions" "$ROOT/dist/linux-x64/"
+if [ -f "$ROOT/docs/assets/upterm.png" ]; then
+  cp "$ROOT/docs/assets/upterm.png" "$ROOT/dist/linux-x64/upterm.png"
+  cat > "$ROOT/dist/linux-x64/upterm.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=upterm
+Comment=Universal Platform Terminal
+Exec=upterm
+Icon=upterm.png
+Terminal=false
+Categories=System;TerminalEmulator;
+DESK
+fi
 
-echo "[2/4] Building Windows native Win32+DWM+ConPTY library + upterm.exe..."
+echo "[2/4] Building Windows native Win32+DWM+ConPTY library + upterm.exe (with embedded .ico)..."
 zig cc -O2 -shared -target x86_64-windows-gnu "$UPKIT_ROOT/native/upkit_native.c" -o "$ROOT/dist/windows-x64/upkit_native.dll" -luser32 -lgdi32 -ldwmapi -lmsimg32 -lcomdlg32 -lshell32 -lkernel32
 up build --target x86_64-windows-gnu -O2 -o "$ROOT/dist/windows-x64/upterm.exe" "$ROOT/src/main.up"
+if [ -f "$ROOT/docs/assets/upterm.ico" ] && [ -f "$ROOT/scripts/embed_win_icon.c" ]; then
+  EMBED_EXE="$(mktemp /tmp/embed_win_icon.XXXXXX.exe)"
+  zig cc -O2 -target x86_64-windows-gnu "$ROOT/scripts/embed_win_icon.c" -o "$EMBED_EXE" -lkernel32 -luser32 -lshell32
+  if "$EMBED_EXE" "$ROOT/dist/windows-x64/upterm.exe" "$ROOT/docs/assets/upterm.ico" 2>/dev/null; then
+    "$EMBED_EXE" --check "$ROOT/dist/windows-x64/upterm.exe"
+  else
+    echo "NOTE: skipping Win32 PE icon resource update (non-Windows host without Win32 interop)"
+  fi
+  rm -f "$EMBED_EXE"
+fi
 cp -r "$ROOT/themes" "$ROOT/dist/windows-x64/"
 cp -r "$ROOT/extensions" "$ROOT/dist/windows-x64/"
+if [ -f "$ROOT/docs/assets/upterm.ico" ]; then
+  cp "$ROOT/docs/assets/upterm.ico" "$ROOT/dist/windows-x64/upterm.ico"
+fi
 
 echo "[3/4] Linux dist artifacts:"
 ls -lh "$ROOT/dist/linux-x64/upterm" "$ROOT/dist/linux-x64/libupkit_native.so"

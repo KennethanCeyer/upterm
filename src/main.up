@@ -196,6 +196,7 @@ func main() {
             rc = app.host.appSmokeTest()
             print("upterm native GUI + direct PTY test | os=" + app.host.nativePlatform() + " | winAvail=" + str(app.host.windowAvailable()) + " | rc=" + str(rc))
             app.shutdown()
+            if rc != 0 { os.exit(1) }
             return
         }
         if cmd == "--capture-e2e" && len(args) >= 3 {
@@ -203,6 +204,7 @@ func main() {
             rc = app.host.appCaptureE2e(args[2])
             print("upterm E2E visual capture | os=" + app.host.nativePlatform() + " | dir=" + args[2] + " | rc=" + str(rc))
             app.shutdown()
+            if rc != 0 { os.exit(1) }
             return
         }
         if cmd == "--dump-desktop-html" && len(args) >= 3 {
