@@ -14,6 +14,10 @@
 | Split pane down | `Ctrl+Shift+D` | Splits the active tab vertically |
 | Move focus across split panes | `Alt+Arrow` | Moves keyboard focus between split panes in the active tab |
 | Toggle split pane zoom | `Ctrl+Shift+Enter` | Maximizes the active split pane to fill the terminal viewport, or restores the split layout |
+| Dock tab into horizontal or vertical split | Drag tab into pane Left, Right, Top, or Bottom edge | Displays a translucent blue drop-zone preview and docks the live PTY into a split view |
+| Re-dock or promote split pane | Drag split pane top grip bar | Moves a pane to another side, swaps on center, or promotes it to a tab when dropped on the titlebar |
+| Tear off tab or split pane into new window | Drag tab or split pane outside the window | Detaches the running PTY into a brand-new native window without restarting the shell |
+| Merge tabs or panes across windows | Drag tab or split pane into another `upterm` window | Drops onto the target titlebar to merge tabs, or onto a pane edge to split across windows |
 | Switch default shell | Right-click OS icon beside `+` | Opens the styled Default Shell menu and updates the default shell immediately |
 
 ## Selection, Copy, Paste, and Clipboard History
