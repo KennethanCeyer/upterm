@@ -17,8 +17,8 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" alt="upterm live demo" />
-  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" alt="upterm live demo" />
+  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" width="760" alt="upterm live demo" />
+  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" width="760" alt="upterm live demo" />
 </p>
 
 ## Install
@@ -81,8 +81,8 @@ Automatically discovers installed shells across Linux, macOS, and Windows, inclu
 upterm --profiles
 ```
 
-![Cross-platform shell profiles](./docs/assets/feat_profiles_dark.webp#gh-dark-mode-only)
-![Cross-platform shell profiles](./docs/assets/feat_profiles_light.webp#gh-light-mode-only)
+<img src="./docs/assets/feat_profiles_dark.webp#gh-dark-mode-only" width="760" alt="Cross-platform shell profiles" />
+<img src="./docs/assets/feat_profiles_light.webp#gh-light-mode-only" width="760" alt="Cross-platform shell profiles" />
 
 </details>
 
@@ -96,8 +96,8 @@ upterm --load-colortheme themes/brogrammer.colortheme
 upterm --themes
 ```
 
-![88 built-in themes and .colortheme palettes](./docs/assets/feat_themes_dark.webp#gh-dark-mode-only)
-![88 built-in themes and .colortheme palettes](./docs/assets/feat_themes_light.webp#gh-light-mode-only)
+<img src="./docs/assets/feat_themes_dark.webp#gh-dark-mode-only" width="760" alt="88 built-in themes and .colortheme palettes" />
+<img src="./docs/assets/feat_themes_light.webp#gh-light-mode-only" width="760" alt="88 built-in themes and .colortheme palettes" />
 
 </details>
 
@@ -111,8 +111,8 @@ upterm --at "@help"
 upterm --at "@calc (12 + 8) * 3"
 ```
 
-![@ special commands and JavaScript plugins](./docs/assets/feat_at_dark.webp#gh-dark-mode-only)
-![@ special commands and JavaScript plugins](./docs/assets/feat_at_light.webp#gh-light-mode-only)
+<img src="./docs/assets/feat_at_dark.webp#gh-dark-mode-only" width="760" alt="@ special commands and JavaScript plugins" />
+<img src="./docs/assets/feat_at_light.webp#gh-light-mode-only" width="760" alt="@ special commands and JavaScript plugins" />
 
 </details>
 
@@ -126,8 +126,8 @@ upterm --guardrail "rm -rf /tmp/x"
 upterm --guardrail "tail -f /var/log/app.log"
 ```
 
-![Local LLM agent and safety guardrail](./docs/assets/feat_guardrail_dark.webp#gh-dark-mode-only)
-![Local LLM agent and safety guardrail](./docs/assets/feat_guardrail_light.webp#gh-light-mode-only)
+<img src="./docs/assets/feat_guardrail_dark.webp#gh-dark-mode-only" width="760" alt="Local LLM agent and safety guardrail" />
+<img src="./docs/assets/feat_guardrail_light.webp#gh-light-mode-only" width="760" alt="Local LLM agent and safety guardrail" />
 
 </details>
 
@@ -141,8 +141,8 @@ upterm --eval-ext "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90"
 upterm --plugin-scaffold ./my-plugin hello @hello
 ```
 
-![JavaScript extensions and plugin scaffolding](./docs/assets/feat_ext_dark.webp#gh-dark-mode-only)
-![JavaScript extensions and plugin scaffolding](./docs/assets/feat_ext_light.webp#gh-light-mode-only)
+<img src="./docs/assets/feat_ext_dark.webp#gh-dark-mode-only" width="760" alt="JavaScript extensions and plugin scaffolding" />
+<img src="./docs/assets/feat_ext_light.webp#gh-light-mode-only" width="760" alt="JavaScript extensions and plugin scaffolding" />
 
 </details>
 
