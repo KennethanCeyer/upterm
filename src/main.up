@@ -27,7 +27,8 @@ func resolveAssetDir(exeDir: str, sub: str) -> str {
 func iconKindForProfile(icon: str) -> int {
     if icon.contains("windows") { return 1 }
     if icon.contains("ubuntu") { return 2 }
-    if icon.contains("terminal-box") { return 3 }
+    if icon.contains("terminal-window") { return 3 }
+    if icon.contains("terminal-line") { return 4 }
     return 0
 }
 
@@ -38,8 +39,17 @@ func appIconPresetIndex(name: str) -> int {
     return 0
 }
 
-func syncNativeAppState(app: UptermApp) -> nil {
+func defaultHomeDir() -> str {
+    h = os.env("HOME")
+    if h != "" { return h }
+    uprof = os.env("USERPROFILE")
+    if uprof != "" { return uprof }
+    return os.cwd()
+}
+
+func syncNativeAppState(app: UptermApp, explicitCwd: str) -> nil {
     app.host.appReset()
+    app.host.appSetCwd(explicitCwd)
     tIds = app.themes.listIds()
     for i in range(len(tIds)) {
         t = app.themes.get(tIds[i])
@@ -87,7 +97,7 @@ func main() {
 
     app = UptermApp(nativeHint, extDir)
     app.settings.loadFromFile(defaultSettingsPath(), app.themes)
-    app.openNewTab(app.settings.defaultShellId, os.cwd(), false)
+    app.openNewTab(app.settings.defaultShellId, defaultHomeDir(), false)
 
     if len(args) >= 2 {
         cmd = args[1]
@@ -171,9 +181,16 @@ func main() {
             return
         }
         if cmd == "--native-test" || cmd == "--serve-test" {
-            syncNativeAppState(app)
+            syncNativeAppState(app, "")
             rc = app.host.appSmokeTest()
             print("upterm native GUI + direct PTY test | os=" + app.host.nativePlatform() + " | winAvail=" + str(app.host.windowAvailable()) + " | rc=" + str(rc))
+            app.shutdown()
+            return
+        }
+        if cmd == "--capture-e2e" && len(args) >= 3 {
+            syncNativeAppState(app, "")
+            rc = app.host.appCaptureE2e(args[2])
+            print("upterm E2E visual capture | os=" + app.host.nativePlatform() + " | dir=" + args[2] + " | rc=" + str(rc))
             app.shutdown()
             return
         }
@@ -197,8 +214,14 @@ func main() {
         }
     }
 
-    # Default action: launch true in-process native OS window (zero HTTP, zero browser)
-    syncNativeAppState(app)
+    # Default action: launch true in-process native OS window in user HOME directory unless --cwd / dir arg is passed
+    launchCwd = ""
+    if len(args) >= 3 && args[1] == "--cwd" {
+        launchCwd = args[2]
+    } else if len(args) >= 2 && !args[1].startsWith("-") && file.exists(args[1]) {
+        launchCwd = args[1]
+    }
+    syncNativeAppState(app, launchCwd)
     rc = app.host.appRun("upterm")
     if rc != 0 {
         print("upterm native window unavailable (rc=" + str(rc) + "); run with --help for CLI options")

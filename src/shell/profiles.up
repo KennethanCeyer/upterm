@@ -57,7 +57,7 @@ func shellDiscoverWslDistros() -> list<str> {
     lines = raw.split("\n")
     for i in range(len(lines)) {
         nm = shellCleanWslName(lines[i])
-        if nm != "" && !nm.contains("Windows Subsystem") {
+        if nm != "" && !nm.contains("Windows Subsystem") && nm != "docker-desktop" && nm != "docker-desktop-data" {
             out.push(nm)
         }
     }
@@ -131,7 +131,7 @@ class ShellProfileManager {
         if cmdPath != "" {
             cmdBin = cmdPath
             if curOs == "windows" { cmdBin = "cmd.exe" }
-            this.register(ShellProfile("cmd", "Command Prompt", cmdBin, "cmd", "ri-windows-fill", true))
+            this.register(ShellProfile("cmd", "Command Prompt", cmdBin, "cmd", "ri-terminal-window-line", true))
         }
 
         if curOs == "windows" || isWsl {
