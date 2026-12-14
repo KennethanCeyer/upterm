@@ -1,9 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 88" width="320" height="88" role="img" aria-label="upterm">
-  <rect width="320" height="88" fill="#000000" />
-  <g transform="translate(46, 18)">
-    <rect x="1" y="1" width="50" height="50" rx="12" fill="#0B0B0C" stroke="#27272A" stroke-width="1.5" />
-    <path d="M15 18.5 L25 26 L15 33.5" fill="none" stroke="#F4F4F5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-    <line x1="28" y1="33.5" x2="37.5" y2="33.5" stroke="#A1A1AA" stroke-width="2.6" stroke-linecap="round" />
-  </g>
-  <text x="114" y="54" font-family="'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.6" fill="#F4F4F5">upterm</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="upterm icon">
+  <rect x="5" y="5" width="54" height="54" rx="14" fill="none" stroke="#ffffff" stroke-width="4"/>
+  <path d="M20 23.5 L31 32 L20 40.5" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="34.5" y1="40.5" x2="45.5" y2="40.5" stroke="#a1a1aa" stroke-width="4" stroke-linecap="round"/>
 </svg>
