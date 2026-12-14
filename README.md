@@ -7,6 +7,13 @@
   A cross-platform terminal built with <a href="https://github.com/KennethanCeyer/upkit"><code>upkit</code></a>, supporting multi-tab split views, inline media, <code>.colortheme</code> palettes, <code>@</code> commands, a local LLM agent, and JavaScript plugins.
 </p>
 
+<p align="center">
+  <a href="https://github.com/KennethanCeyer/upterm/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KennethanCeyer/upterm/ci.yml?branch=main&style=flat&label=CI&labelColor=222222" alt="CI" /></a>
+  <a href="https://github.com/KennethanCeyer/upterm/releases"><img src="https://img.shields.io/github/v/release/KennethanCeyer/upterm?style=flat&label=release&labelColor=222222&color=555555" alt="Release" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/github/license/KennethanCeyer/upterm?style=flat&label=license&labelColor=222222&color=555555" alt="License" /></a>
+  <a href="https://github.com/KennethanCeyer/up"><img src="https://img.shields.io/badge/built%20with-up-555555?style=flat&labelColor=222222" alt="Built with up" /></a>
+</p>
+
 `upterm` delivers multi-tab workspaces, recursive split views, interactive [PTY](https://en.wikipedia.org/wiki/Pseudoterminal) shells across Windows, Linux, and macOS, 88 built-in themes plus `.colortheme` support, inline clipboard image/audio/video rendering with click-to-zoom lightbox, `@` special commands, an opt-in local lightweight LLM terminal agent with ephemeral in-memory session context (5-second time hinting and automatic cutoff) and context-aware safety guardrails, and a JavaScript plugin and extension runtime built on [`upkit`](https://github.com/KennethanCeyer/upkit) and [`up`](https://github.com/KennethanCeyer/up).
 
 ## Features
