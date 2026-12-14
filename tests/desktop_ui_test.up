@@ -55,26 +55,15 @@ test "settings persist appIcon cleanly" {
     assertEq(s2.appIcon, "up-mark")
 }
 
-test "live HTTP + PTY bridge server starts, spawns PTY, exchanges I/O, and stops cleanly" {
+test "native in-process GUI runtime initializes themes, shells, icon, and direct PTY VT100 grid" {
     app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
-    doc = buildDesktopHtml(app.themes, app.shells, "sungmin-dark", app.extensions.engineName())
-    port = app.host.srvStart(doc)
-    assertTrue(port > 0)
-    assertEq(app.host.srvPort(), port)
-
-    sid = app.host.ptySpawn("/bin/sh", "/tmp")
-    assertTrue(sid > 0)
-    w = app.host.ptyWrite(sid, "echo UPTERM_INTERACTIVE_OK\r\n")
-    assertTrue(w > 0)
-
-    got = ""
-    for i in range(30) {
-        time.sleepMs(25)
-        got = got + app.host.ptyRead(sid)
-        if got.contains("UPTERM_INTERACTIVE_OK") { break }
-    }
-    assertTrue(got.contains("UPTERM_INTERACTIVE_OK"))
-    assertEq(app.host.ptyClose(sid), 0)
-    assertEq(app.host.srvStop(), 0)
+    assertEq(app.host.appReset(), 0)
+    t = app.themes.get("brogrammer")
+    tspec = t.id + "|" + t.name + "|" + t.mode + "|" + t.bgCanvas + "|" + t.bgSubtle + "|" + t.bgElevated + "|" + t.bgActive + "|" + t.textPrimary + "|" + t.textSecondary + "|" + t.termBg + "|" + t.termFg
+    assertTrue(app.host.appAddTheme(tspec) >= 1)
+    assertEq(app.host.appSetTheme("brogrammer"), 0)
+    assertTrue(app.host.appAddShell("sh|POSIX sh|/bin/sh|0|1") >= 1)
+    assertEq(app.host.appSetAppIcon(1, ""), 0)
+    assertEq(app.host.appSmokeTest(), 0)
     app.shutdown()
 }

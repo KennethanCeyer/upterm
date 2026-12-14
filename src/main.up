@@ -24,12 +24,46 @@ func resolveAssetDir(exeDir: str, sub: str) -> str {
     return ""
 }
 
+func iconKindForProfile(icon: str) -> int {
+    if icon.contains("windows") { return 1 }
+    if icon.contains("ubuntu") { return 2 }
+    if icon.contains("terminal-box") { return 3 }
+    return 0
+}
+
+func appIconPresetIndex(name: str) -> int {
+    if name == "terminal-box" { return 1 }
+    if name == "window" { return 2 }
+    if name == "ubuntu" { return 3 }
+    return 0
+}
+
+func syncNativeAppState(app: UptermApp) -> nil {
+    app.host.appReset()
+    tIds = app.themes.listIds()
+    for i in range(len(tIds)) {
+        t = app.themes.get(tIds[i])
+        spec = t.id + "|" + t.name + "|" + t.mode + "|" + t.bgCanvas + "|" + t.bgSubtle + "|" + t.bgElevated + "|" + t.bgActive + "|" + t.textPrimary + "|" + t.textSecondary + "|" + t.termBg + "|" + t.termFg
+        app.host.appAddTheme(spec)
+    }
+    avail = app.shells.listAvailable()
+    for i in range(len(avail)) {
+        p = avail[i]
+        isDef = "0"
+        if p.id == app.shells.defaultId { isDef = "1" }
+        spec = p.id + "|" + p.name + "|" + p.command + "|" + str(iconKindForProfile(p.icon)) + "|" + isDef
+        app.host.appAddShell(spec)
+    }
+    app.host.appSetTheme(app.settings.themeId)
+    app.host.appSetAppIcon(appIconPresetIndex(app.settings.appIcon), "")
+}
+
 func printUptermHelp() -> nil {
     print("upterm - Universal Platform Terminal (powered by upkit)")
     print("Usage:")
-    print("  upterm                                  Launch native desktop terminal window (Linux/Windows/macOS)")
+    print("  upterm                                  Launch native desktop terminal window (Win32+DWM / GTK3+Cairo)")
     print("  upterm --no-gui                         Print status and exit without opening a window")
-    print("  upterm --serve-test                     Start live local HTTP + PTY bridge, verify health, and exit")
+    print("  upterm --native-test                    Verify native frameless window, WM_NCHITTEST, and direct PTY I/O")
     print("  upterm --profiles                       List discovered shells (zsh, bash, PowerShell, CMD, WSL)")
     print("  upterm --themes                         List all built-in and .colortheme themes (Brogrammer, Dracula, ...)")
     print("  upterm --load-colortheme <file>         Load and inspect a .colortheme file")
@@ -136,28 +170,10 @@ func main() {
             app.shutdown()
             return
         }
-        if cmd == "--serve-test" {
-            doc = buildDesktopHtml(app.themes, app.shells, app.settings.themeId, app.extensions.engineName())
-            port = app.host.srvStart(doc)
-            shCmd = app.shells.defaultProfile().command
-            sid = app.host.ptySpawn(shCmd, "")
-            wrote = 0
-            echoed = false
-            if sid > 0 {
-                wrote = app.host.ptyWrite(sid, "echo UPTERM_PTY_ALIVE\r\n")
-                acc = ""
-                for i in range(80) {
-                    time.sleepMs(50)
-                    acc = acc + app.host.ptyRead(sid)
-                    if acc.contains("UPTERM_PTY_ALIVE") {
-                        echoed = true
-                        break
-                    }
-                }
-                app.host.ptyClose(sid)
-            }
-            print("upterm live server http://127.0.0.1:" + str(port) + "/ | html=" + str(len(doc)) + "B | winAvail=" + str(app.host.windowAvailable()) + " | ptySid=" + str(sid) + " | wrote=" + str(wrote) + " | echoed=" + str(echoed))
-            app.host.srvStop()
+        if cmd == "--native-test" || cmd == "--serve-test" {
+            syncNativeAppState(app)
+            rc = app.host.appSmokeTest()
+            print("upterm native GUI + direct PTY test | os=" + app.host.nativePlatform() + " | winAvail=" + str(app.host.windowAvailable()) + " | rc=" + str(rc))
             app.shutdown()
             return
         }
@@ -181,16 +197,11 @@ func main() {
         }
     }
 
-    # Default action: launch live local HTTP + PTY server and open real native desktop GUI window
-    doc = buildDesktopHtml(app.themes, app.shells, app.settings.themeId, app.extensions.engineName())
-    port = app.host.srvStart(doc)
-    if port > 0 {
-        url = "http://127.0.0.1:" + str(port) + "/"
-        print("Launching upterm desktop window ->", url)
-        app.host.winOpen("upterm", url)
-        app.host.srvStop()
-    } else {
-        print("upterm native server unavailable; run with --help for CLI options")
+    # Default action: launch true in-process native OS window (zero HTTP, zero browser)
+    syncNativeAppState(app)
+    rc = app.host.appRun("upterm")
+    if rc != 0 {
+        print("upterm native window unavailable (rc=" + str(rc) + "); run with --help for CLI options")
     }
     app.shutdown()
 }
