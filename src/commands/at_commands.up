@@ -1,0 +1,117 @@
+# upterm/src/commands/at_commands.up - @ special command registry and natural-language agent fallback router
+
+class AtCommandSpec {
+    name: str
+    usage: str
+    description: str
+    provider: str
+
+    func init(name: str, usage: str, description: str, provider: str) {
+        this.name = name
+        this.usage = usage
+        this.description = description
+        this.provider = provider
+    }
+}
+
+class ParsedAtCommand {
+    isAtCommand: bool
+    isKnownCommand: bool
+    isAgentQuestion: bool
+    name: str
+    args: str
+    provider: str
+
+    func init(isAtCommand: bool, isKnownCommand: bool, isAgentQuestion: bool, name: str, args: str, provider: str) {
+        this.isAtCommand = isAtCommand
+        this.isKnownCommand = isKnownCommand
+        this.isAgentQuestion = isAgentQuestion
+        this.name = name
+        this.args = args
+        this.provider = provider
+    }
+}
+
+class AtCommandRegistry {
+    order: list<str>
+    byName: Map<str, AtCommandSpec>
+
+    func init() {
+        this.order = list<str>()
+        this.byName = Map<str, AtCommandSpec>()
+        this.registerBuiltins()
+    }
+
+    func register(name: str, usage: str, description: str, provider: str) -> nil {
+        key = name.trim().toLower()
+        if key == "" { return }
+        spec = AtCommandSpec(name.trim().toLower(), usage, description, provider)
+        if !this.byName.has(key) {
+            this.order.push(name.trim().toLower())
+        }
+        this.byName[name.trim().toLower()] = spec
+    }
+
+    func unregister(name: str) -> bool {
+        key = name.trim().toLower()
+        if !this.byName.has(key) { return false }
+        this.byName.delete(key)
+        idx = this.order.indexOf(key)
+        if idx >= 0 { this.order.remove(idx) }
+        return true
+    }
+
+    func registerBuiltins() -> nil {
+        this.register("config", "@config", "Open settings and configuration drawer", "builtin")
+        this.register("theme", "@theme <id|file.colortheme>", "Switch theme or load a .colortheme file", "builtin")
+        this.register("themes", "@themes", "List all built-in and .colortheme themes", "builtin")
+        this.register("split", "@split [h|v]", "Split active pane horizontally or vertically", "builtin")
+        this.register("tab", "@tab [profile]", "Open a new terminal tab with shell profile", "builtin")
+        this.register("attach", "@attach <media-file>", "Attach an image, audio, or video inline", "builtin")
+        this.register("ext", "@ext [list|enable|disable]", "Inspect or toggle JS extensions", "builtin")
+        this.register("plugin", "@plugin [list|install|remove|scaffold]", "Manage third-party command and extension plugins", "builtin")
+        this.register("agent", "@agent [status|approve|decline|stop|model]", "Control the local lightweight LLM agent", "builtin")
+        this.register("help", "@help", "List all built-in and plugin @ commands", "builtin")
+    }
+
+    func has(name: str) -> bool {
+        return this.byName.has(name.trim().toLower())
+    }
+
+    func parseInput(rawInput: str) -> ParsedAtCommand {
+        trimmed = rawInput.trim()
+        if !trimmed.startsWith("@") {
+            return ParsedAtCommand(false, false, false, "", rawInput, "")
+        }
+        afterAt = trimmed.slice(1, len(trimmed))
+        # "@ <question>" with space directly after @ always routes to LLM agent
+        if afterAt.startsWith(" ") {
+            return ParsedAtCommand(true, false, true, "", afterAt.trim(), "agent")
+        }
+        sp = afterAt.indexOf(" ")
+        cmdName = afterAt.toLower()
+        args = ""
+        if sp >= 0 {
+            cmdName = afterAt.slice(0, sp).toLower()
+            args = afterAt.slice(sp + 1, len(afterAt)).trim()
+        }
+        if this.byName.has(cmdName) {
+            spObj = this.byName[cmdName]
+            return ParsedAtCommand(true, true, false, cmdName, args, spObj.provider)
+        }
+        # Any @ input whose token is not in the command list falls back to LLM agent question
+        return ParsedAtCommand(true, false, true, "", afterAt.trim(), "agent")
+    }
+
+    func formatHelp() -> str {
+        sb = StrBuf()
+        for i in range(len(this.order)) {
+            k = this.order[i]
+            if !this.byName.has(k) { continue }
+            s = this.byName[k]
+            if i > 0 { sb.append("\n") }
+            sb.append(s.usage + "  - " + s.description + " [" + s.provider + "]")
+        }
+        return sb.str()
+    }
+}

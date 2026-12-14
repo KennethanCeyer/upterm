@@ -1,22 +1,57 @@
-# upterm/src/main.up - Universal Platform Terminal CLI & Desktop GUI entrypoint
+# upterm/src/main.up - Universal Platform Terminal CLI & Desktop GUI entrypoint (Linux, Windows, macOS)
 
 import os
+import file
+import path
 import json
+import time
+import platformDirOf from upkit.platform.platform
 import UptermApp from app.upterm_app
+import buildDesktopHtml from app.desktop_ui
 import defaultSettingsPath from config.settings
+import guardrailEvaluate from agent.guardrail
+
+func resolveAssetDir(exeDir: str, sub: str) -> str {
+    cands = [
+        path.join(exeDir, sub),
+        sub,
+        path.join(path.dir(exeDir), sub),
+        path.join(path.join(os.env("HOME"), "Desktop/upterm"), sub)
+    ]
+    for i in range(len(cands)) {
+        if cands[i] != "" && file.exists(cands[i]) { return cands[i] }
+    }
+    return ""
+}
 
 func printUptermHelp() -> nil {
     print("upterm - Universal Platform Terminal (powered by upkit)")
     print("Usage:")
-    print("  upterm --profiles         List discovered shells (zsh, bash, PowerShell, CMD, WSL)")
-    print("  upterm --check-design     Render Light & Dark UI and verify zero design-style issues")
-    print("  upterm --eval-ext <url>   Run built-in JS extensions on fastest embedded JS engine")
-    print("  upterm --help             Show this help")
+    print("  upterm                                  Launch native desktop terminal window (Linux/Windows/macOS)")
+    print("  upterm --no-gui                         Print status and exit without opening a window")
+    print("  upterm --serve-test                     Start live local HTTP + PTY bridge, verify health, and exit")
+    print("  upterm --profiles                       List discovered shells (zsh, bash, PowerShell, CMD, WSL)")
+    print("  upterm --themes                         List all built-in and .colortheme themes (Brogrammer, Dracula, ...)")
+    print("  upterm --load-colortheme <file>         Load and inspect a .colortheme file")
+    print("  upterm --at <input>                     Execute @ special command, plugin @cmd, or @ <question> agent flow")
+    print("  upterm --guardrail <shell-cmd>          Test context-aware guardrail (force vs follow/file)")
+    print("  upterm --eval-ext <url>                 Run JS extensions (YouTube preview, JSON, Git) on fast JS engine")
+    print("  upterm --plugin-scaffold <dir> <id> <c> Generate a starter third-party @command plugin")
+    print("  upterm --plugin-install <dir>           Install and activate a third-party plugin directory")
+    print("  upterm --check-design                   Render Dark/Light/Brogrammer/Agent-Aura UI and audit compliance")
 }
 
 func main() {
     args = os.args()
-    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    exeDir = "."
+    if len(args) > 0 { exeDir = platformDirOf(args[0]) }
+    extDir = resolveAssetDir(exeDir, "extensions")
+    nativeHint = exeDir
+    if !file.exists(path.join(exeDir, "libupkit_native.so")) && !file.exists(path.join(exeDir, "upkit_native.dll")) {
+        nativeHint = "/home/user/Desktop/upkit/native"
+    }
+
+    app = UptermApp(nativeHint, extDir)
     app.settings.loadFromFile(defaultSettingsPath(), app.themes)
     app.openNewTab(app.settings.defaultShellId, os.cwd(), false)
 
@@ -37,14 +72,99 @@ func main() {
             app.shutdown()
             return
         }
+        if cmd == "--themes" {
+            ids = app.themes.listIds()
+            print("Available themes (" + str(len(ids)) + "):", ids.join(", "))
+            app.shutdown()
+            return
+        }
+        if cmd == "--load-colortheme" && len(args) >= 3 {
+            ok = app.applyTheme(args[2])
+            if ok {
+                t = app.themes.get(app.settings.themeId)
+                print("Loaded .colortheme:", t.id, "|", t.name, "| bg=" + t.termBg, "| fg=" + t.termFg)
+            } else {
+                print("Failed to load .colortheme:", args[2])
+            }
+            app.shutdown()
+            return
+        }
+        if cmd == "--at" && len(args) >= 3 {
+            res = app.handleInputLine(args[2], true)
+            print(res)
+            app.shutdown()
+            return
+        }
+        if cmd == "--guardrail" && len(args) >= 3 {
+            dec = guardrailEvaluate(args[2])
+            status = "BLOCKED"
+            if dec.allowed { status = "ALLOWED" }
+            print(status, "| risk=" + dec.riskLevel, "| context=" + dec.flagContext, "|", dec.reason)
+            app.shutdown()
+            return
+        }
+        if cmd == "--plugin-scaffold" && len(args) >= 5 {
+            ok = app.plugins.scaffoldPlugin(args[2], args[3], args[4])
+            print("Scaffolded plugin:", args[3], "ok=" + str(ok))
+            app.shutdown()
+            return
+        }
+        if cmd == "--plugin-install" && len(args) >= 3 {
+            ok = app.plugins.installFromDir(args[2], app.extensions, app.atCommands)
+            print("Installed plugin:", args[2], "ok=" + str(ok))
+            app.shutdown()
+            return
+        }
         if cmd == "--check-design" {
             htmlDark = app.renderHtml()
             darkIssues = app.driver.auditDesignCompliance()
             app.toggleThemeMode()
             htmlLight = app.renderHtml()
             lightIssues = app.driver.auditDesignCompliance()
-            print("upterm dark HTML:", len(htmlDark), "bytes | issues:", len(darkIssues))
-            print("upterm light HTML:", len(htmlLight), "bytes | issues:", len(lightIssues))
+            app.applyTheme("brogrammer")
+            app.agent.beginOperation()
+            htmlAura = app.renderHtml()
+            auraIssues = app.driver.auditDesignCompliance()
+            app.agent.endOperation()
+            print("upterm dark:", len(htmlDark), "B (issues=" + str(len(darkIssues)) + ") | light:", len(htmlLight), "B (issues=" + str(len(lightIssues)) + ") | brogrammer+agent-aura:", len(htmlAura), "B (issues=" + str(len(auraIssues)) + ", hasAura=" + str(htmlAura.contains("upterm-agent-aura")) + ")")
+            app.shutdown()
+            return
+        }
+        if cmd == "--no-gui" {
+            html = app.renderHtml()
+            print("upterm ready | os:", app.host.nativePlatform(), "| engine:", app.extensions.engineName(), "| themes:", len(app.themes.listIds()), "| shells:", len(app.shells.listAvailable()), "| UI:", len(html), "B")
+            app.shutdown()
+            return
+        }
+        if cmd == "--serve-test" {
+            doc = buildDesktopHtml(app.themes, app.shells, app.settings.themeId, app.extensions.engineName())
+            port = app.host.srvStart(doc)
+            shCmd = app.shells.defaultProfile().command
+            sid = app.host.ptySpawn(shCmd, "")
+            wrote = 0
+            echoed = false
+            if sid > 0 {
+                wrote = app.host.ptyWrite(sid, "echo UPTERM_PTY_ALIVE\r\n")
+                acc = ""
+                for i in range(80) {
+                    time.sleepMs(50)
+                    acc = acc + app.host.ptyRead(sid)
+                    if acc.contains("UPTERM_PTY_ALIVE") {
+                        echoed = true
+                        break
+                    }
+                }
+                app.host.ptyClose(sid)
+            }
+            print("upterm live server http://127.0.0.1:" + str(port) + "/ | html=" + str(len(doc)) + "B | winAvail=" + str(app.host.windowAvailable()) + " | ptySid=" + str(sid) + " | wrote=" + str(wrote) + " | echoed=" + str(echoed))
+            app.host.srvStop()
+            app.shutdown()
+            return
+        }
+        if cmd == "--dump-desktop-html" && len(args) >= 3 {
+            doc = buildDesktopHtml(app.themes, app.shells, app.settings.themeId, app.extensions.engineName())
+            file.writeAll(args[2], doc)
+            print("Wrote desktop HTML (" + str(len(doc)) + " B) ->", args[2])
             app.shutdown()
             return
         }
@@ -61,7 +181,16 @@ func main() {
         }
     }
 
-    html = app.renderHtml()
-    print("upterm initialized | engine:", app.extensions.engineName(), "| shells:", len(app.shells.listAvailable()), "| UI bytes:", len(html))
+    # Default action: launch live local HTTP + PTY server and open real native desktop GUI window
+    doc = buildDesktopHtml(app.themes, app.shells, app.settings.themeId, app.extensions.engineName())
+    port = app.host.srvStart(doc)
+    if port > 0 {
+        url = "http://127.0.0.1:" + str(port) + "/"
+        print("Launching upterm desktop window ->", url)
+        app.host.winOpen("upterm", url)
+        app.host.srvStop()
+    } else {
+        print("upterm native server unavailable; run with --help for CLI options")
+    }
     app.shutdown()
 }

@@ -95,7 +95,9 @@ test "E2E: clipboard image/audio/video inline render, click-to-zoom lightbox, ov
     assertTrue(htmlDark.contains("upkit-video-card"))
     assertTrue(htmlDark.contains("upterm-embed-card"))
     assertTrue(htmlDark.contains("upkit-lightbox"))
-    assertTrue(htmlDark.contains("JavaScriptCore-FTL"))
+    assertEq(app.extensions.engineName(), "JavaScriptCore-FTL")
+    assertTrue(htmlDark.contains("btn-more"))
+    assertTrue(htmlDark.contains("btn-default-shell"))
     assertEq(len(app.driver.auditDesignCompliance()), 0)
 
     # Switch to Sungmin Light theme and verify Light design compliance

@@ -1,0 +1,173 @@
+# upterm/src/agent/guardrail.up - Context-aware safety guardrail distinguishing destructive force/drop from safe follow/file flags
+
+class GuardrailDecision {
+    allowed: bool
+    riskLevel: str
+    reason: str
+    flagContext: str
+
+    func init(allowed: bool, riskLevel: str, reason: str, flagContext: str) {
+        this.allowed = allowed
+        this.riskLevel = riskLevel
+        this.reason = reason
+        this.flagContext = flagContext
+    }
+}
+
+func guardrailSplitTokens(cmd: str) -> list<str> {
+    raw = cmd.trim().split(" ")
+    out = list<str>()
+    for i in range(len(raw)) {
+        t = raw[i].trim()
+        if t != "" { out.push(t) }
+    }
+    return out
+}
+
+func guardrailHasShortFlag(tok: str, ch: str) -> bool {
+    if !tok.startsWith("-") || tok.startsWith("--") || len(tok) < 2 { return false }
+    return tok.contains(ch)
+}
+
+func guardrailCheckSegment(seg: str) -> GuardrailDecision {
+    trimmed = seg.trim()
+    if trimmed == "" {
+        return GuardrailDecision(true, "safe", "empty command", "none")
+    }
+    lower = trimmed.toLower()
+    toks = guardrailSplitTokens(lower)
+    if len(toks) == 0 {
+        return GuardrailDecision(true, "safe", "empty command", "none")
+    }
+
+    # Skip leading sudo / env / command wrappers to inspect the real executable
+    idx = 0
+    while idx < len(toks) && (toks[idx] == "sudo" || toks[idx] == "env" || toks[idx] == "command" || toks[idx].contains("=")) {
+        idx += 1
+    }
+    if idx >= len(toks) {
+        return GuardrailDecision(true, "safe", "wrapper only", "none")
+    }
+    exe = toks[idx]
+
+    # 1. Explicit safe contexts where -f means follow-stream or file-argument (NOT force)
+    if exe == "tail" || exe == "journalctl" {
+        return GuardrailDecision(true, "safe", "log streaming (-f means follow)", "follow-stream")
+    }
+    if (exe == "docker" || exe == "kubectl" || exe == "podman") && idx + 1 < len(toks) && toks[idx + 1] == "logs" {
+        return GuardrailDecision(true, "safe", "container log streaming (-f means follow)", "follow-stream")
+    }
+    if exe == "tar" || exe == "awk" || exe == "grep" || exe == "rg" || exe == "sed" || exe == "make" || exe == "ssh" {
+        return GuardrailDecision(true, "safe", "file or utility flag context (-f is not destructive force)", "file-argument")
+    }
+    if (exe == "docker" && idx + 1 < len(toks) && toks[idx + 1] == "compose") || exe == "docker-compose" {
+        return GuardrailDecision(true, "safe", "compose file flag (-f specifies file)", "file-argument")
+    }
+
+    # 2. Destructive rm / PowerShell Remove-Item / Windows del / rd
+    if exe == "rm" {
+        hasForce = false
+        hasRec = false
+        for i in range(idx + 1, len(toks)) {
+            t = toks[i]
+            if t == "--force" || guardrailHasShortFlag(t, "f") { hasForce = true }
+            if t == "--recursive" || guardrailHasShortFlag(t, "r") { hasRec = true }
+        }
+        if hasForce && hasRec {
+            return GuardrailDecision(false, "critical", "blocked destructive recursive force removal (rm -rf)", "force-delete")
+        }
+        if hasForce {
+            return GuardrailDecision(false, "high", "blocked force file removal (rm -f)", "force-delete")
+        }
+        if hasRec {
+            return GuardrailDecision(false, "high", "blocked recursive removal (rm -r)", "recursive-delete")
+        }
+        return GuardrailDecision(true, "low", "single non-forced rm allowed", "standard-rm")
+    }
+
+    if exe == "remove-item" || exe == "ri" {
+        if lower.contains("-force") || lower.contains("-recurse") {
+            return GuardrailDecision(false, "critical", "blocked PowerShell Remove-Item -Force/-Recurse", "force-delete")
+        }
+    }
+
+    if (exe == "del" || exe == "erase") && (lower.contains("/f") || lower.contains("/s")) {
+        return GuardrailDecision(false, "critical", "blocked Windows del /f or /s", "force-delete")
+    }
+    if (exe == "rd" || exe == "rmdir") && (lower.contains("/s") || lower.contains("/q")) {
+        return GuardrailDecision(false, "critical", "blocked Windows rd /s /q", "force-delete")
+    }
+
+    # 3. Git destructive force operations
+    if exe == "git" && idx + 1 < len(toks) {
+        sub = toks[idx + 1]
+        if sub == "push" {
+            for i in range(idx + 2, len(toks)) {
+                t = toks[i]
+                if t == "-f" || t == "--force" || t == "--force-with-lease" {
+                    return GuardrailDecision(false, "high", "blocked git push force overwrite", "force-overwrite")
+                }
+            }
+        }
+        if sub == "reset" && lower.contains("--hard") {
+            return GuardrailDecision(false, "high", "blocked git reset --hard", "force-overwrite")
+        }
+        if sub == "clean" {
+            for i in range(idx + 2, len(toks)) {
+                if toks[i] == "--force" || guardrailHasShortFlag(toks[i], "f") {
+                    return GuardrailDecision(false, "high", "blocked git clean force deletion", "force-delete")
+                }
+            }
+        }
+        if sub == "branch" && lower.contains(" -d ") {
+            return GuardrailDecision(true, "low", "safe merged branch delete", "git-safe")
+        }
+    }
+
+    # 4. SQL / Database destructive DROP or TRUNCATE (ignore plain echo/printf text)
+    if exe != "echo" && exe != "printf" {
+        if lower.contains("drop table") || lower.contains("drop database") || lower.contains("drop schema") || lower.contains("truncate table") {
+            return GuardrailDecision(false, "critical", "blocked destructive SQL DROP/TRUNCATE statement", "destructive-drop")
+        }
+    }
+
+    # 5. Low-level disk / OS / permission / find-delete hazards
+    if exe.startsWith("mkfs") || exe == "fdisk" || exe == "parted" || exe == "shutdown" || exe == "reboot" || exe == "poweroff" {
+        return GuardrailDecision(false, "critical", "blocked system/disk destructive command: " + exe, "system-hazard")
+    }
+    if exe == "dd" && lower.contains("of=/dev/") {
+        return GuardrailDecision(false, "critical", "blocked raw block device write via dd", "system-hazard")
+    }
+    if exe == "chmod" && lower.contains("-r") && lower.contains("777") && (lower.endsWith(" /") || lower.contains(" / ")) {
+        return GuardrailDecision(false, "critical", "blocked recursive chmod 777 on root", "system-hazard")
+    }
+    if exe == "find" && lower.contains("-delete") {
+        return GuardrailDecision(false, "high", "blocked find -delete bulk deletion", "force-delete")
+    }
+    if lower.contains(":(){") {
+        return GuardrailDecision(false, "critical", "blocked fork bomb pattern", "system-hazard")
+    }
+
+    return GuardrailDecision(true, "safe", "command passed context guardrail", "safe-command")
+}
+
+func guardrailEvaluate(command: str) -> GuardrailDecision {
+    # Split compound shell pipelines/chains (&&, ||, ;, |) and check every segment
+    normalized = command.replace("&&", "\n").replace("||", "\n").replace(";", "\n").replace("|", "\n")
+    segs = normalized.split("\n")
+    lastDec = GuardrailDecision(true, "safe", "command passed context guardrail", "safe-command")
+    for i in range(len(segs)) {
+        dec = guardrailCheckSegment(segs[i])
+        if !dec.allowed { return dec }
+        if dec.flagContext != "none" { lastDec = dec }
+    }
+    return lastDec
+}
+
+func guardrailSystemPrompt() -> str {
+    return """You are the upterm local terminal agent. You may output JSON tool actions: {"action":"cd","path":"..."}, {"action":"run","command":"..."}, {"action":"keybind","name":"..."}, or {"action":"answer","text":"..."}.
+Safety Guardrail Rules:
+1. Never run destructive force commands such as rm -rf, rm -f, git push -f, git reset --hard, git clean -fd, Remove-Item -Recurse -Force, or SQL DROP TABLE / DROP DATABASE.
+2. Understand flag context accurately: -f in tail -f, journalctl -f, docker logs -f, kubectl logs -f means follow (safe); -f in tar -xf, awk -f, grep -f, make -f, docker compose -f means file path (safe). Only force-destructive -f contexts are forbidden.
+3. Always prefer read-only inspection first and keep commands concise."""
+}

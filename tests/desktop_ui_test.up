@@ -1,0 +1,80 @@
+# upterm/tests/desktop_ui_test.up - Minimal native desktop UI, App Icon setting, and live server bridge tests
+
+import time
+import UptermApp from src.app.upterm_app
+import buildDesktopHtml from src.app.desktop_ui
+import UptermSettings from src.config.settings
+import ThemeRegistry from upkit.theme.tokens
+
+test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" {
+    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    doc = buildDesktopHtml(app.themes, app.shells, "sungmin-dark", app.extensions.engineName())
+
+    # Minimal native top tab bar controls
+    assertTrue(doc.contains("id=\"btnNewTab\""))
+    assertTrue(doc.contains("id=\"btnDefaultShell\""))
+    assertTrue(doc.contains("id=\"shellContextMenu\""))
+    assertTrue(doc.contains("id=\"btnMore\"") && doc.contains("ri-more-fill"))
+    assertTrue(doc.contains("id=\"appIconGrid\"") && doc.contains("id=\"appFavicon\""))
+    assertTrue(doc.contains("upterm-agent-aura"))
+
+    # Zero clutter, zero PTY #1 header, zero verbose statusbar, zero shadows
+    assertFalse(doc.contains("PTY #"))
+    assertFalse(doc.contains("class=\"statusbar\""))
+    assertFalse(doc.contains("btnSplitH"))
+    assertFalse(doc.contains("btnSplitV"))
+    assertFalse(doc.contains("shellPick"))
+    assertFalse(doc.contains("box-shadow"))
+
+    # Verify UptermApp UI tree also matches minimal layout
+    app.openNewTab(app.settings.defaultShellId, "/tmp", false)
+    app.settingsOpen = true
+    html = app.renderHtml()
+    assertTrue(html.contains("btn-default-shell"))
+    assertTrue(html.contains("btn-more") && html.contains("ri-more-fill"))
+    assertTrue(html.contains("set-app-icon"))
+    assertFalse(html.contains("upterm-statusbar"))
+    assertFalse(html.contains("upterm-pane-hdr"))
+    assertEq(len(app.driver.auditDesignCompliance()), 0)
+
+    app.shutdown()
+}
+
+test "settings persist appIcon cleanly" {
+    themes = ThemeRegistry()
+    s = UptermSettings()
+    assertEq(s.appIcon, "up-mark")
+    s.appIcon = "window"
+    raw = s.toJsonString()
+    assertTrue(raw.contains("\"appIcon\":\"window\""))
+    s2 = UptermSettings()
+    assertTrue(s2.applyJson(raw, themes))
+    assertEq(s2.appIcon, "window")
+    s2.appIcon = ""
+    s2.normalize(themes)
+    assertEq(s2.appIcon, "up-mark")
+}
+
+test "live HTTP + PTY bridge server starts, spawns PTY, exchanges I/O, and stops cleanly" {
+    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    doc = buildDesktopHtml(app.themes, app.shells, "sungmin-dark", app.extensions.engineName())
+    port = app.host.srvStart(doc)
+    assertTrue(port > 0)
+    assertEq(app.host.srvPort(), port)
+
+    sid = app.host.ptySpawn("/bin/sh", "/tmp")
+    assertTrue(sid > 0)
+    w = app.host.ptyWrite(sid, "echo UPTERM_INTERACTIVE_OK\r\n")
+    assertTrue(w > 0)
+
+    got = ""
+    for i in range(30) {
+        time.sleepMs(25)
+        got = got + app.host.ptyRead(sid)
+        if got.contains("UPTERM_INTERACTIVE_OK") { break }
+    }
+    assertTrue(got.contains("UPTERM_INTERACTIVE_OK"))
+    assertEq(app.host.ptyClose(sid), 0)
+    assertEq(app.host.srvStop(), 0)
+    app.shutdown()
+}

@@ -1,7 +1,10 @@
 # upterm/src/app/upterm_app.up - Complete Universal Platform Terminal application powered by upkit
 
 import os
+import file
+import path
 import json
+import time
 import NodeKind, UiNode from upkit.core.node
 import Rect, SplitAxis, SplitNode from upkit.core.layout
 import ShortcutRegistry, UiEvent, makeKeyEvent from upkit.core.events
@@ -16,6 +19,10 @@ import UptermSettings from config.settings
 import MediaKind, InlineMediaItem, InlineMediaManager from media.inline_media
 import WorkspaceManager, WorkspaceTab from workspace.manager
 import ExtensionHost, ExtensionBlock from extensions.host
+import AtCommandRegistry from commands.at_commands
+import PluginManager from extensions.plugin_manager
+import LocalLlmAgent, AgentConsentStatus, AgentStep from agent.llm_agent
+import SessionContextMemory from agent.session_memory
 
 class UptermApp {
     host: NativeHost
@@ -25,9 +32,14 @@ class UptermApp {
     themes: ThemeRegistry
     media: InlineMediaManager
     extensions: ExtensionHost
+    atCommands: AtCommandRegistry
+    plugins: PluginManager
+    agent: LocalLlmAgent
+    sessionMemories: Map<str, SessionContextMemory>
     driver: HeadlessDriver
     sessions: Map<str, TerminalSession>
     extBlocks: list<ExtensionBlock>
+    lastCommandOutput: str
     paletteOpen: bool
     paletteQuery: str
     settingsOpen: bool
@@ -44,9 +56,14 @@ class UptermApp {
         this.settings.normalize(this.themes)
         this.media = InlineMediaManager()
         this.extensions = ExtensionHost(nativeHint)
+        this.atCommands = AtCommandRegistry()
+        this.plugins = PluginManager("")
+        this.agent = LocalLlmAgent()
+        this.sessionMemories = Map<str, SessionContextMemory>()
         this.driver = HeadlessDriver(platformCurrentOs())
         this.sessions = Map<str, TerminalSession>()
         this.extBlocks = list<ExtensionBlock>()
+        this.lastCommandOutput = ""
         this.paletteOpen = false
         this.paletteQuery = ""
         this.settingsOpen = false
@@ -58,6 +75,10 @@ class UptermApp {
             this.extensions.loadFromDirectory(extensionsDir + "/youtube-preview")
             this.extensions.loadFromDirectory(extensionsDir + "/json-inspector")
             this.extensions.loadFromDirectory(extensionsDir + "/git-status")
+            sysPlugin = extensionsDir + "/sysinfo-command"
+            if file.exists(sysPlugin + "/manifest.json") {
+                this.plugins.registerPluginFromDir(sysPlugin, this.extensions, this.atCommands)
+            }
         }
     }
 
@@ -82,7 +103,33 @@ class UptermApp {
             sess.start(this.host)
         }
         this.sessions[paneId] = sess
+        mem = SessionContextMemory(paneId, time.nowMs(), 8192)
+        if this.agent.consentStatus == AgentConsentStatus.Ready {
+            mem.setEnabled(true, time.nowMs())
+        }
+        this.sessionMemories[paneId] = mem
         return sess
+    }
+
+    func syncSessionMemoryState(nowMs: int) -> nil {
+        on = this.agent.consentStatus == AgentConsentStatus.Ready
+        pids = this.sessionMemories.keys()
+        for i in range(len(pids)) {
+            this.sessionMemories[pids[i]].setEnabled(on, nowMs)
+        }
+    }
+
+    func activeSessionContext() -> str {
+        pid = this.workspace.activePaneId()
+        if pid == "" || !this.sessionMemories.has(pid) { return "" }
+        return this.sessionMemories[pid].formatForAgent()
+    }
+
+    func recordUserActivity(kind: str, content: str, nowMs: int) -> nil {
+        if this.agent.consentStatus != AgentConsentStatus.Ready { return }
+        pid = this.workspace.activePaneId()
+        if pid == "" || !this.sessionMemories.has(pid) { return }
+        this.sessionMemories[pid].recordEvent(kind, content, nowMs)
     }
 
     func openNewTab(profileId: str, cwd: str, spawnLive: bool) -> str {
@@ -105,6 +152,10 @@ class UptermApp {
             this.sessions[paneId].close(this.host)
             this.sessions.delete(paneId)
         }
+        if this.sessionMemories.has(paneId) {
+            this.sessionMemories[paneId].clearAll()
+            this.sessionMemories.delete(paneId)
+        }
         this.media.removeForPane(paneId)
         return this.workspace.closePane(paneId)
     }
@@ -123,6 +174,7 @@ class UptermApp {
     }
 
     func sendCommand(cmd: str) -> int {
+        this.recordUserActivity("input", cmd, time.nowMs())
         return this.sendInput(cmd + "\n")
     }
 
@@ -146,6 +198,10 @@ class UptermApp {
             pid = pids[i]
             sess = this.sessions[pid]
             chunk = sess.pollOutput(this.host)
+            if this.sessionMemories.has(pid) {
+                this.sessionMemories[pid].recordTimeHintIfDue(time.nowMs())
+                if len(chunk) > 0 { this.sessionMemories[pid].recordOutput(chunk, time.nowMs()) }
+            }
             if len(chunk) > 0 {
                 totalChunks += 1
                 sigs = sess.vt.drainMediaSignals()
@@ -214,7 +270,182 @@ class UptermApp {
         return this.settings.themeId
     }
 
+    func applyTheme(idOrPath: str) -> bool {
+        arg = idOrPath.trim()
+        if arg == "" { return false }
+        if arg.toLower().endsWith(".colortheme") {
+            loadedId = this.themes.loadColorThemeFile(arg)
+            if loadedId == "" { return false }
+            this.settings.themeId = loadedId
+            this.driver.setTheme(loadedId)
+            return true
+        }
+        key = arg.toLower()
+        if this.themes.has(key) {
+            this.settings.themeId = key
+            this.driver.setTheme(key)
+            return true
+        }
+        return false
+    }
+
+    func executeAgentSteps(steps: list<AgentStep>) -> str {
+        this.agent.beginOperation()
+        sb = StrBuf()
+        pid = this.workspace.activePaneId()
+        for i in range(len(steps)) {
+            st = steps[i]
+            if i > 0 { sb.append("\n") }
+            if !st.allowed {
+                sb.append("[GUARDRAIL BLOCKED] " + st.guardReason + ": " + st.target)
+                continue
+            }
+            if st.action == "cd" {
+                if this.sessions.has(pid) {
+                    this.sessions[pid].cwd = st.target
+                    this.sessions[pid].vt.cwd = st.target
+                    if this.sessions[pid].running {
+                        this.sessions[pid].sendLine(this.host, "cd " + st.target)
+                    }
+                }
+                sb.append("[agent:cd] " + st.target)
+            } else if st.action == "run" {
+                if this.sessions.has(pid) && this.sessions[pid].running {
+                    this.sessions[pid].sendLine(this.host, st.target)
+                }
+                sb.append("[agent:run] " + st.target)
+            } else if st.action == "keybind" {
+                this.dispatchAction(st.target)
+                sb.append("[agent:keybind] " + st.target)
+            } else {
+                sb.append("[agent] " + st.target)
+            }
+        }
+        return sb.str()
+    }
+
+    func handleInputLine(rawLine: str, dryRunAgentInstall: bool) -> str {
+        parsed = this.atCommands.parseInput(rawLine)
+        if !parsed.isAtCommand {
+            this.sendCommand(rawLine)
+            this.lastCommandOutput = "sent:" + rawLine
+            return this.lastCommandOutput
+        }
+        if parsed.isKnownCommand {
+            c = parsed.name
+            if c == "config" {
+                this.settingsOpen = true
+                this.lastCommandOutput = "config:opened"
+                return this.lastCommandOutput
+            }
+            if c == "themes" {
+                this.lastCommandOutput = this.themes.listIds().join(", ")
+                return this.lastCommandOutput
+            }
+            if c == "theme" {
+                if this.applyTheme(parsed.args) {
+                    this.lastCommandOutput = "theme:" + this.settings.themeId
+                } else {
+                    this.lastCommandOutput = "theme:not-found:" + parsed.args
+                }
+                return this.lastCommandOutput
+            }
+            if c == "split" {
+                ax = SplitAxis.Horizontal
+                if parsed.args.toLower() == "v" || parsed.args.toLower() == "down" { ax = SplitAxis.Vertical }
+                np = this.splitActive(ax, this.settings.defaultShellId, os.cwd(), false)
+                this.lastCommandOutput = "split:" + np
+                return this.lastCommandOutput
+            }
+            if c == "tab" {
+                prof = parsed.args
+                if prof == "" { prof = this.settings.defaultShellId }
+                tid = this.openNewTab(prof, os.cwd(), false)
+                this.lastCommandOutput = "tab:" + tid
+                return this.lastCommandOutput
+            }
+            if c == "attach" {
+                mid = this.attachMediaFile(parsed.args)
+                this.lastCommandOutput = "attach:" + mid
+                return this.lastCommandOutput
+            }
+            if c == "help" {
+                this.lastCommandOutput = this.atCommands.formatHelp()
+                return this.lastCommandOutput
+            }
+            if c == "ext" {
+                this.lastCommandOutput = "extensions:" + this.extensions.listIds().join(",")
+                return this.lastCommandOutput
+            }
+            if c == "plugin" {
+                if parsed.args.startsWith("install ") {
+                    srcDir = parsed.args.slice(8, len(parsed.args)).trim()
+                    if this.plugins.installFromDir(srcDir, this.extensions, this.atCommands) {
+                        this.lastCommandOutput = "plugin:installed:" + srcDir
+                    } else {
+                        this.lastCommandOutput = "plugin:error:" + this.plugins.lastError
+                    }
+                    return this.lastCommandOutput
+                }
+                pIds = this.plugins.listIds()
+                this.lastCommandOutput = "plugins:" + pIds.join(",")
+                return this.lastCommandOutput
+            }
+            if c == "agent" {
+                sub = parsed.args.trim().toLower()
+                if sub == "approve" {
+                    r = this.agent.approveInstall(dryRunAgentInstall)
+                    if r.status == AgentConsentStatus.Ready {
+                        this.syncSessionMemoryState(time.nowMs())
+                        if this.agent.pendingQuestion != "" {
+                            pq = this.agent.pendingQuestion
+                            this.agent.pendingQuestion = ""
+                            steps = this.agent.planFromQuestionWithContext(pq, this.activeSessionContext(), false)
+                            this.lastCommandOutput = this.executeAgentSteps(steps)
+                            return this.lastCommandOutput
+                        }
+                    }
+                    this.lastCommandOutput = r.message
+                    return this.lastCommandOutput
+                }
+                if sub == "decline" {
+                    this.lastCommandOutput = this.agent.declineInstall().message
+                    return this.lastCommandOutput
+                }
+                if sub == "stop" {
+                    this.agent.endOperation()
+                    this.lastCommandOutput = "agent:stopped"
+                    return this.lastCommandOutput
+                }
+                if sub.startsWith("model ") {
+                    mid = parsed.args.trim().slice(6, len(parsed.args.trim())).trim()
+                    if this.agent.selectModel(mid) { this.lastCommandOutput = "agent:model:" + mid }
+                    else { this.lastCommandOutput = "agent:unknown-model:" + mid }
+                    return this.lastCommandOutput
+                }
+                this.lastCommandOutput = "agent:status=" + this.agent.consentStatus + "|model=" + this.agent.selectedModelId
+                return this.lastCommandOutput
+            }
+            # Plugin-registered @ command invocation
+            if parsed.provider.startsWith("plugin:") {
+                out = this.plugins.invokePluginCommand(c, parsed.args, this.extensions)
+                this.lastCommandOutput = out
+                return this.lastCommandOutput
+            }
+        }
+        # Unknown @ token or "@ <question>" -> Local lightweight LLM agent flow
+        req = this.agent.requestQuestion(parsed.args)
+        if req.requiresApproval {
+            this.lastCommandOutput = req.message
+            return this.lastCommandOutput
+        }
+        steps = this.agent.planFromQuestionWithContext(parsed.args, this.activeSessionContext(), false)
+        this.lastCommandOutput = this.executeAgentSteps(steps)
+        return this.lastCommandOutput
+    }
+
     func dispatchAction(action: str) -> bool {
+        this.recordUserActivity("keybind", action, time.nowMs())
         if action == "tab:new" {
             this.openNewTab(this.settings.defaultShellId, os.cwd(), false)
             return true
@@ -279,22 +510,11 @@ class UptermApp {
         paneNode.setProp("class", "upterm-pane")
         if paneId == activePaneId { paneNode.setProp("active", "true") }
 
-        hdr = uiRow("pane-hdr-" + paneId, 6)
-        hdr.setProp("class", "upterm-pane-hdr")
-        title = paneId
         outText = ""
         if this.sessions.has(paneId) {
             sess = this.sessions[paneId]
-            title = sess.vt.title
             outText = sess.vt.snapshotText()
         }
-        hdr.addChild(uiIcon("pane-ic-" + paneId, "ri-terminal-box-line", 13))
-        hdr.addChild(uiText("pane-t-" + paneId, title, "secondary"))
-        hdr.addChild(uiSpacer("pane-sp-" + paneId))
-        hdr.addChild(uiIconButton("pane-split-r-" + paneId, "ri-layout-column-line", "Split Right", "pane:splitRight"))
-        hdr.addChild(uiIconButton("pane-split-d-" + paneId, "ri-layout-row-line", "Split Down", "pane:splitDown"))
-        hdr.addChild(uiIconButton("pane-close-" + paneId, "ri-close-line", "Close Pane", "pane:close"))
-        paneNode.addChild(hdr)
 
         termBody = UiNode("term-out-" + paneId, NodeKind.Terminal)
         termBody.setProp("class", "upterm-screen upkit-mono")
@@ -339,22 +559,22 @@ class UptermApp {
         root = uiColumn("upterm-root", 0)
         root.setStyle("height", "100vh")
 
-        # Top tab bar + minimal controls
+        # Top tab bar: tabs, +, default shell OS icon, and far-right ... menu
         tabSpecs = list<TabSpec>()
         for i in range(len(this.workspace.tabs)) {
             wt = this.workspace.tabs[i]
             tabSpecs.push(TabSpec(wt.id, wt.title, wt.icon, true))
         }
-        topRow = uiRow("upterm-topbar", 8)
+        defProf = this.shells.get(this.settings.defaultShellId)
+        topRow = uiRow("upterm-topbar", 4)
         topRow.addChild(uiTabBar("upterm-tabs", tabSpecs, this.workspace.activeTabId, "tab:select", "tab:close"))
         topRow.addChild(uiIconButton("btn-new-tab", "ri-add-line", "New Tab", "tab:new"))
+        topRow.addChild(uiIconButton("btn-default-shell", defProf.icon, "Default Shell", "shell:menu"))
         topRow.addChild(uiSpacer("top-spacer"))
-        topRow.addChild(uiIconButton("btn-palette", "ri-command-line", "Command Palette", "palette:toggle"))
-        topRow.addChild(uiIconButton("btn-theme", "ri-contrast-2-line", "Toggle Theme", "theme:toggleMode"))
-        topRow.addChild(uiIconButton("btn-settings", "ri-settings-3-line", "Settings", "settings:toggle"))
+        topRow.addChild(uiIconButton("btn-more", "ri-more-fill", "Settings", "settings:toggle"))
         root.addChild(topRow)
 
-        # Active workspace split panes
+        # Active workspace split panes (split managed by keyboard shortcuts)
         tOpt = this.workspace.activeTab()
         if !isNil(tOpt) {
             tab = expect(tOpt, "active tab")
@@ -365,24 +585,12 @@ class UptermApp {
             }
         }
 
-        # Bottom minimal status bar
-        statusBar = uiRow("upterm-status", 12)
-        statusBar.setProp("class", "upterm-statusbar")
-        statusBar.addChild(uiText("st-shell", this.settings.defaultShellId, "secondary"))
-        statusBar.addChild(uiBadge("st-js", this.extensions.engineName()))
-        statusBar.addChild(uiBadge("st-theme", this.settings.themeId))
-        if this.workspace.broadcastEnabled {
-            statusBar.addChild(uiBadge("st-bcast", "BROADCAST"))
-        }
-        statusBar.addChild(uiSpacer("st-sp"))
-        statusBar.addChild(uiText("st-panes", str(len(this.workspace.paneIdsInActiveTab())) + " panes", "tertiary"))
-        root.addChild(statusBar)
-
-        # Settings Drawer
+        # Settings Drawer (opened via ... button, Ctrl+,, or @config)
         if this.settingsOpen {
             sBody = uiColumn("settings-body", 12)
-            sBody.addChild(uiHeading("set-h", 3, "Appearance & Shell"))
+            sBody.addChild(uiHeading("set-h", 3, "Settings"))
             sBody.addChild(uiSelect("set-theme", this.settings.themeId, this.themes.listIds(), "settings:theme"))
+            sBody.addChild(uiSelect("set-app-icon", this.settings.appIcon, ["up-mark", "terminal-box", "window", "ubuntu"], "settings:appIcon"))
             sBody.addChild(uiSlider("set-font", 10.0, 28.0, float(this.settings.fontSize), 1.0, "settings:fontSize"))
             sBody.addChild(uiToggle("set-media", "Inline Media", this.settings.enableInlineMedia, "settings:media"))
             sBody.addChild(uiToggle("set-ext", "JS Extensions", this.settings.enableJsExtensions, "settings:ext"))
@@ -408,6 +616,15 @@ class UptermApp {
             root.addChild(uiMediaLightbox("upterm-lightbox", true, lb.mediaKind, lb.src, lb.caption, lb.zoomPct, "lightbox:close"))
         }
 
+        # Blue translucent pulsing gradient border while local LLM agent operates the terminal
+        if this.agent.operating {
+            aura = uiBox("upterm-agent-aura")
+            aura.setProp("class", "upterm-agent-aura")
+            aura.setAria("role", "status")
+            aura.setAria("aria-label", "Local LLM Agent Operating Terminal")
+            root.addChild(aura)
+        }
+
         return root
     }
 
@@ -423,6 +640,7 @@ class UptermApp {
         for i in range(len(pids)) {
             this.sessions[pids[i]].close(this.host)
         }
+        this.sessionMemories.clear()
         this.extensions.shutdown()
     }
 }

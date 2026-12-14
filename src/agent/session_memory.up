@@ -1,0 +1,138 @@
+# upterm/src/agent/session_memory.up - Ephemeral in-memory session activity buffer with 5s time hinting and size cutoff for LLM agent
+
+import time
+
+func formatRelTimeHint(elapsedMs: int) -> str {
+    totalSec = max(0, elapsedMs // 1000)
+    mins = totalSec // 60
+    secs = totalSec % 60
+    mStr = str(mins)
+    if mins < 10 { mStr = "0" + mStr }
+    sStr = str(secs)
+    if secs < 10 { sStr = "0" + sStr }
+    return "[TIME +" + mStr + ":" + sStr + "]"
+}
+
+class SessionContextMemory {
+    paneId: str
+    enabled: bool
+    sessionStartMs: int
+    lastHintBucket: int
+    hintIntervalMs: int
+    maxBytes: int
+    maxEntryBytes: int
+    maxEntries: int
+    totalBytes: int
+    truncatedCount: int
+    entryLines: list<str>
+    entryLens: list<int>
+
+    func init(paneId: str, startMs: int, maxBytes: int) {
+        this.paneId = paneId
+        this.enabled = false
+        this.sessionStartMs = startMs
+        if this.sessionStartMs <= 0 { this.sessionStartMs = time.nowMs() }
+        this.lastHintBucket = -1
+        this.hintIntervalMs = 5000
+        this.maxBytes = max(256, maxBytes)
+        this.maxEntryBytes = 512
+        this.maxEntries = 200
+        this.totalBytes = 0
+        this.truncatedCount = 0
+        this.entryLines = list<str>()
+        this.entryLens = list<int>()
+    }
+
+    func setEnabled(on: bool, nowMs: int) -> nil {
+        this.enabled = on
+        if on && this.lastHintBucket < 0 {
+            this.recordTimeHintIfDue(nowMs)
+        }
+    }
+
+    func trimToBudget() -> nil {
+        while (this.totalBytes > this.maxBytes || len(this.entryLines) > this.maxEntries) && len(this.entryLines) > 1 {
+            oldestLen = this.entryLens.remove(0)
+            this.entryLines.remove(0)
+            this.totalBytes = max(0, this.totalBytes - oldestLen)
+            this.truncatedCount += 1
+        }
+    }
+
+    func pushEntry(kind: str, rawContent: str, nowMs: int) -> nil {
+        content = rawContent
+        if len(content) > this.maxEntryBytes {
+            content = content.slice(0, this.maxEntryBytes) + "...[cutoff]"
+        }
+        line = "[" + kind + "] " + content
+        if kind == "time" { line = content }
+        blen = len(line) + 1
+        this.totalBytes += blen
+        this.entryLines.push(line)
+        this.entryLens.push(blen)
+        this.trimToBudget()
+    }
+
+    func recordTimeHintIfDue(nowMs: int) -> bool {
+        if !this.enabled { return false }
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        elapsed = max(0, ts - this.sessionStartMs)
+        bucket = elapsed // this.hintIntervalMs
+        if bucket > this.lastHintBucket {
+            this.lastHintBucket = bucket
+            label = formatRelTimeHint(bucket * this.hintIntervalMs)
+            this.pushEntry("time", label, ts)
+            return true
+        }
+        return false
+    }
+
+    func recordEvent(kind: str, content: str, nowMs: int) -> bool {
+        if !this.enabled { return false }
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        this.recordTimeHintIfDue(ts)
+        this.pushEntry(kind, content, ts)
+        return true
+    }
+
+    func recordInput(cmd: str, nowMs: int) -> bool {
+        return this.recordEvent("input", cmd, nowMs)
+    }
+
+    func recordKeybind(actionId: str, nowMs: int) -> bool {
+        return this.recordEvent("keybind", actionId, nowMs)
+    }
+
+    func recordCwd(cwd: str, nowMs: int) -> bool {
+        return this.recordEvent("cwd", cwd, nowMs)
+    }
+
+    func recordOutput(snippet: str, nowMs: int) -> bool {
+        clean = snippet.trim()
+        if clean == "" { return false }
+        return this.recordEvent("output", clean, nowMs)
+    }
+
+    func clearAll() -> nil {
+        this.entryLines.clear()
+        this.entryLens.clear()
+        this.totalBytes = 0
+        this.truncatedCount = 0
+        this.lastHintBucket = -1
+    }
+
+    func formatForAgent() -> str {
+        if len(this.entryLines) == 0 { return "" }
+        sb = StrBuf()
+        if this.truncatedCount > 0 {
+            sb.append("[CONTEXT CUTOFF: dropped " + str(this.truncatedCount) + " older entries; keeping " + str(this.totalBytes) + "B]\n")
+        }
+        for i in range(len(this.entryLines)) {
+            sb.append(this.entryLines[i])
+            sb.append("\n")
+        }
+        return sb.str()
+    }
+}

@@ -1,0 +1,154 @@
+# upterm/src/extensions/plugin_manager.up - Drop-in plugin installer, command registrar, and developer scaffolder
+
+import file
+import path
+import json
+import process
+import platformConfigDir from upkit.platform.platform
+import ExtensionHost from extensions.host
+import AtCommandRegistry from commands.at_commands
+
+class PluginRecord {
+    id: str
+    name: str
+    version: str
+    dirPath: str
+    commands: list<str>
+
+    func init(id: str, name: str, version: str, dirPath: str) {
+        this.id = id
+        this.name = name
+        this.version = version
+        this.dirPath = dirPath
+        this.commands = list<str>()
+    }
+}
+
+class PluginManager {
+    pluginsRoot: str
+    order: list<str>
+    byId: Map<str, PluginRecord>
+    cmdToPlugin: Map<str, str>
+    lastError: str
+
+    func init(pluginsRoot: str) {
+        this.pluginsRoot = pluginsRoot
+        if this.pluginsRoot == "" {
+            this.pluginsRoot = path.join(platformConfigDir("upterm"), "plugins")
+        }
+        this.order = list<str>()
+        this.byId = Map<str, PluginRecord>()
+        this.cmdToPlugin = Map<str, str>()
+        this.lastError = ""
+    }
+
+    func registerPluginFromDir(pluginDir: str, extHost: ExtensionHost, atCmds: AtCommandRegistry) -> bool {
+        mPath = path.join(pluginDir, "manifest.json")
+        if !file.exists(mPath) {
+            this.lastError = "manifest.json missing in " + pluginDir
+            return false
+        }
+        raw = file.readAll(mPath)
+        doc = json.parse(raw)
+        if !doc.isValid() || !doc.has("id") || !doc.has("entry") {
+            this.lastError = "invalid plugin manifest in " + pluginDir
+            return false
+        }
+        if !extHost.loadFromDirectory(pluginDir) {
+            this.lastError = extHost.lastError
+            return false
+        }
+        pid = doc.get("id").asStr()
+        pname = pid
+        if doc.has("name") { pname = doc.get("name").asStr() }
+        pver = "0.1.0"
+        if doc.has("version") { pver = doc.get("version").asStr() }
+        rec = PluginRecord(pid, pname, pver, pluginDir)
+
+        if doc.has("commands") {
+            cArr = doc.get("commands")
+            for i in range(cArr.len()) {
+                c = cArr.at(i)
+                if c.kind() == "object" && c.has("name") {
+                    cname = c.get("name").asStr().toLower()
+                    usage = "@" + cname
+                    if c.has("usage") { usage = c.get("usage").asStr() }
+                    desc = pname + " command"
+                    if c.has("description") { desc = c.get("description").asStr() }
+                    atCmds.register(cname, usage, desc, "plugin:" + pid)
+                    rec.commands.push(c.get("name").asStr().toLower())
+                    this.cmdToPlugin[c.get("name").asStr().toLower()] = doc.get("id").asStr()
+                }
+            }
+        }
+        if !this.byId.has(pid) {
+            this.order.push(doc.get("id").asStr())
+        }
+        this.byId[doc.get("id").asStr()] = rec
+        return true
+    }
+
+    func installFromDir(srcDir: str, extHost: ExtensionHost, atCmds: AtCommandRegistry) -> bool {
+        mPath = path.join(srcDir, "manifest.json")
+        if !file.exists(mPath) {
+            this.lastError = "source directory has no manifest.json: " + srcDir
+            return false
+        }
+        doc = json.parse(file.readAll(mPath))
+        if !doc.isValid() || !doc.has("id") || !doc.has("entry") {
+            this.lastError = "invalid manifest.json in " + srcDir
+            return false
+        }
+        pid = doc.get("id").asStr()
+        entry = doc.get("entry").asStr()
+        if !file.exists(this.pluginsRoot) { file.mkdir(this.pluginsRoot) }
+        dstDir = path.join(this.pluginsRoot, pid)
+        if !file.exists(dstDir) { file.mkdir(dstDir) }
+        file.writeAll(path.join(dstDir, "manifest.json"), file.readAll(mPath))
+        srcEntry = path.join(srcDir, entry)
+        if !file.exists(srcEntry) {
+            this.lastError = "entry file missing: " + srcEntry
+            return false
+        }
+        file.writeAll(path.join(dstDir, entry), file.readAll(srcEntry))
+        return this.registerPluginFromDir(dstDir, extHost, atCmds)
+    }
+
+    func removePlugin(pluginId: str, extHost: ExtensionHost, atCmds: AtCommandRegistry) -> bool {
+        if !this.byId.has(pluginId) { return false }
+        cKeys = this.cmdToPlugin.keys()
+        for i in range(len(cKeys)) {
+            cn = cKeys[i]
+            if this.cmdToPlugin[cn] == pluginId {
+                atCmds.unregister(cn)
+                this.cmdToPlugin.delete(cn)
+            }
+        }
+        extHost.setEnabled(pluginId, false)
+        this.byId.delete(pluginId)
+        idx = this.order.indexOf(pluginId)
+        if idx >= 0 { this.order.remove(idx) }
+        return true
+    }
+
+    func listIds() -> list<str> {
+        return this.order.clone()
+    }
+
+    func invokePluginCommand(cmdName: str, args: str, extHost: ExtensionHost) -> str {
+        key = cmdName.trim().toLower()
+        if !this.cmdToPlugin.has(key) { return "" }
+        argJson = json.object().setStr("args", args).stringify()
+        return extHost.invokeCommand(this.cmdToPlugin[key], key, argJson)
+    }
+
+    func scaffoldPlugin(targetDir: str, pluginId: str, cmdName: str) -> bool {
+        if !file.exists(targetDir) { file.mkdir(targetDir) }
+        q = "\""
+        manifest = "{\n  " + q + "id" + q + ": " + q + pluginId + q + ",\n  " + q + "name" + q + ": " + q + pluginId + q + ",\n  " + q + "version" + q + ": " + q + "0.1.0" + q + ",\n  " + q + "description" + q + ": " + q + "Custom upterm plugin" + q + ",\n  " + q + "entry" + q + ": " + q + "index.js" + q + ",\n  " + q + "hooks" + q + ": [" + q + "onOutput" + q + "],\n  " + q + "commands" + q + ": [{ " + q + "name" + q + ": " + q + cmdName + q + ", " + q + "usage" + q + ": " + q + "@" + cmdName + " <args>" + q + ", " + q + "description" + q + ": " + q + "Run " + cmdName + q + " }],\n  " + q + "permissions" + q + ": [" + q + "render.inline" + q + ", " + q + "commands" + q + "]\n}\n"
+        jsCode = "upterm.registerExtension('" + pluginId + "', {\n  onOutput(payload) { return []; }\n});\nupterm.registerCommand('" + pluginId + "', '" + cmdName + "', 'Run @" + cmdName + "', (ctx) => {\n  return { ok: true, command: '" + cmdName + "', args: ctx.args || '' };\n});\n"
+        file.writeAll(path.join(targetDir, "manifest.json"), manifest)
+        file.writeAll(path.join(targetDir, "index.js"), jsCode)
+        return true
+    }
+}

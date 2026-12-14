@@ -48,6 +48,8 @@ func shellCleanWslName(raw: str) -> str {
 
 func shellDiscoverWslDistros() -> list<str> {
     out = list<str>()
+    # On native Windows, avoid blocking startup on wsl.exe; default WSL profile is registered directly
+    if platformCurrentOs() == "windows" { return out }
     wslBin = shellFirstExisting(["/mnt/c/Windows/System32/wsl.exe", "C:/Windows/System32/wsl.exe"])
     if wslBin == "" { return out }
     raw = process.capture("'" + wslBin + "' -l -q 2>/dev/null | tr -d '\\000\\r'")
@@ -107,36 +109,42 @@ class ShellProfileManager {
             this.register(ShellProfile("fish", "Fish", fishPath, "fish", "ri-command-line", true))
         }
 
-        pwshPath = shellFirstExisting(["/usr/bin/pwsh", "/usr/local/bin/pwsh", "/opt/homebrew/bin/pwsh", "/mnt/c/Program Files/PowerShell/7/pwsh.exe"])
+        pwshPath = shellFirstExisting(["/usr/bin/pwsh", "/usr/local/bin/pwsh", "/opt/homebrew/bin/pwsh", "/mnt/c/Program Files/PowerShell/7/pwsh.exe", "C:/Program Files/PowerShell/7/pwsh.exe"])
         if pwshPath != "" {
-            this.register(ShellProfile("pwsh", "PowerShell 7", pwshPath, "powershell", "ri-code-s-slash-line", true))
+            pwshCmd = pwshPath
+            if curOs == "windows" { pwshCmd = "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo" }
+            this.register(ShellProfile("pwsh", "PowerShell 7", pwshCmd, "powershell", "ri-windows-fill", true))
         }
 
         winPsPath = shellFirstExisting(["/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"])
         if winPsPath != "" {
-            p = ShellProfile("powershell", "Windows PowerShell", winPsPath + " -NoLogo", "powershell", "ri-window-line", true)
+            psCmd = winPsPath + " -NoLogo"
+            if curOs == "windows" { psCmd = "powershell.exe -NoLogo" }
+            p = ShellProfile("powershell", "PowerShell", psCmd, "powershell", "ri-windows-fill", true)
             if curOs == "windows" { p.isDefault = true }
             this.register(p)
         } else {
-            this.register(ShellProfile("powershell", "PowerShell", "powershell.exe -NoLogo", "powershell", "ri-window-line", false))
+            this.register(ShellProfile("powershell", "PowerShell", "powershell.exe -NoLogo", "powershell", "ri-windows-fill", false))
         }
 
         cmdPath = shellFirstExisting(["/mnt/c/Windows/System32/cmd.exe", "C:/Windows/System32/cmd.exe"])
         if cmdPath != "" {
-            this.register(ShellProfile("cmd", "Command Prompt", cmdPath, "cmd", "ri-terminal-window-line", true))
+            cmdBin = cmdPath
+            if curOs == "windows" { cmdBin = "cmd.exe" }
+            this.register(ShellProfile("cmd", "Command Prompt", cmdBin, "cmd", "ri-windows-fill", true))
         }
 
         if curOs == "windows" || isWsl {
             distros = shellDiscoverWslDistros()
             wslBin = shellFirstExisting(["/mnt/c/Windows/System32/wsl.exe", "C:/Windows/System32/wsl.exe"])
-            if wslBin == "" { wslBin = "wsl.exe" }
+            if curOs == "windows" || wslBin == "" { wslBin = "wsl.exe" }
             for i in range(len(distros)) {
                 d = distros[i]
                 pid = "wsl-" + d.toLower()
-                this.register(ShellProfile(pid, "WSL (" + d + ")", wslBin + " -d " + d, "wsl", "ri-ubuntu-line", true))
+                this.register(ShellProfile(pid, "Ubuntu (" + d + ")", wslBin + " -d " + d, "wsl", "ri-ubuntu-fill", true))
             }
             if len(distros) == 0 {
-                this.register(ShellProfile("wsl-default", "WSL Default", wslBin, "wsl", "ri-ubuntu-line", true))
+                this.register(ShellProfile("wsl-ubuntu", "Ubuntu (WSL)", wslBin, "wsl", "ri-ubuntu-fill", true))
             }
         }
 

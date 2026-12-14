@@ -8,6 +8,7 @@ import ThemeRegistry from upkit.theme.tokens
 
 class UptermSettings {
     themeId: str
+    appIcon: str
     fontFamily: str
     fontSize: int
     lineHeight: float
@@ -27,6 +28,7 @@ class UptermSettings {
 
     func init() {
         this.themeId = "sungmin-dark"
+        this.appIcon = "up-mark"
         this.fontFamily = "Roboto Mono"
         this.fontSize = 14
         this.lineHeight = 1.5
@@ -47,6 +49,7 @@ class UptermSettings {
 
     func normalize(themes: ThemeRegistry) -> nil {
         if !themes.has(this.themeId) { this.themeId = "sungmin-dark" }
+        if this.appIcon == "" { this.appIcon = "up-mark" }
         this.fontSize = clamp(this.fontSize, 9, 36)
         this.lineHeight = clamp(this.lineHeight, 1.1, 2.2)
         if this.cursorStyle != "block" && this.cursorStyle != "bar" && this.cursorStyle != "underline" {
@@ -62,6 +65,7 @@ class UptermSettings {
     func toJsonString() -> str {
         obj = json.object()
         obj.setStr("themeId", this.themeId)
+        obj.setStr("appIcon", this.appIcon)
         obj.setStr("fontFamily", this.fontFamily)
         obj.setInt("fontSize", this.fontSize)
         obj.setFloat("lineHeight", this.lineHeight)
@@ -88,6 +92,7 @@ class UptermSettings {
         doc = json.parse(raw)
         if !doc.isValid() || doc.kind() != "object" { return false }
         if doc.has("themeId") { this.themeId = doc.get("themeId").asStr() }
+        if doc.has("appIcon") { this.appIcon = doc.get("appIcon").asStr() }
         if doc.has("fontFamily") { this.fontFamily = doc.get("fontFamily").asStr() }
         if doc.has("fontSize") { this.fontSize = doc.get("fontSize").asInt() }
         if doc.has("lineHeight") { this.lineHeight = doc.get("lineHeight").asFloat() }

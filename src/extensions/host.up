@@ -93,14 +93,14 @@ func parseExtensionManifest(raw: str) -> ExtensionManifest? {
 
 class ExtensionHost {
     js: FastJsRuntime
-    manifests: list<ExtensionManifest>
+    order: list<str>
     byId: Map<str, ExtensionManifest>
     lastError: str
     bootstrapped: bool
 
     func init(nativeHint: str) {
         this.js = FastJsRuntime(nativeHint)
-        this.manifests = list<ExtensionManifest>()
+        this.order = list<str>()
         this.byId = Map<str, ExtensionManifest>()
         this.lastError = ""
         this.bootstrapped = false
@@ -108,6 +108,10 @@ class ExtensionHost {
     }
 
     func initRuntimeGlobals() -> nil {
+        if !this.js.useInProcessJsc {
+            this.bootstrapped = true
+            return
+        }
         prelude = """globalThis.__uptermExts = globalThis.__uptermExts || {};
 globalThis.__uptermCommands = globalThis.__uptermCommands || {};
 globalThis.upterm = {
@@ -136,17 +140,23 @@ globalThis.upterm = {
             return false
         }
         m = expect(mOpt, "manifest")
-        wrapped = "(function(upterm, __extId) {\n" + jsSource + "\n})(globalThis.upterm, " + json.object().setStr("v", m.id).get("v").stringify() + "); 'loaded';"
-        res = this.js.eval(wrapped)
-        if !res.ok {
-            this.lastError = res.error
-            return false
+        if this.js.useInProcessJsc {
+            wrapped = "(function(upterm, __extId) {\n" + jsSource + "\n})(globalThis.upterm, " + json.object().setStr("v", m.id).get("v").stringify() + "); 'loaded';"
+            res = this.js.eval(wrapped)
+            if !res.ok {
+                this.lastError = res.error
+                return false
+            }
         }
         if !this.byId.has(m.id) {
-            this.manifests.push(m)
+            this.order.push(m.id)
         }
         this.byId[m.id] = m
         return true
+    }
+
+    func listIds() -> list<str> {
+        return this.order.clone()
     }
 
     func loadFromDirectory(extDir: str) -> bool {
@@ -178,8 +188,10 @@ globalThis.upterm = {
 
     func dispatchHook(hookName: str, payloadJson: str) -> list<ExtensionBlock> {
         blocks = list<ExtensionBlock>()
-        for i in range(len(this.manifests)) {
-            m = this.manifests[i]
+        for i in range(len(this.order)) {
+            eid = this.order[i]
+            if !this.byId.has(eid) { continue }
+            m = this.byId[eid]
             if !m.enabled || !m.hasHook(hookName) { continue }
             callCode = "(function(){" +
                 "const ext = globalThis.__uptermExts[" + json.object().setStr("v", m.id).get("v").stringify() + "];" +

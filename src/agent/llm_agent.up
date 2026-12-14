@@ -1,0 +1,266 @@
+# upterm/src/agent/llm_agent.up - Local lightweight politically neutral LLM consent, installer, and terminal agent controller
+
+import http
+import json
+import process
+import platformCurrentOs from upkit.platform.platform
+import GuardrailDecision, guardrailEvaluate, guardrailSystemPrompt from agent.guardrail
+
+enum AgentConsentStatus {
+    NotInstalled = "not-installed"
+    AwaitingApproval = "awaiting-approval"
+    Installing = "installing"
+    Ready = "ready"
+    Declined = "declined"
+}
+
+class LocalLlmSpec {
+    id: str
+    name: str
+    vendor: str
+    sizeMb: int
+    license: str
+    rationale: str
+
+    func init(id: str, name: str, vendor: str, sizeMb: int, license: str, rationale: str) {
+        this.id = id
+        this.name = name
+        this.vendor = vendor
+        this.sizeMb = sizeMb
+        this.license = license
+        this.rationale = rationale
+    }
+}
+
+class AgentStep {
+    action: str
+    target: str
+    output: str
+    allowed: bool
+    guardReason: str
+
+    func init(action: str, target: str, output: str, allowed: bool, guardReason: str) {
+        this.action = action
+        this.target = target
+        this.output = output
+        this.allowed = allowed
+        this.guardReason = guardReason
+    }
+}
+
+class AgentResponse {
+    status: str
+    message: str
+    requiresApproval: bool
+    modelId: str
+    steps: list<AgentStep>
+
+    func init(status: str, message: str, requiresApproval: bool, modelId: str) {
+        this.status = status
+        this.message = message
+        this.requiresApproval = requiresApproval
+        this.modelId = modelId
+        this.steps = list<AgentStep>()
+    }
+}
+
+func agentNeutralModels() -> list<LocalLlmSpec> {
+    return [
+        LocalLlmSpec("gemma3:1b", "Gemma 3 1B", "Google", 815, "Gemma Terms (Open Weights)", "Lightweight 1B open-weights model from Google with neutral safety posture and fast CPU inference."),
+        LocalLlmSpec("phi4-mini", "Phi-4 Mini", "Microsoft", 2400, "MIT", "MIT-licensed compact reasoning model suited for shell command planning."),
+        LocalLlmSpec("llama3.2:1b", "Llama 3.2 1B", "Meta", 1300, "Llama 3.2 Community", "Compact 1B multilingual model with wide Ollama and llama.cpp support.")
+    ]
+}
+
+class LocalLlmAgent {
+    consentStatus: str
+    selectedModelId: str
+    ollamaHost: str
+    ollamaPort: int
+    operating: bool
+    pendingQuestion: str
+    lastStatusMessage: str
+    auditLog: list<str>
+    models: list<LocalLlmSpec>
+
+    func init() {
+        this.consentStatus = AgentConsentStatus.NotInstalled
+        this.selectedModelId = "gemma3:1b"
+        this.ollamaHost = "127.0.0.1"
+        this.ollamaPort = 11434
+        this.operating = false
+        this.pendingQuestion = ""
+        this.lastStatusMessage = ""
+        this.auditLog = list<str>()
+        this.models = agentNeutralModels()
+    }
+
+    func selectModel(modelId: str) -> bool {
+        for i in range(len(this.models)) {
+            if this.models[i].id == modelId {
+                this.selectedModelId = modelId
+                return true
+            }
+        }
+        return false
+    }
+
+    func detectInstalledRuntime() -> bool {
+        cmd = "ollama list 2>/dev/null"
+        if platformCurrentOs() == "windows" { cmd = "ollama list 2>nul" }
+        out = process.capture(cmd)
+        if out != "" && out.contains(this.selectedModelId) {
+            this.consentStatus = AgentConsentStatus.Ready
+            return true
+        }
+        return false
+    }
+
+    func requestQuestion(question: str) -> AgentResponse {
+        q = question.trim()
+        if q == "" {
+            return AgentResponse("empty", "Please enter a question after @. Example: @ list files in current directory", false, this.selectedModelId)
+        }
+        if this.consentStatus != AgentConsentStatus.Ready {
+            this.detectInstalledRuntime()
+        }
+        if this.consentStatus != AgentConsentStatus.Ready {
+            this.consentStatus = AgentConsentStatus.AwaitingApproval
+            this.pendingQuestion = q
+            msg = "Local lightweight LLM (" + this.selectedModelId + ", Google open weights, 815MB) is not installed. Install and enable the terminal agent? (@agent approve / @agent decline)"
+            this.lastStatusMessage = msg
+            return AgentResponse(AgentConsentStatus.AwaitingApproval, msg, true, this.selectedModelId)
+        }
+        return AgentResponse(AgentConsentStatus.Ready, "ready", false, this.selectedModelId)
+    }
+
+    func approveInstall(dryRun: bool) -> AgentResponse {
+        this.consentStatus = AgentConsentStatus.Installing
+        if !dryRun {
+            rc = process.exec("ollama pull " + this.selectedModelId + " >/dev/null 2>&1")
+            if rc != 0 {
+                this.consentStatus = AgentConsentStatus.NotInstalled
+                msg = "Ollama is not installed or model pull failed. Install Ollama and retry."
+                this.lastStatusMessage = msg
+                return AgentResponse("install-failed", msg, false, this.selectedModelId)
+            }
+        }
+        this.consentStatus = AgentConsentStatus.Ready
+        this.lastStatusMessage = "Local lightweight LLM (" + this.selectedModelId + ") is ready"
+        return AgentResponse(AgentConsentStatus.Ready, this.lastStatusMessage, false, this.selectedModelId)
+    }
+
+    func declineInstall() -> AgentResponse {
+        this.consentStatus = AgentConsentStatus.Declined
+        this.pendingQuestion = ""
+        this.operating = false
+        this.lastStatusMessage = "Cancelled local LLM installation."
+        return AgentResponse(AgentConsentStatus.Declined, this.lastStatusMessage, false, this.selectedModelId)
+    }
+
+    func beginOperation() -> nil {
+        this.operating = true
+    }
+
+    func endOperation() -> nil {
+        this.operating = false
+    }
+
+    func evaluateAction(action: str, target: str) -> AgentStep {
+        if action == "run" {
+            dec = guardrailEvaluate(target)
+            if !dec.allowed {
+                reason = dec.reason + " [" + dec.flagContext + "]"
+                this.auditLog.push("BLOCKED|run|" + target + "|" + reason)
+                return AgentStep("run", target, "", false, reason)
+            }
+            this.auditLog.push("ALLOWED|run|" + target + "|" + dec.flagContext)
+            return AgentStep("run", target, "approved", true, dec.flagContext)
+        }
+        if action == "cd" || action == "keybind" || action == "answer" {
+            this.auditLog.push("ALLOWED|" + action + "|" + target)
+            return AgentStep(action, target, "approved", true, "agent-" + action)
+        }
+        this.auditLog.push("BLOCKED|" + action + "|" + target)
+        return AgentStep(action, target, "", false, "unsupported agent action")
+    }
+
+    func planFromQuestionWithContext(question: str, sessionContext: str, useLiveOllama: bool) -> list<AgentStep> {
+        steps = list<AgentStep>()
+        if useLiveOllama {
+            fullPrompt = question
+            if sessionContext != "" {
+                fullPrompt = "Recent in-memory terminal session timeline (5s time hints):\n" + sessionContext + "\nUser request: " + question
+            }
+            body = json.object()
+            body.setStr("model", this.selectedModelId)
+            body.setStr("system", guardrailSystemPrompt())
+            body.setStr("prompt", fullPrompt)
+            body.setBool("stream", false)
+            res = http.post(this.ollamaHost, this.ollamaPort, "/api/generate", body.stringify())
+            if res.status() == 200 {
+                doc = json.parse(res.body())
+                if doc.isValid() && doc.has("response") {
+                    txt = doc.get("response").asStr().trim()
+                    cmdDoc = json.parse(txt)
+                    if cmdDoc.isValid() && cmdDoc.has("action") {
+                        act = cmdDoc.get("action").asStr()
+                        tgt = ""
+                        if cmdDoc.has("command") { tgt = cmdDoc.get("command").asStr() }
+                        else if cmdDoc.has("path") { tgt = cmdDoc.get("path").asStr() }
+                        else if cmdDoc.has("name") { tgt = cmdDoc.get("name").asStr() }
+                        else if cmdDoc.has("text") { tgt = cmdDoc.get("text").asStr() }
+                        steps.push(this.evaluateAction(act, tgt))
+                        return steps
+                    }
+                    steps.push(this.evaluateAction("answer", txt))
+                    return steps
+                }
+            }
+        }
+
+        # Deterministic structured planner for offline/fast local terminal commands
+        ql = question.toLower().trim()
+        if ql.startsWith("cd ") {
+            dir = question.trim().slice(3, len(question.trim())).trim()
+            steps.push(this.evaluateAction("cd", dir))
+            return steps
+        }
+        if ql.contains("split") || ql.contains("분할") {
+            if ql.contains("down") || ql.contains("아래") || ql.contains("수직") {
+                steps.push(this.evaluateAction("keybind", "pane:splitDown"))
+            } else {
+                steps.push(this.evaluateAction("keybind", "pane:splitRight"))
+            }
+            return steps
+        }
+        if ql.contains("new tab") || ql.contains("새 탭") {
+            steps.push(this.evaluateAction("keybind", "tab:new"))
+            return steps
+        }
+        if ql.contains("run ") {
+            idx = ql.indexOf("run ")
+            cmd = question.slice(idx + 4, len(question)).trim()
+            steps.push(this.evaluateAction("run", cmd))
+            return steps
+        }
+        if ql.contains("files") || ql.contains("목록") || ql.contains("ls") {
+            steps.push(this.evaluateAction("run", "ls -la"))
+            return steps
+        }
+        if ql.contains("pwd") || ql.contains("현재 경로") || ql.contains("어디") {
+            steps.push(this.evaluateAction("run", "pwd"))
+            return steps
+        }
+        if (ql.contains("방금") || ql.contains("최근") || ql.contains("history") || ql.contains("context") || ql.contains("뭐 했")) && sessionContext != "" {
+            steps.push(this.evaluateAction("answer", "Session context:\n" + sessionContext))
+            return steps
+        }
+        steps.push(this.evaluateAction("answer", "Agent ready for: " + question))
+        return steps
+    }
+
+    func planFromQuestion(question: str, useLiveOllama: bool) -> list<AgentStep> {
+        return this.planFromQuestionWithContext(question, "", useLiveOllama)
+    }
+}

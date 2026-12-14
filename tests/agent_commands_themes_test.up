@@ -1,0 +1,241 @@
+# upterm/tests/agent_commands_themes_test.up - E2E & edge-case tests for .colortheme, @commands, local LLM agent, context guardrails, blue pulsing aura, and plugins
+
+import file
+import path
+import guardrailEvaluate, guardrailSystemPrompt from src.agent.guardrail
+import AgentConsentStatus, LocalLlmAgent from src.agent.llm_agent
+import SessionContextMemory, formatRelTimeHint from src.agent.session_memory
+import AtCommandRegistry from src.commands.at_commands
+import PluginManager from src.extensions.plugin_manager
+import UptermApp from src.app.upterm_app
+
+test "context-aware guardrail: blocks force/rf/drop while allowing follow (-f) and file (-f) contexts" {
+    # Destructive force / rf / drop MUST be blocked
+    assertFalse(guardrailEvaluate("rm -rf /tmp/build").allowed)
+    assertFalse(guardrailEvaluate("sudo rm -fr ./important").allowed)
+    assertFalse(guardrailEvaluate("rm -f secret.db").allowed)
+    assertFalse(guardrailEvaluate("rm -r old_dir").allowed)
+    assertFalse(guardrailEvaluate("git push -f origin main").allowed)
+    assertFalse(guardrailEvaluate("git push --force origin main").allowed)
+    assertFalse(guardrailEvaluate("git reset --hard HEAD~5").allowed)
+    assertFalse(guardrailEvaluate("git clean -fd").allowed)
+    assertFalse(guardrailEvaluate("psql -c 'DROP TABLE users;'").allowed)
+    assertFalse(guardrailEvaluate("mysql -e 'DROP DATABASE prod'").allowed)
+    assertFalse(guardrailEvaluate("Remove-Item -Recurse -Force C:\\temp").allowed)
+    assertFalse(guardrailEvaluate("del /f /s /q C:\\logs").allowed)
+    assertFalse(guardrailEvaluate("rd /s /q build").allowed)
+    assertFalse(guardrailEvaluate("dd if=/dev/zero of=/dev/sda").allowed)
+    assertFalse(guardrailEvaluate("mkfs.ext4 /dev/sdb1").allowed)
+    assertFalse(guardrailEvaluate("chmod -R 777 /").allowed)
+    assertFalse(guardrailEvaluate("find . -name '*.log' -delete").allowed)
+    assertFalse(guardrailEvaluate(":(){ :|:& };:").allowed)
+    # Compound chain with hidden destructive second command MUST be blocked
+    assertFalse(guardrailEvaluate("ls -la && rm -rf /tmp/oops").allowed)
+
+    # Safe -f (follow / file) and safe drop text MUST be allowed
+    dTail = guardrailEvaluate("tail -n 100 -f /var/log/app.log")
+    assertTrue(dTail.allowed)
+    assertEq(dTail.flagContext, "follow-stream")
+
+    dJournal = guardrailEvaluate("journalctl -u nginx -f")
+    assertTrue(dJournal.allowed)
+    assertEq(dJournal.flagContext, "follow-stream")
+
+    dDockerLogs = guardrailEvaluate("docker logs -f web-api")
+    assertTrue(dDockerLogs.allowed)
+    assertEq(dDockerLogs.flagContext, "follow-stream")
+
+    dKube = guardrailEvaluate("kubectl logs -f pod/api-1")
+    assertTrue(dKube.allowed)
+    assertEq(dKube.flagContext, "follow-stream")
+
+    dTar = guardrailEvaluate("tar -xzf release.tar.gz")
+    assertTrue(dTar.allowed)
+    assertEq(dTar.flagContext, "file-argument")
+
+    dCompose = guardrailEvaluate("docker compose -f docker-compose.yml up")
+    assertTrue(dCompose.allowed)
+    assertEq(dCompose.flagContext, "file-argument")
+
+    assertTrue(guardrailEvaluate("awk -f transform.awk data.csv").allowed)
+    assertTrue(guardrailEvaluate("grep -f patterns.txt README.md").allowed)
+    assertTrue(guardrailEvaluate("make -f Makefile.prod build").allowed)
+    assertTrue(guardrailEvaluate("echo drop by later").allowed)
+    assertTrue(guardrailEvaluate("git branch -d feature/done").allowed)
+    assertTrue(guardrailEvaluate("rm single_tmp.txt").allowed)
+    assertTrue(guardrailEvaluate("cd /tmp && ls -la").allowed)
+    assertTrue(guardrailSystemPrompt().contains("follow"))
+}
+
+test "@ special commands, .colortheme loading, Brogrammer built-in, and third-party plugin install/scaffold" {
+    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app.openNewTab("sh", "/tmp", false)
+
+    # @config opens settings drawer
+    assertFalse(app.settingsOpen)
+    assertEq(app.handleInputLine("@config", true), "config:opened")
+    assertTrue(app.settingsOpen)
+
+    # @themes lists Brogrammer, Dracula, Tokyo Night, etc.
+    tList = app.handleInputLine("@themes", true)
+    assertTrue(tList.contains("brogrammer"))
+    assertTrue(tList.contains("dracula"))
+    assertTrue(tList.contains("tokyo-night"))
+    assertTrue(tList.contains("sungmin-dark"))
+
+    # @theme brogrammer & @theme <file.colortheme>
+    assertEq(app.handleInputLine("@theme brogrammer", true), "theme:brogrammer")
+    assertEq(app.settings.themeId, "brogrammer")
+    assertEq(app.handleInputLine("@theme /home/user/Desktop/upterm/themes/dracula.colortheme", true), "theme:dracula")
+    assertTrue(app.handleInputLine("@theme unknown-xyz", true).startsWith("theme:not-found:"))
+
+    # @split, @tab, @ext, @help
+    assertTrue(app.handleInputLine("@split h", true).startsWith("split:"))
+    assertTrue(app.handleInputLine("@split v", true).startsWith("split:"))
+    assertTrue(app.handleInputLine("@tab bash", true).startsWith("tab:"))
+    assertTrue(app.handleInputLine("@ext", true).contains("youtube-preview"))
+    helpOut = app.handleInputLine("@help", true)
+    assertTrue(helpOut.contains("@config"))
+    assertTrue(helpOut.contains("@calc"))
+
+    # Sample plugin @calc and @sysinfo execute inside JavaScriptCore FTL
+    calcRes = app.handleInputLine("@calc (12 + 8) * 3", true)
+    assertTrue(calcRes.contains("\"value\":60"))
+    sysRes = app.handleInputLine("@sysinfo", true)
+    assertTrue(sysRes.contains("sysinfo-command"))
+
+    # Scaffold + install + invoke + remove a brand-new third-party @command plugin
+    tmpBase = path.join(file.tempDir(), "upterm_plug_e2e")
+    srcPlug = path.join(tmpBase, "src-hello")
+    instRoot = path.join(tmpBase, "installed")
+    if !file.exists(tmpBase) { file.mkdir(tmpBase) }
+    pm = PluginManager(instRoot)
+    assertTrue(pm.scaffoldPlugin(srcPlug, "hello-plug", "hello"))
+    assertTrue(pm.installFromDir(srcPlug, app.extensions, app.atCommands))
+    assertTrue(app.atCommands.has("hello"))
+    plugOut = pm.invokePluginCommand("hello", "world", app.extensions)
+    assertTrue(plugOut.contains("\"command\":\"hello\""))
+    assertTrue(plugOut.contains("\"args\":\"world\""))
+    assertTrue(pm.removePlugin("hello-plug", app.extensions, app.atCommands))
+    assertFalse(app.atCommands.has("hello"))
+    assertFalse(pm.removePlugin("missing", app.extensions, app.atCommands))
+
+    app.shutdown()
+}
+
+test "local lightweight LLM agent consent flow, cd/run/keybind control, guardrail block, and blue pulsing gradient aura" {
+    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    app.openNewTab("sh", "/tmp", false)
+    pid = app.workspace.activePaneId()
+
+    # Unknown @ question triggers local lightweight neutral LLM install consent prompt
+    ask1 = app.handleInputLine("@ 현재 폴더 파일 목록 보여줘", true)
+    assertEq(app.agent.consentStatus, AgentConsentStatus.AwaitingApproval)
+    assertTrue(ask1.contains("gemma3:1b"))
+    assertTrue(app.agent.selectModel("phi4-mini"))
+    assertTrue(app.agent.selectModel("gemma3:1b"))
+    assertFalse(app.agent.selectModel("nonexistent-model"))
+
+    # User declines -> cancels cleanly
+    decMsg = app.handleInputLine("@agent decline", true)
+    assertEq(app.agent.consentStatus, AgentConsentStatus.Declined)
+    assertTrue(len(decMsg) > 0)
+
+    # User asks again and approves install -> agent activates & operates terminal with blue pulsing gradient border
+    app.handleInputLine("@ cd /var/tmp", true)
+    assertEq(app.agent.consentStatus, AgentConsentStatus.AwaitingApproval)
+    cdOut = app.handleInputLine("@agent approve", true)
+    assertEq(app.agent.consentStatus, AgentConsentStatus.Ready)
+    assertTrue(cdOut.contains("[agent:cd] /var/tmp"))
+    assertEq(app.sessions[pid].cwd, "/var/tmp")
+    assertTrue(app.agent.operating)
+
+    # While agent is operating, UI renders the blue translucent gradient pulsing border with 0 design violations
+    htmlAura = app.renderHtml()
+    assertTrue(htmlAura.contains("upterm-agent-aura"))
+    assertTrue(htmlAura.contains("upterm-agent-pulse"))
+    assertEq(len(app.driver.auditDesignCompliance()), 0)
+
+    # Agent can trigger keybindings (split pane) and safe run (tail -f), while guardrail blocks rm -rf
+    kbOut = app.handleInputLine("@ 화면 오른쪽으로 분할해줘", true)
+    assertTrue(kbOut.contains("[agent:keybind] pane:splitRight"))
+    assertEq(len(app.workspace.paneIdsInActiveTab()), 2)
+
+    safeRun = app.handleInputLine("@ run tail -f /var/log/syslog", true)
+    assertTrue(safeRun.contains("[agent:run] tail -f /var/log/syslog"))
+
+    blockedRun = app.handleInputLine("@ run rm -rf /tmp/danger", true)
+    assertTrue(blockedRun.contains("[GUARDRAIL BLOCKED]"))
+
+    # Stopping agent removes pulsing blue border
+    assertEq(app.handleInputLine("@agent stop", true), "agent:stopped")
+    assertFalse(app.agent.operating)
+    assertFalse(app.renderHtml().contains("id=\"upterm-agent-aura\""))
+
+    app.shutdown()
+}
+
+test "ephemeral in-memory LLM session context: 5s time hinting, byte cutoff, keybind tracking, and pane-close cleanup" {
+    # 1. Verify SessionContextMemory directly with deterministic timestamps
+    mem = SessionContextMemory("pane-1", 1000, 260)
+    # Disabled before LLM is active -> records nothing
+    assertFalse(mem.recordInput("echo ignored", 1500))
+    assertEq(mem.formatForAgent(), "")
+
+    # Enable when LLM becomes active -> emits initial [TIME +00:00]
+    mem.setEnabled(true, 1000)
+    assertTrue(mem.recordInput("cd /workspace", 1200))
+    assertTrue(mem.recordKeybind("pane:splitRight", 2500))
+    assertTrue(mem.recordCwd("/workspace", 3000))
+    # Crossing 5-second boundary inserts [TIME +00:05]
+    assertTrue(mem.recordInput("up test", 6100))
+    assertTrue(mem.recordOutput("all passed", 7200))
+    # Crossing 10-second boundary inserts [TIME +00:10]
+    assertTrue(mem.recordTimeHintIfDue(11500))
+    assertEq(formatRelTimeHint(65000), "[TIME +01:05]")
+
+    ctx1 = mem.formatForAgent()
+    assertTrue(ctx1.contains("[TIME +00:00]"))
+    assertTrue(ctx1.contains("[TIME +00:05]"))
+    assertTrue(ctx1.contains("[TIME +00:10]"))
+    assertTrue(ctx1.contains("[keybind] pane:splitRight"))
+
+    # 2. Cutoff when context grows beyond maxBytes (260B) or single entry > maxEntryBytes
+    bigStr = "x".repeat(600)
+    assertTrue(mem.recordOutput(bigStr, 16200))
+    assertTrue(mem.recordInput("final-cmd", 21300))
+    ctxCut = mem.formatForAgent()
+    assertTrue(mem.truncatedCount > 0)
+    assertTrue(ctxCut.contains("[CONTEXT CUTOFF:"))
+    assertTrue(ctxCut.contains("final-cmd"))
+
+    # 3. Clear on session end
+    mem.clearAll()
+    assertEq(mem.totalBytes, 0)
+    assertEq(mem.formatForAgent(), "")
+
+    # 4. Verify integration inside UptermApp + 45 built-in themes + session memory passed to agent
+    app = UptermApp("/home/user/Desktop/upkit/native", "/home/user/Desktop/upterm/extensions")
+    assertGe(len(app.themes.listIds()), 45)
+    assertTrue(app.themes.has("brogrammer"))
+    assertTrue(app.themes.has("kanagawa"))
+    assertTrue(app.themes.has("rose-pine"))
+    assertTrue(app.themes.has("vesper"))
+    assertTrue(app.themes.has("everforest-dark"))
+
+    app.openNewTab("sh", "/tmp", false)
+    pid = app.workspace.activePaneId()
+    app.handleInputLine("@ 현재 작업 정리해줘", true)
+    app.handleInputLine("@agent approve", true)
+    assertTrue(app.sessionMemories[pid].enabled)
+    app.sendCommand("git status")
+    app.dispatchAction("palette:toggle")
+    histReply = app.handleInputLine("@ 방금 뭐 했어?", true)
+    assertTrue(histReply.contains("[input] git status"))
+    assertTrue(histReply.contains("[keybind] palette:toggle"))
+
+    # Closing pane destroys ephemeral session memory immediately
+    app.closePane(pid)
+    assertFalse(app.sessionMemories.has(pid))
+    app.shutdown()
+}
