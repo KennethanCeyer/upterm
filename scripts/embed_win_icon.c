@@ -48,6 +48,24 @@ static wchar_t* to_wide(const char* s) {
     return w;
 }
 
+static int patch_pe_gui_subsystem(const char* path) {
+    FILE* f = fopen(path, "r+b");
+    if (!f) return 0;
+    uint8_t dos[64];
+    if (fread(dos, 1, 64, f) != 64 || dos[0] != 'M' || dos[1] != 'Z') { fclose(f); return 0; }
+    uint32_t pe_off = (uint32_t)dos[60] | ((uint32_t)dos[61] << 8) | ((uint32_t)dos[62] << 16) | ((uint32_t)dos[63] << 24);
+    if (fseek(f, (long)pe_off, SEEK_SET) != 0) { fclose(f); return 0; }
+    uint8_t sig[4];
+    if (fread(sig, 1, 4, f) != 4 || sig[0] != 'P' || sig[1] != 'E' || sig[2] != 0 || sig[3] != 0) { fclose(f); return 0; }
+    /* Optional header starts at pe_off + 24; Subsystem (WORD) is at optional header offset 68. */
+    long sub_off = (long)pe_off + 24 + 68;
+    if (fseek(f, sub_off, SEEK_SET) != 0) { fclose(f); return 0; }
+    uint16_t gui_sub = 2; /* IMAGE_SUBSYSTEM_WINDOWS_GUI */
+    int ok = (fwrite(&gui_sub, 1, 2, f) == 2);
+    fclose(f);
+    return ok;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && strcmp(argv[1], "--check") == 0) {
         wchar_t* wexe = to_wide(argv[2]);
@@ -165,6 +183,10 @@ int main(int argc, char** argv) {
     uint16_t icount = hdr->count;
     free(grp);
     free(buf);
-    printf("embedded %u icon sizes%s into %s\n", (unsigned)icount, embedded_manifest ? " + asInvoker manifest" : "", argv[1]);
+    int gui_ok = patch_pe_gui_subsystem(argv[1]);
+    printf("embedded %u icon sizes%s%s into %s\n", (unsigned)icount,
+           embedded_manifest ? " + asInvoker manifest" : "",
+           gui_ok ? " + GUI subsystem" : "",
+           argv[1]);
     return 0;
 }
