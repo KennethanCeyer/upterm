@@ -35,11 +35,13 @@
 
 | Action | Shortcut | Notes |
 | --- | --- | --- |
-| Activate inline `@` mode | Type `@` as the first non-whitespace character | Runs directly at the cursor with live ghost auto-suggestion and cursor-anchored IntelliSense popup |
-| Navigate `@` suggestions | `Up Arrow` / `Down Arrow` | Moves selection across `@config`, `@theme <id>`, `@split`, `@tab`, `@agent`, and `@ <question>` |
+| Activate inline `@` mode | Type `@` as the first non-whitespace character | Runs as an overlay above the terminal without advancing the underlying shell line |
+| Navigate `@` suggestions | `Up Arrow` / `Down Arrow` | Moves selection across `@agent`, `@agent config`, `@config`, `@theme <id>`, `@split`, `@tab`, and `@ <question>` |
 | Accept `@` suggestion | `Tab` or `Right Arrow` | Completes the highlighted command or theme name inline at the cursor |
-| Run `@` command | `Enter` | Executes the inline `@` command (`@theme brogrammer`, `@config`, `@agent approve`, `@ <question>`) |
-| Cancel inline `@` mode | `Esc` or `Backspace` past `@` | Returns immediately to normal shell input |
+| Run `@` command | `Enter` | Executes the inline `@` command and clears `@...` cleanly without sending Enter to the shell |
+| Activate Local LLM Agent | `@agent` or `@ <question>` | Opens the interactive model selector (`gemma3:1b`, `gemma3:4b`, `llama3.2:1b`, `llama3.2:3b`, `phi4-mini`) and responsibility terms |
+| Configure Agent Guardrails | `@agent config` | Toggles force/recursive block, database drop block, external network block, and execution permissions |
+| Cancel inline `@` or HUD | `Esc` or `Backspace` past `@` | Dismisses inline `@`, consent modal, config dialog, or streaming agent HUD |
 
 ## Search, Fuzzy History, Auto-Suggestion, and Links
 
