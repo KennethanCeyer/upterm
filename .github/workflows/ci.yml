@@ -39,6 +39,13 @@ jobs:
           rm -rf /tmp/up-main
           up version
 
+      - name: Install upx sandbox runtime
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/KennethanCeyer/upx/releases/download/vm-v0.1.0/upx-vm-linux-x86_64 -o "$HOME/.local/bin/upx"
+          chmod +x "$HOME/.local/bin/upx"
+          upx version
+
       - name: Install upkit sibling dependency
         run: git clone --depth 1 --branch main https://github.com/KennethanCeyer/upkit.git ../upkit
 
