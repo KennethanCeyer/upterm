@@ -126,12 +126,12 @@ Type multibyte [IME](https://en.wikipedia.org/wiki/Input_method) scripts such as
 ## Guides
 
 - [User & Architecture Guide](./docs/GUIDE.md): shells, split views, inline media lightbox, and settings
-- [Extensions Guide](./docs/EXTENSIONS.md): extension hooks and built-in previews
-- [Plugin Developer Guidelines](./docs/PLUGIN_GUIDELINES.md): building and installing `@` command plugins
+- [Extensions Guide](./docs/EXTENSIONS.md): sandboxed `.up` (`upx`) & JS extension hooks and built-in previews
+- [Plugin Developer Guidelines](./docs/PLUGIN_GUIDELINES.md): building and installing sandboxed `.up` (`upx`) & JS `@` command plugins
 - [Keyboard Shortcuts](./docs/SHORTCUTS.md): default shortcuts for macOS, Windows, and Linux
 
 > [!WARNING]
-> **Review agent commands and third-party plugins before running them.** Local LLM suggestions and heuristic safety guardrails are best-effort and cannot guarantee blocking every destructive command. Avoid invoking `@` on panes containing secrets or credentials, and inspect third-party JavaScript plugins before installation.
+> **Review agent commands and third-party plugins before running them.** Local LLM suggestions and heuristic safety guardrails are best-effort and cannot guarantee blocking every destructive command. Avoid invoking `@` on panes containing secrets or credentials, and inspect third-party plugins before installation.
 
 ## License
 

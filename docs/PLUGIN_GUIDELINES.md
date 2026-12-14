@@ -17,7 +17,7 @@ Installed plugins live in one folder per plugin under the standard OS configurat
 
 ## 2. Manifest Schema (`manifest.json`)
 
-Every plugin directory contains a `manifest.json` file alongside its JavaScript entry point.
+Every plugin directory contains a `manifest.json` file alongside its `.up` entry point (legacy `.js` entry points remain supported).
 
 ```json
 {
@@ -25,7 +25,8 @@ Every plugin directory contains a `manifest.json` file alongside its JavaScript 
   "name": "My Team Tools",
   "version": "1.0.0",
   "description": "Adds custom @deploycheck command and output cards.",
-  "entry": "index.js",
+  "runtime": "upx",
+  "entry": "index.up",
   "hooks": ["onOutput"],
   "commands": [
     {
@@ -44,32 +45,39 @@ Follow three rules when authoring manifests:
 2. Choose lowercase single-word names for `commands[].name` that do not collide with built-in `@` commands (`config`, `theme`, `themes`, `split`, `tab`, `attach`, `ext`, `plugin`, `agent`, `help`).
 3. Declare only the minimum permissions your plugin actually uses (`commands`, `render.inline`, `terminal.read`, `network.oembed`).
 
-## 3. JavaScript Entry Point
+## 3. Sandboxed `.up` Entry Point (Recommended)
 
-Plugins run inside `upkit`'s embedded JavaScript runtime (in-process JavaScriptCore FTL JIT on Linux and macOS, with V8 worker fallback). The host injects the global `upterm` object before evaluating your script.
+Native `.up` plugins execute inside `upx run --sandbox --max-steps 50000`, which isolates privileged OS/file imports and bounds execution steps. Implement hook functions (`onOutput(text: str) -> str`, `onPaste(text: str) -> str`) returning a JSON array string of blocks, and `onCommand(cmdId: str, argJson: str) -> str` returning a JSON response string:
 
-```javascript
-upterm.registerExtension('my-team-tools', {
-  onOutput(payload) {
-    return [];
-  }
-});
+```up
+func onOutput(text: str) -> str {
+    return "[]"
+}
 
-upterm.registerCommand('my-team-tools', 'deploycheck', 'Check deployment', (ctx) => {
-  const env = (ctx && ctx.args ? ctx.args : 'staging').trim();
-  return { ok: true, env: env, status: 'healthy' };
-});
+func onCommand(cmdId: str, argJson: str) -> str {
+    if cmdId == "deploycheck" {
+        return "{\"ok\":true,\"status\":\"healthy\"}"
+    }
+    return "{\"ok\":false,\"error\":\"command not found\"}"
+}
 ```
 
-Command handlers return a string or a JSON-serializable object. Any uncaught exception is isolated by `ExtensionHost` and recorded in `lastError` without interrupting the active terminal session.
+### Legacy JavaScript Compatibility
+
+Existing `.js` plugins (`"entry": "index.js"`) continue to run inside `upkit`'s embedded JavaScript runtime (in-process JavaScriptCore FTL JIT on Linux and macOS, with V8 worker fallback) using `upterm.registerExtension(...)` and `upterm.registerCommand(...)`.
+
+In both runtimes, uncaught errors are isolated by `ExtensionHost` and recorded in `lastError` without interrupting the active terminal session.
 
 ## 4. Scaffolding, Installing, and Removing Plugins
 
-You can generate a starter template or install an existing plugin directory from the CLI or from inside the terminal:
+You can generate a starter `.up` plugin template or install an existing plugin directory from the CLI or from inside the terminal:
 
 ```bash
-# Scaffold a starter @command plugin
+# Scaffold a starter sandboxed .up @command plugin
 ./upterm --plugin-scaffold ./my-plugin my-plugin hello
+
+# Static type-check your plugin before installing
+upx check ./my-plugin/index.up
 
 # Install a plugin directory into the user plugin store
 ./upterm --plugin-install ./my-plugin
@@ -85,6 +93,7 @@ To unload a plugin and unregister its `@` commands, call `PluginManager.removePl
 
 Before sharing a plugin with other developers, verify the following points:
 
-- Validate `ctx.args` before passing values to external commands or evaluators.
-- Keep `onOutput` handlers fast (under 1 ms) since they execute on live terminal output chunks.
-- Reference the built-in examples at [extensions/sysinfo-command/index.js](../extensions/sysinfo-command/index.js) and [extensions/youtube-preview/index.js](../extensions/youtube-preview/index.js) for tested patterns.
+- Run `upx check` on your `.up` entry file to verify strict static types.
+- Validate command arguments before parsing or formatting output.
+- Keep `onOutput` handlers fast and well within the `50000`-step sandbox budget since they execute on live terminal output chunks.
+- Reference the built-in examples at [extensions/sysinfo-command/index.up](../extensions/sysinfo-command/index.up) and [extensions/youtube-preview/index.up](../extensions/youtube-preview/index.up) for tested patterns.

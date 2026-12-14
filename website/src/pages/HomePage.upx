@@ -32,8 +32,8 @@ const FEATURES = [
     },
     {
         icon: "ri-plug-line",
-        title: "Native IME & JS @ Command Plugins",
-        text: "Compose Korean, Japanese, and Chinese inline at the cursor with native preedit underlines, and extend @ commands or output cards using fault-isolated JavaScript plugins."
+        title: "Native IME & Sandboxed .up Plugins",
+        text: "Compose Korean, Japanese, and Chinese inline at the cursor with native preedit underlines, and extend @ commands or output cards using sandboxed .up (upx) and JS plugins."
     }
 ]
 
@@ -62,7 +62,7 @@ export func HomePage({ navigate, theme }) {
                         <p className="section-eyebrow">Built on upkit in Pure up</p>
                         <h1 className="hero-title">Minimalist native terminal.<br />Built for flow.</h1>
                         <p className="hero-desc">
-                            A cross-platform desktop terminal with nested split panes, 88 live themes, inline media lightbox, an opt-in local LLM agent with safety guardrails, native IME composition, and JS @ command plugins.
+                            A cross-platform desktop terminal with nested split panes, 88 live themes, inline media lightbox, an opt-in local LLM agent with safety guardrails, native IME composition, and sandboxed .up (upx) & JS plugins.
                         </p>
                         <div className="btn-row">
                             <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
@@ -148,10 +148,7 @@ export func HomePage({ navigate, theme }) {
         <section className="section">
             <div className="container">
                 <p className="section-eyebrow">Capabilities</p>
-                <h2 className="section-title">Everything a modern desktop terminal needs</h2>
-                <p className="section-lead">
-                    Designed around low visual clutter, fast native rendering, deterministic keyboard workflows, and opt-in local intelligence.
-                </p>
+                <h2 className="section-title">Built for daily terminal work</h2>
                 <div className="feature-grid">
                     {FEATURES.map((f) => <div key={f.title} className="feature-item">
                         <i className={f.icon + " feature-icon"} aria-hidden="true" />
@@ -165,10 +162,7 @@ export func HomePage({ navigate, theme }) {
         <section className="section section-muted">
             <div className="container">
                 <p className="section-eyebrow">Interactive Preview</p>
-                <h2 className="section-title">Try split panes, monochrome themes, and @ commands</h2>
-                <p className="section-lead">
-                    Switch layouts, profiles, and palettes below, test inline media lightbox previews, or verify how guardrailEvaluate intercepts destructive commands.
-                </p>
+                <h2 className="section-title">Try split panes, themes, and @ commands</h2>
                 <TerminalSimulator compact={true} />
                 <div style={{ marginTop: "24px" }}>
                     <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
@@ -182,7 +176,7 @@ export func HomePage({ navigate, theme }) {
         <section className="section">
             <div className="container">
                 <p className="section-eyebrow">Documentation</p>
-                <h2 className="section-title">Explore architecture, guardrails, and plugins</h2>
+                <h2 className="section-title">Architecture, guardrails, and plugins</h2>
                 <div className="feature-grid">
                     <a href="/docs/quick-start" className="feature-item" onClick={(e) => go(e, "/docs/quick-start")}>
                         <i className="ri-compass-3-line feature-icon" aria-hidden="true" />
@@ -196,8 +190,8 @@ export func HomePage({ navigate, theme }) {
                     </a>
                     <a href="/docs/plugins-and-shortcuts" className="feature-item" onClick={(e) => go(e, "/docs/plugins-and-shortcuts")}>
                         <i className="ri-keyboard-box-line feature-icon" aria-hidden="true" />
-                        <h3 className="feature-title">JS Plugin API & Shortcuts</h3>
-                        <p className="feature-text">Author custom @ commands in JavaScriptCore / V8 and look up every workspace and editor keyboard binding.</p>
+                        <h3 className="feature-title">Plugin API & Shortcuts</h3>
+                        <p className="feature-text">Author custom @ commands with sandboxed .up (upx) or JS plugins and look up every workspace keyboard binding.</p>
                     </a>
                 </div>
             </div>

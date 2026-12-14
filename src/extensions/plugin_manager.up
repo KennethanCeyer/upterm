@@ -145,10 +145,38 @@ class PluginManager {
     func scaffoldPlugin(targetDir: str, pluginId: str, cmdName: str) -> bool {
         if !file.exists(targetDir) { file.mkdir(targetDir) }
         q = "\""
-        manifest = "{\n  " + q + "id" + q + ": " + q + pluginId + q + ",\n  " + q + "name" + q + ": " + q + pluginId + q + ",\n  " + q + "version" + q + ": " + q + "0.1.0" + q + ",\n  " + q + "description" + q + ": " + q + "Custom upterm plugin" + q + ",\n  " + q + "entry" + q + ": " + q + "index.js" + q + ",\n  " + q + "hooks" + q + ": [" + q + "onOutput" + q + "],\n  " + q + "commands" + q + ": [{ " + q + "name" + q + ": " + q + cmdName + q + ", " + q + "usage" + q + ": " + q + "@" + cmdName + " <args>" + q + ", " + q + "description" + q + ": " + q + "Run " + cmdName + q + " }],\n  " + q + "permissions" + q + ": [" + q + "render.inline" + q + ", " + q + "commands" + q + "]\n}\n"
-        jsCode = "upterm.registerExtension('" + pluginId + "', {\n  onOutput(payload) { return []; }\n});\nupterm.registerCommand('" + pluginId + "', '" + cmdName + "', 'Run @" + cmdName + "', (ctx) => {\n  return { ok: true, command: '" + cmdName + "', args: ctx.args || '' };\n});\n"
+        manifest = "{\n  " + q + "id" + q + ": " + q + pluginId + q + ",\n  " + q + "name" + q + ": " + q + pluginId + q + ",\n  " + q + "version" + q + ": " + q + "0.1.0" + q + ",\n  " + q + "description" + q + ": " + q + "Custom upterm plugin" + q + ",\n  " + q + "runtime" + q + ": " + q + "upx" + q + ",\n  " + q + "entry" + q + ": " + q + "index.up" + q + ",\n  " + q + "hooks" + q + ": [" + q + "onOutput" + q + "],\n  " + q + "commands" + q + ": [{ " + q + "name" + q + ": " + q + cmdName + q + ", " + q + "usage" + q + ": " + q + "@" + cmdName + " <args>" + q + ", " + q + "description" + q + ": " + q + "Run " + cmdName + q + " }],\n  " + q + "permissions" + q + ": [" + q + "render.inline" + q + ", " + q + "commands" + q + "]\n}\n"
+        upCode = "# Custom upterm sandboxed .up plugin\n\n" +
+            "func charAt(s: str, i: int) -> str {\n    return s.slice(i, i + 1)\n}\n\n" +
+            "func extractJsonStr(raw: str, key: str) -> str {\n" +
+            "    needle = \"\\\"\" + key + \"\\\"\"\n" +
+            "    idx = raw.indexOf(needle)\n" +
+            "    if idx < 0 { return \"\" }\n" +
+            "    p = idx + len(needle)\n" +
+            "    n = len(raw)\n" +
+            "    while p < n && (charAt(raw, p) == \" \" || charAt(raw, p) == \":\" || charAt(raw, p) == \"\\t\") { p += 1 }\n" +
+            "    if p >= n || charAt(raw, p) != \"\\\"\" { return \"\" }\n" +
+            "    p += 1\n" +
+            "    out = \"\"\n" +
+            "    while p < n {\n" +
+            "        ch = charAt(raw, p)\n" +
+            "        if ch == \"\\\\\" && p + 1 < n { out += charAt(raw, p + 1); p += 2; continue }\n" +
+            "        if ch == \"\\\"\" { break }\n" +
+            "        out += ch\n" +
+            "        p += 1\n" +
+            "    }\n" +
+            "    return out\n" +
+            "}\n\n" +
+            "func onOutput(text: str) -> str {\n    return \"[]\"\n}\n\n" +
+            "func onCommand(cmdId: str, argJson: str) -> str {\n" +
+            "    if cmdId == \"" + cmdName + "\" {\n" +
+            "        args = extractJsonStr(argJson, \"args\")\n" +
+            "        return \"{\\\"ok\\\":true,\\\"command\\\":\\\"" + cmdName + "\\\",\\\"args\\\":\\\"\" + args + \"\\\"}\"\n" +
+            "    }\n" +
+            "    return \"{\\\"ok\\\":false,\\\"error\\\":\\\"command not found\\\"}\"\n" +
+            "}\n"
         file.writeAll(path.join(targetDir, "manifest.json"), manifest)
-        file.writeAll(path.join(targetDir, "index.js"), jsCode)
+        file.writeAll(path.join(targetDir, "index.up"), upCode)
         return true
     }
 }

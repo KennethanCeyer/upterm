@@ -3,7 +3,8 @@
   "name": "YouTube Inline Preview",
   "version": "1.0.0",
   "description": "Detects YouTube URLs in terminal output or pasted text and renders an expandable inline player card.",
-  "entry": "index.js",
+  "runtime": "upx",
+  "entry": "index.up",
   "hooks": ["onOutput", "onPaste"],
   "permissions": ["render.inline", "terminal.read", "commands"]
 }

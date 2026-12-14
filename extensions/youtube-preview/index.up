@@ -1,0 +1,228 @@
+# upterm built-in extension: YouTube Inline Preview (sandboxed .up via upx)
+
+func charAt(s: str, i: int) -> str {
+    return s.slice(i, i + 1)
+}
+
+func subStr(s: str, a: int, b: int) -> str {
+    return s.slice(a, b)
+}
+
+func jsonEscape(s: str) -> str {
+    out = ""
+    for i in range(len(s)) {
+        ch = charAt(s, i)
+        if ch == "\\" { out += "\\\\" }
+        else if ch == "\"" { out += "\\\"" }
+        else if ch == "\n" { out += "\\n" }
+        else if ch == "\r" { out += "\\r" }
+        else if ch == "\t" { out += "\\t" }
+        else { out += ch }
+    }
+    return out
+}
+
+func extractJsonStr(raw: str, key: str) -> str {
+    needle = "\"" + key + "\""
+    idx = raw.indexOf(needle)
+    if idx < 0 { return "" }
+    p = idx + len(needle)
+    n = len(raw)
+    while p < n && (charAt(raw, p) == " " || charAt(raw, p) == ":" || charAt(raw, p) == "\t") {
+        p += 1
+    }
+    if p >= n || charAt(raw, p) != "\"" { return "" }
+    p += 1
+    out = ""
+    while p < n {
+        ch = charAt(raw, p)
+        if ch == "\\" && p + 1 < n {
+            nx = charAt(raw, p + 1)
+            if nx == "n" { out += "\n" }
+            else if nx == "r" { out += "\r" }
+            else if nx == "t" { out += "\t" }
+            else { out += nx }
+            p += 2
+            continue
+        }
+        if ch == "\"" { break }
+        out += ch
+        p += 1
+    }
+    return out
+}
+
+func isDigit(ch: str) -> bool {
+    return len(ch) == 1 && ch >= "0" && ch <= "9"
+}
+
+func isIdChar(ch: str) -> bool {
+    if len(ch) != 1 { return false }
+    if ch >= "a" && ch <= "z" { return true }
+    if ch >= "A" && ch <= "Z" { return true }
+    if ch >= "0" && ch <= "9" { return true }
+    return ch == "_" || ch == "-"
+}
+
+func isUrlStop(ch: str) -> bool {
+    return ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == "\"" || ch == "'" || ch == "<" || ch == ">"
+}
+
+func isValidVideoId(s: str) -> bool {
+    if len(s) != 11 { return false }
+    for i in range(11) {
+        if !isIdChar(charAt(s, i)) { return false }
+    }
+    return true
+}
+
+func parseTimestampSeconds(raw: str) -> int {
+    if raw == "" { return 0 }
+    allDigits = true
+    for i in range(len(raw)) {
+        if !isDigit(charAt(raw, i)) {
+            allDigits = false
+            break
+        }
+    }
+    if allDigits { return int(raw) }
+    total = 0
+    cur = ""
+    for i in range(len(raw)) {
+        ch = charAt(raw, i)
+        if isDigit(ch) {
+            cur += ch
+        } else if cur != "" {
+            val = int(cur)
+            if ch == "h" { total += val * 3600 }
+            else if ch == "m" { total += val * 60 }
+            else if ch == "s" { total += val }
+            cur = ""
+        }
+    }
+    return total
+}
+
+func queryParamValue(url: str, key: str) -> str {
+    qIdx = url.indexOf("?")
+    if qIdx < 0 { return "" }
+    query = subStr(url, qIdx + 1, len(url))
+    hashIdx = query.indexOf("#")
+    if hashIdx >= 0 { query = subStr(query, 0, hashIdx) }
+    parts = query.split("&")
+    prefix = key + "="
+    for i in range(len(parts)) {
+        part = parts[i]
+        if part.startsWith(prefix) {
+            return subStr(part, len(prefix), len(part))
+        }
+    }
+    return ""
+}
+
+func extractYouTubeBlocks(text: str) -> str {
+    if text == "" { return "[]" }
+    n = len(text)
+    pos = 0
+    seen = Map<str, bool>()
+    items = list<str>()
+
+    while pos < n {
+        rem = subStr(text, pos, n)
+        h1 = rem.indexOf("https://")
+        h2 = rem.indexOf("http://")
+        rel = -1
+        if h1 >= 0 && h2 >= 0 {
+            if h1 < h2 { rel = h1 } else { rel = h2 }
+        } else if h1 >= 0 {
+            rel = h1
+        } else if h2 >= 0 {
+            rel = h2
+        }
+        if rel < 0 { break }
+        start = pos + rel
+        end = start
+        while end < n && !isUrlStop(charAt(text, end)) {
+            end += 1
+        }
+        fullUrl = subStr(text, start, end)
+        pos = end
+
+        afterScheme = ""
+        if fullUrl.startsWith("https://") { afterScheme = subStr(fullUrl, 8, len(fullUrl)) }
+        else if fullUrl.startsWith("http://") { afterScheme = subStr(fullUrl, 7, len(fullUrl)) }
+        else { continue }
+
+        if afterScheme.startsWith("www.") { afterScheme = subStr(afterScheme, 4, len(afterScheme)) }
+        else if afterScheme.startsWith("m.") { afterScheme = subStr(afterScheme, 2, len(afterScheme)) }
+
+        videoId = ""
+        if afterScheme.startsWith("youtu.be/") {
+            rest = subStr(afterScheme, 9, len(afterScheme))
+            if len(rest) >= 11 {
+                cand = subStr(rest, 0, 11)
+                if isValidVideoId(cand) { videoId = cand }
+            }
+        } else if afterScheme.startsWith("youtube.com/shorts/") {
+            rest = subStr(afterScheme, 19, len(afterScheme))
+            if len(rest) >= 11 {
+                cand = subStr(rest, 0, 11)
+                if isValidVideoId(cand) { videoId = cand }
+            }
+        } else if afterScheme.startsWith("youtube.com/live/") {
+            rest = subStr(afterScheme, 17, len(afterScheme))
+            if len(rest) >= 11 {
+                cand = subStr(rest, 0, 11)
+                if isValidVideoId(cand) { videoId = cand }
+            }
+        } else if afterScheme.startsWith("youtube.com/watch?") {
+            v = queryParamValue(fullUrl, "v")
+            if isValidVideoId(v) { videoId = v }
+        }
+
+        if videoId == "" || seen.has(videoId) { continue }
+        seen[videoId] = true
+
+        tRaw = queryParamValue(fullUrl, "t")
+        if tRaw == "" { tRaw = queryParamValue(fullUrl, "start") }
+        startSec = parseTimestampSeconds(tRaw)
+
+        startParam = ""
+        subtitle = "Inline expandable YouTube preview"
+        if startSec > 0 {
+            startParam = "?start=" + str(startSec)
+            subtitle = "Starts at " + str(startSec) + "s"
+        }
+
+        embedUrl = "https://www.youtube-nocookie.com/embed/" + videoId + startParam
+        thumbUrl = "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg"
+        obj = "{" +
+            "\"kind\":\"youtube\"," +
+            "\"title\":\"YouTube Video (" + videoId + ")\"," +
+            "\"subtitle\":\"" + subtitle + "\"," +
+            "\"url\":\"" + jsonEscape(fullUrl) + "\"," +
+            "\"videoId\":\"" + videoId + "\"," +
+            "\"startSec\":" + str(startSec) + "," +
+            "\"embedUrl\":\"" + embedUrl + "\"," +
+            "\"thumbnailUrl\":\"" + thumbUrl + "\"" +
+            "}"
+        items.push(obj)
+    }
+
+    return "[" + items.join(",") + "]"
+}
+
+func onOutput(text: str) -> str {
+    return extractYouTubeBlocks(text)
+}
+
+func onPaste(text: str) -> str {
+    return extractYouTubeBlocks(text)
+}
+
+func onCommand(cmdId: str, argJson: str) -> str {
+    if cmdId == "parse" {
+        return extractYouTubeBlocks(extractJsonStr(argJson, "url"))
+    }
+    return "{\"ok\":false,\"error\":\"command not found\"}"
+}

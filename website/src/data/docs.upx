@@ -40,7 +40,7 @@ export const DOC_CHAPTERS = [
                         ["src/pty/session.up", "Non-blocking PTY session wrapper linking forkpty and ConPTY streams to VtEmulator"],
                         ["src/workspace/manager.up", "Multi-tab state and recursive horizontal/vertical split-pane layout tree"],
                         ["src/media/inline_media.up", "Inline image rendering, hover previews, OSC 1337 attachments, and 25% to 400% zoom lightbox"],
-                        ["src/commands/at_commands.up", "Inline @ router for built-in commands, theme switching, JS plugins, and local agent fallback"],
+                        ["src/commands/at_commands.up", "Inline @ router for built-in commands, theme switching, sandboxed .up (upx) & JS plugins, and local agent fallback"],
                         ["src/agent/guardrail.up", "Context-aware safety guardrail and volatile RAM-only session memory for local LLM runs"]
                     ]
                 }
@@ -136,7 +136,7 @@ export const DOC_CHAPTERS = [
                         ["@ <question>", "Ask the active local LLM agent to explain output or suggest a safe shell command"],
                         ["@theme <id>", "Switch to any built-in theme or custom .colortheme file immediately"],
                         ["@split / @tab", "Create split panes or open new shell tabs directly from the keyboard"],
-                        ["@plugin install <dir>", "Install and register a local JavaScript @ command plugin"]
+                        ["@plugin install <dir>", "Install and register a local sandboxed .up (upx) or JS @ command plugin"]
                     ]
                 }
             },
@@ -197,24 +197,24 @@ export const DOC_CHAPTERS = [
     {
         slug: "plugins-and-shortcuts",
         group: "Reference",
-        title: "JS Plugin API & Keyboard Shortcuts",
-        description: "Extend upterm with fault-isolated JavaScript event hooks and custom @ commands, and reference every built-in keyboard shortcut.",
+        title: "Plugin API & Keyboard Shortcuts",
+        description: "Extend upterm with sandboxed .up (upx) and legacy JS event hooks and custom @ commands, and reference every built-in keyboard shortcut.",
         sections: [
             {
                 id: "plugin-manifest",
                 heading: "Plugin Manifest & Directories",
-                body: "Extensions run inside upkit's embedded JavaScript runtime (in-process JavaScriptCore FTL JIT on Linux and macOS, with V8 worker fallback on Windows). Place each plugin in its own directory containing manifest.json and a JS entry file under ~/.config/upterm/plugins/<id>/ (Linux), ~/Library/Application Support/upterm/plugins/<id>/ (macOS), or %APPDATA%\\upterm\\plugins\\<id>\\ (Windows).",
+                body: "Native .up extensions execute inside upx run --sandbox --max-steps 50000 with privileged imports blocked and bounded instruction budgets. Legacy .js plugins continue to run on upkit's embedded JavaScript runtime (JavaScriptCore FTL JIT on Linux/macOS, V8 worker on Windows). Place each plugin in its own directory containing manifest.json and index.up (or index.js) under ~/.config/upterm/plugins/<id>/ (Linux), ~/Library/Application Support/upterm/plugins/<id>/ (macOS), or %APPDATA%\\upterm\\plugins\\<id>\\ (Windows).",
                 codeTitle: "manifest.json",
                 codeLang: "json",
-                code: "{\n  \"id\": \"my-team-tools\",\n  \"name\": \"My Team Tools\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Adds custom @deploycheck command and output cards.\",\n  \"entry\": \"index.js\",\n  \"hooks\": [\"onOutput\"],\n  \"commands\": [\n    {\n      \"name\": \"deploycheck\",\n      \"usage\": \"@deploycheck <env>\",\n      \"description\": \"Inspect deployment status for the target environment.\"\n    }\n  ],\n  \"permissions\": [\"commands\", \"render.inline\"]\n}"
+                code: "{\n  \"id\": \"my-team-tools\",\n  \"name\": \"My Team Tools\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Adds custom @deploycheck command and output cards.\",\n  \"runtime\": \"upx\",\n  \"entry\": \"index.up\",\n  \"hooks\": [\"onOutput\"],\n  \"commands\": [\n    {\n      \"name\": \"deploycheck\",\n      \"usage\": \"@deploycheck <env>\",\n      \"description\": \"Inspect deployment status for the target environment.\"\n    }\n  ],\n  \"permissions\": [\"commands\", \"render.inline\"]\n}"
             },
             {
                 id: "plugin-api",
-                heading: "JavaScript Extension & @ Command API",
-                body: "The host injects the global upterm object before evaluating your script. Uncaught exceptions are isolated by ExtensionHost and stored in lastError without disrupting the live terminal session.",
-                codeTitle: "index.js",
-                codeLang: "js",
-                code: "upterm.registerExtension(\"my-team-tools\", {\n  onOutput(payload) {\n    return []\n  }\n})\n\nupterm.registerCommand(\"my-team-tools\", \"deploycheck\", \"Check deployment\", (ctx) => {\n  const env = (ctx && ctx.args ? ctx.args : \"staging\").trim()\n  return { ok: true, env: env, status: \"healthy\" }\n})"
+                heading: "Sandboxed .up (upx) & Legacy JS API",
+                body: "Implement onOutput(text: str) -> str, onPaste(text: str) -> str, and onCommand(cmdId: str, argJson: str) -> str in index.up. Uncaught runtime errors and step-budget limits are isolated by ExtensionHost and recorded in lastError without disrupting the live terminal session.",
+                codeTitle: "index.up",
+                codeLang: "up",
+                code: "func onOutput(text: str) -> str {\n    return \"[]\"\n}\n\nfunc onCommand(cmdId: str, argJson: str) -> str {\n    if cmdId == \"deploycheck\" {\n        return \"{\\\"ok\\\":true,\\\"status\\\":\\\"healthy\\\"}\"\n    }\n    return \"{\\\"ok\\\":false,\\\"error\\\":\\\"command not found\\\"}\"\n}"
             },
             {
                 id: "plugin-cli",

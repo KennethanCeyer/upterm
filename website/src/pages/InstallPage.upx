@@ -47,7 +47,7 @@ export func InstallPage({ navigate }) {
                         <span>macOS</span>
                     </h3>
                     <p>
-                        Uses native forkpty shells (zsh, bash, fish), native IME preedit composition, and in-process JavaScriptCore FTL JIT for extensions. Install via the one-line curl script or build from source.
+                        Uses native forkpty shells (zsh, bash, fish), native IME preedit composition, and sandboxed .up (upx) plus JavaScriptCore FTL extensions. Install via the one-line curl script or build from source.
                     </p>
                 </div>
                 <div className="platform-block">

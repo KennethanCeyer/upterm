@@ -1,0 +1,142 @@
+# upterm built-in extension: JSON Line Inspector (sandboxed .up via upx)
+
+func charAt(s: str, i: int) -> str {
+    return s.slice(i, i + 1)
+}
+
+func subStr(s: str, a: int, b: int) -> str {
+    return s.slice(a, b)
+}
+
+func jsonEscape(s: str) -> str {
+    out = ""
+    for i in range(len(s)) {
+        ch = charAt(s, i)
+        if ch == "\\" { out += "\\\\" }
+        else if ch == "\"" { out += "\\\"" }
+        else if ch == "\n" { out += "\\n" }
+        else if ch == "\r" { out += "\\r" }
+        else if ch == "\t" { out += "\\t" }
+        else { out += ch }
+    }
+    return out
+}
+
+func isWs(ch: str) -> bool {
+    return ch == " " || ch == "\t" || ch == "\n" || ch == "\r"
+}
+
+func skipWs(s: str, pos: int) -> int {
+    n = len(s)
+    p = pos
+    while p < n && isWs(charAt(s, p)) {
+        p += 1
+    }
+    return p
+}
+
+func scanStringEnd(s: str, pos: int) -> int {
+    n = len(s)
+    if pos >= n || charAt(s, pos) != "\"" { return -1 }
+    p = pos + 1
+    while p < n {
+        ch = charAt(s, p)
+        if ch == "\\" {
+            p += 2
+            continue
+        }
+        if ch == "\"" {
+            return p + 1
+        }
+        p += 1
+    }
+    return -1
+}
+
+func skipJsonValue(s: str, pos: int) -> int {
+    n = len(s)
+    p = skipWs(s, pos)
+    if p >= n { return -1 }
+    ch = charAt(s, p)
+    if ch == "\"" {
+        return scanStringEnd(s, p)
+    }
+    if ch == "{" || ch == "[" {
+        depth = 0
+        while p < n {
+            c = charAt(s, p)
+            if c == "\"" {
+                nxt = scanStringEnd(s, p)
+                if nxt < 0 { return -1 }
+                p = nxt
+                continue
+            }
+            if c == "{" || c == "[" { depth += 1 }
+            else if c == "}" || c == "]" {
+                depth -= 1
+                if depth == 0 { return p + 1 }
+            }
+            p += 1
+        }
+        return -1
+    }
+    start = p
+    while p < n {
+        c = charAt(s, p)
+        if c == "," || c == "}" || c == "]" || isWs(c) { break }
+        p += 1
+    }
+    tok = subStr(s, start, p)
+    if tok == "" { return -1 }
+    if tok == "true" || tok == "false" || tok == "null" { return p }
+    first = charAt(tok, 0)
+    if (first >= "0" && first <= "9") || first == "-" { return p }
+    return -1
+}
+
+func onOutput(text: str) -> str {
+    t = text.trim()
+    if !t.startsWith("{") || !t.endsWith("}") { return "[]" }
+    n = len(t)
+    p = skipWs(t, 1)
+    keys = list<str>()
+    if p < n && charAt(t, p) == "}" {
+        p = skipWs(t, p + 1)
+        if p != n { return "[]" }
+        return "[{\"kind\":\"json\",\"title\":\"JSON Object (0 keys)\",\"subtitle\":\"\"}]"
+    }
+    while p < n {
+        p = skipWs(t, p)
+        if p >= n || charAt(t, p) != "\"" { return "[]" }
+        keyEnd = scanStringEnd(t, p)
+        if keyEnd < 0 { return "[]" }
+        key = subStr(t, p + 1, keyEnd - 1)
+        keys.push(key)
+        p = skipWs(t, keyEnd)
+        if p >= n || charAt(t, p) != ":" { return "[]" }
+        valEnd = skipJsonValue(t, p + 1)
+        if valEnd < 0 { return "[]" }
+        p = skipWs(t, valEnd)
+        if p >= n { return "[]" }
+        sep = charAt(t, p)
+        if sep == "," {
+            p += 1
+            continue
+        }
+        if sep == "}" {
+            p = skipWs(t, p + 1)
+            if p != n { return "[]" }
+            break
+        }
+        return "[]"
+    }
+    preview = list<str>()
+    lim = len(keys)
+    if lim > 6 { lim = 6 }
+    for i in range(lim) {
+        preview.push(keys[i])
+    }
+    title = "JSON Object (" + str(len(keys)) + " keys)"
+    sub = preview.join(", ")
+    return "[{\"kind\":\"json\",\"title\":\"" + jsonEscape(title) + "\",\"subtitle\":\"" + jsonEscape(sub) + "\"}]"
+}

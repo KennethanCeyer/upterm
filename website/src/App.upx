@@ -43,12 +43,12 @@ export func getRouteMeta(route) {
         }
         return {
             title: "Documentation | upterm",
-            description: "Reference documentation for upterm shell profiles, nested split panes, 88 themes, inline @ commands, local LLM guardrails, native IME, and JS plugins."
+            description: "Reference documentation for upterm shell profiles, nested split panes, 88 themes, inline @ commands, local LLM guardrails, native IME, and sandboxed .up (upx) & JS plugins."
         }
     }
     return {
         title: "upterm | Native Minimalist Terminal for the up Ecosystem",
-        description: "A minimalist cross-platform terminal built on upkit with nested split panes, 88 live themes, inline media lightbox, a local LLM agent with safety guardrails, native IME, and JS @ command plugins."
+        description: "A minimalist cross-platform terminal built on upkit with nested split panes, 88 live themes, inline media lightbox, a local LLM agent with safety guardrails, native IME, and sandboxed .up (upx) & JS plugins."
     }
 }
 

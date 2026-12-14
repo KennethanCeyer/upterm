@@ -26,7 +26,7 @@ echo "[2/4] Building pure-up Windows single-binary upterm.exe (Win32+DWM+ConPTY 
 WIN_OUT="$ROOT/dist/windows-x64/upterm.exe"
 TMP_WIN_EXE="$(mktemp /tmp/upterm_win.XXXXXX.exe)"
 up build --target x86_64-windows-gnu -O2 -o "$TMP_WIN_EXE" "$ROOT/src/main.up"
-if [ -f "$ROOT/docs/assets/upterm.ico" ] && [ -f "$ROOT/scripts/embed_win_icon.c" ]; then
+if [ -f "$ROOT/docs/assets/upterm.ico" ] && [ -f "$ROOT/scripts/embed_win_icon.up" ]; then
   if [ -d "/mnt/c/Users/Public" ] && command -v wslpath >/dev/null 2>&1; then
     STAGE="/mnt/c/Users/Public/upterm_stage_$$"
     mkdir -p "$STAGE"
@@ -34,7 +34,7 @@ if [ -f "$ROOT/docs/assets/upterm.ico" ] && [ -f "$ROOT/scripts/embed_win_icon.c
     cp "$TMP_WIN_EXE" "$STAGE/upterm.exe"
     cp "$ROOT/docs/assets/upterm.ico" "$STAGE/upterm.ico"
     cp "$ROOT/scripts/upterm.manifest" "$STAGE/upterm.manifest"
-    zig cc -O2 -target x86_64-windows-gnu "$ROOT/scripts/embed_win_icon.c" -o "$STAGE/embed_win_icon.exe" -lkernel32 -luser32 -lshell32
+    up build --target x86_64-windows-gnu -O2 -o "$STAGE/embed_win_icon.exe" "$ROOT/scripts/embed_win_icon.up"
     W_EXE="$(wslpath -w "$STAGE/upterm.exe")"
     W_ICO="$(wslpath -w "$STAGE/upterm.ico")"
     W_MAN="$(wslpath -w "$STAGE/upterm.manifest")"

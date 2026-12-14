@@ -223,9 +223,10 @@ test "inline media manager: clipboard image/audio/video, file attach, OSC 1337, 
     assertEq(mm.removeForPane("pane-2"), 3)
 }
 
-test "JS extension host on JavaScriptCore FTL: YouTube, JSON, Git extensions and error isolation" {
+test "Extension host on upx-sandbox + JS fallback: YouTube, JSON, Git .up extensions, legacy JS compat, and error isolation" {
     eh = ExtensionHost("")
-    assertEq(eh.engineName(), "JavaScriptCore-FTL")
+    assertTrue(eh.engineName().contains("upx-sandbox"))
+    assertEq(eh.jsEngineName(), "JavaScriptCore-FTL")
     assertTrue(eh.bootstrapped)
 
     assertTrue(eh.loadFromDirectory("extensions/youtube-preview"))
@@ -260,13 +261,37 @@ test "JS extension host on JavaScriptCore FTL: YouTube, JSON, Git extensions and
     assertEq(gBlocks[0].title, "git:main")
     assertEq(gBlocks[0].subtitle, "modified")
 
-    # Disable extension & verify isolated exception handling in buggy extension
+    # Disable extension & verify isolated exception handling in buggy .up extension (throw + step budget)
     assertTrue(eh.setEnabled("youtube-preview", false))
     assertFalse(eh.setEnabled("missing", false))
     assertEq(len(eh.dispatchHook("onOutput", ytPayload)), 0)
 
-    badManifest = "{\"id\":\"faulty\",\"name\":\"Faulty\",\"entry\":\"index.js\",\"hooks\":[\"onOutput\"]}"
-    assertTrue(eh.loadInline(badManifest, "upterm.registerExtension('faulty', { onOutput() { throw new Error('ext-crash'); } });"))
+    badUpManifest = "{\"id\":\"faulty-up\",\"name\":\"FaultyUp\",\"runtime\":\"upx\",\"entry\":\"index.up\",\"hooks\":[\"onOutput\"]}"
+    assertTrue(eh.loadInline(badUpManifest, "func onOutput(text: str) -> str { throw \"upx-ext-crash\" }"))
+    resAfterUpCrash = eh.dispatchHook("onOutput", "{\"text\":\"hello\"}")
+    assertEq(len(resAfterUpCrash), 0)
+    assertTrue(eh.lastError.contains("upx-ext-crash"))
+    assertTrue(eh.setEnabled("faulty-up", false))
+
+    loopUpManifest = "{\"id\":\"loop-up\",\"name\":\"LoopUp\",\"runtime\":\"upx\",\"entry\":\"index.up\",\"hooks\":[\"onOutput\"]}"
+    assertTrue(eh.loadInline(loopUpManifest, "func onOutput(text: str) -> str { i = 0; while true { i += 1 }; return \"[]\" }"))
+    eh.maxSteps = 500
+    resAfterLoop = eh.dispatchHook("onOutput", "{\"text\":\"hello\"}")
+    assertEq(len(resAfterLoop), 0)
+    assertTrue(eh.lastError.contains("step budget"))
+    assertTrue(eh.setEnabled("loop-up", false))
+    eh.maxSteps = 50000
+
+    # Backward compatibility: legacy .js extension still runs and isolates errors on FastJsRuntime
+    legacyJsManifest = "{\"id\":\"legacy-js\",\"name\":\"LegacyJS\",\"entry\":\"index.js\",\"hooks\":[\"onOutput\"]}"
+    assertTrue(eh.loadInline(legacyJsManifest, "upterm.registerExtension('legacy-js', { onOutput(p) { return p && p.text === 'ping' ? [{ kind: 'badge', title: 'pong', subtitle: 'js-compat' }] : []; } });"))
+    jsBlocks = eh.dispatchHook("onOutput", "{\"text\":\"ping\"}")
+    assertEq(len(jsBlocks), 1)
+    assertEq(jsBlocks[0].title, "pong")
+    assertTrue(eh.setEnabled("legacy-js", false))
+
+    badJsManifest = "{\"id\":\"faulty-js\",\"name\":\"FaultyJS\",\"entry\":\"index.js\",\"hooks\":[\"onOutput\"]}"
+    assertTrue(eh.loadInline(badJsManifest, "upterm.registerExtension('faulty-js', { onOutput() { throw new Error('ext-crash'); } });"))
     resAfterCrash = eh.dispatchHook("onOutput", "{\"text\":\"hello\"}")
     assertEq(len(resAfterCrash), 0)
     assertTrue(eh.lastError.contains("ext-crash"))

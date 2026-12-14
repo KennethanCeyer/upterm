@@ -3,7 +3,8 @@
   "name": "JSON Line Inspector",
   "version": "1.0.0",
   "description": "Detects structured JSON payloads in terminal output and surfaces key summaries.",
-  "entry": "index.js",
+  "runtime": "upx",
+  "entry": "index.up",
   "hooks": ["onOutput"],
   "permissions": ["render.inline", "terminal.read"]
 }

@@ -98,11 +98,12 @@ test "@ special commands, .colortheme loading, Brogrammer built-in, and third-pa
     assertTrue(helpOut.contains("@config"))
     assertTrue(helpOut.contains("@calc"))
 
-    # Sample plugin @calc and @sysinfo execute inside JavaScriptCore FTL
+    # Sample plugin @calc and @sysinfo execute inside sandboxed upx runtime
     calcRes = app.handleInputLine("@calc (12 + 8) * 3", true)
     assertTrue(calcRes.contains("\"value\":60"))
     sysRes = app.handleInputLine("@sysinfo", true)
     assertTrue(sysRes.contains("sysinfo-command"))
+    assertTrue(sysRes.contains("upx-sandbox"))
 
     # Scaffold + install + invoke + remove a brand-new third-party @command plugin
     tmpBase = path.join(file.tempDir(), "upterm_plug_e2e")

@@ -1,8 +1,11 @@
-# upterm/src/extensions/host.up - JavaScript Extension Host running on fastest embedded JS runtime (JSC FTL / V8)
+# upterm/src/extensions/host.up - Extension Host running sandboxed .up extensions via upx (with legacy JS fallback on JSC FTL / V8)
 
+import os
 import file
 import path
 import json
+import process
+import platformCurrentOs, platformTempDir from upkit.platform.platform
 import FastJsRuntime from upkit.platform.native_host
 
 class ExtensionManifest {
@@ -10,20 +13,26 @@ class ExtensionManifest {
     name: str
     version: str
     description: str
+    runtime: str
     entry: str
     hooks: list<str>
     permissions: list<str>
     enabled: bool
 
-    func init(id: str, name: str, version: str, description: str, entry: str) {
+    func init(id: str, name: str, version: str, description: str, entry: str, runtime: str) {
         this.id = id
         this.name = name
         this.version = version
         this.description = description
         this.entry = entry
+        this.runtime = runtime
         this.hooks = list<str>()
         this.permissions = list<str>()
         this.enabled = true
+    }
+
+    func isUpx() -> bool {
+        return this.runtime == "upx"
     }
 
     func hasHook(hookName: str) -> bool {
@@ -79,7 +88,15 @@ func parseExtensionManifest(raw: str) -> ExtensionManifest? {
     desc = ""
     if doc.has("description") { desc = doc.get("description").asStr() }
     entry = doc.get("entry").asStr()
-    m = ExtensionManifest(id, name, ver, desc, entry)
+    runtime = "js"
+    if doc.has("runtime") {
+        rt = doc.get("runtime").asStr().toLower().trim()
+        if rt == "upx" || rt == "up" { runtime = "upx" }
+        else if rt == "js" || rt == "javascript" { runtime = "js" }
+    } else if entry.toLower().endsWith(".up") {
+        runtime = "upx"
+    }
+    m = ExtensionManifest(id, name, ver, desc, entry, runtime)
     if doc.has("hooks") {
         hArr = doc.get("hooks")
         for i in range(hArr.len()) { m.hooks.push(hArr.at(i).asStr()) }
@@ -91,17 +108,97 @@ func parseExtensionManifest(raw: str) -> ExtensionManifest? {
     return m
 }
 
+func resolveUpxBinary() -> str {
+    envBin = os.env("UPX_BIN")
+    if envBin != "" && file.exists(envBin) { return envBin }
+    isWin = platformCurrentOs() == "windows"
+    binName = "upx"
+    if isWin { binName = "upx.exe" }
+    homeDir = os.env("HOME")
+    if homeDir == "" { homeDir = os.env("USERPROFILE") }
+    if homeDir != "" {
+        localBin = path.join(path.join(homeDir, ".local/bin"), binName)
+        if file.exists(localBin) { return localBin }
+    }
+    if !isWin {
+        if file.exists("/usr/local/bin/upx") { return "/usr/local/bin/upx" }
+        if file.exists("/usr/bin/upx") { return "/usr/bin/upx" }
+        found = process.capture("command -v upx 2>/dev/null").trim()
+        if found != "" && file.exists(found) { return found }
+    } else {
+        found = process.capture("where upx.exe 2>nul").trim()
+        if found != "" {
+            lines = found.split("\n")
+            if len(lines) > 0 && lines[0].trim() != "" { return lines[0].trim() }
+        }
+    }
+    return ""
+}
+
+func sliceChar(s: str, i: int) -> str {
+    return s.slice(i, i + 1)
+}
+
+func escapeUpStringLiteral(s: str) -> str {
+    out = "\""
+    n = len(s)
+    for i in range(n) {
+        b = s.byteAt(i)
+        if b == 92 { out += "\\\\" }
+        else if b == 34 { out += "\\\"" }
+        else if b == 10 { out += "\\n" }
+        else if b == 13 { out += "\\r" }
+        else if b == 9 { out += "\\t" }
+        else if b < 32 { continue }
+        else { out += sliceChar(s, i) }
+    }
+    out += "\""
+    return out
+}
+
+func parseBlocksJson(extId: str, extName: str, rawJson: str, outBlocks: list<ExtensionBlock>) -> nil {
+    parsed = json.parse(rawJson)
+    if !parsed.isValid() || parsed.kind() != "array" { return }
+    for bi in range(parsed.len()) {
+        item = parsed.at(bi)
+        if item.kind() != "object" { continue }
+        kind = "card"
+        if item.has("kind") { kind = item.get("kind").asStr() }
+        title = extName
+        if item.has("title") { title = item.get("title").asStr() }
+        blk = ExtensionBlock(extId, kind, title)
+        if item.has("subtitle") { blk.subtitle = item.get("subtitle").asStr() }
+        if item.has("url") { blk.url = item.get("url").asStr() }
+        if item.has("embedUrl") { blk.embedUrl = item.get("embedUrl").asStr() }
+        if item.has("thumbnailUrl") { blk.thumbnailUrl = item.get("thumbnailUrl").asStr() }
+        if item.has("videoId") { blk.videoId = item.get("videoId").asStr() }
+        if item.has("startSec") { blk.startSec = item.get("startSec").asInt() }
+        blk.rawJson = item.stringify()
+        outBlocks.push(blk)
+    }
+}
+
 class ExtensionHost {
     js: FastJsRuntime
+    upxBin: str
+    upxAvailable: bool
+    maxSteps: int
+    upExecSeq: int
     order: list<str>
     byId: Map<str, ExtensionManifest>
+    upSources: Map<str, str>
     lastError: str
     bootstrapped: bool
 
     func init(nativeHint: str) {
         this.js = FastJsRuntime(nativeHint)
+        this.upxBin = resolveUpxBinary()
+        this.upxAvailable = this.upxBin != ""
+        this.maxSteps = 50000
+        this.upExecSeq = 0
         this.order = list<str>()
         this.byId = Map<str, ExtensionManifest>()
+        this.upSources = Map<str, str>()
         this.lastError = ""
         this.bootstrapped = false
         this.initRuntimeGlobals()
@@ -126,22 +223,42 @@ globalThis.upterm = {
 };
 'ok';"""
         res = this.js.eval(prelude)
-        this.bootstrapped = res.ok
+        this.bootstrapped = res.ok || this.upxAvailable
     }
 
     func engineName() -> str {
+        if this.upxAvailable {
+            if this.js.engineName != "" {
+                return "upx-sandbox+" + this.js.engineName
+            }
+            return "upx-sandbox"
+        }
         return this.js.engineName
     }
 
-    func loadInline(manifestJson: str, jsSource: str) -> bool {
+    func jsEngineName() -> str {
+        return this.js.engineName
+    }
+
+    func loadInline(manifestJson: str, source: str) -> bool {
         mOpt = parseExtensionManifest(manifestJson)
         if isNil(mOpt) {
             this.lastError = "invalid extension manifest"
             return false
         }
         m = expect(mOpt, "manifest")
-        if this.js.useInProcessJsc {
-            wrapped = "(function(upterm, __extId) {\n" + jsSource + "\n})(globalThis.upterm, " + json.object().setStr("v", m.id).get("v").stringify() + "); 'loaded';"
+        if m.isUpx() {
+            if !this.upxAvailable {
+                this.lastError = "upx sandbox runtime not available"
+                return false
+            }
+            if source.trim() == "" {
+                this.lastError = "empty .up extension source"
+                return false
+            }
+            this.upSources[m.id] = source
+        } else if this.js.useInProcessJsc {
+            wrapped = "(function(upterm, __extId) {\n" + source + "\n})(globalThis.upterm, " + json.object().setStr("v", m.id).get("v").stringify() + "); 'loaded';"
             res = this.js.eval(wrapped)
             if !res.ok {
                 this.lastError = res.error
@@ -172,12 +289,12 @@ globalThis.upterm = {
             return false
         }
         m = expect(mOpt, "manifest")
-        jsPath = path.join(extDir, m.entry)
-        if !file.exists(jsPath) {
-            this.lastError = "entry script not found: " + jsPath
+        entryPath = path.join(extDir, m.entry)
+        if !file.exists(entryPath) {
+            this.lastError = "entry script not found: " + entryPath
             return false
         }
-        return this.loadInline(mRaw, file.readAll(jsPath))
+        return this.loadInline(mRaw, file.readAll(entryPath))
     }
 
     func setEnabled(extId: str, enabled: bool) -> bool {
@@ -186,50 +303,87 @@ globalThis.upterm = {
         return true
     }
 
+    func runUpxSandboxed(extId: str, callExpr: str) -> str {
+        if !this.upxAvailable {
+            this.lastError = "upx sandbox runtime not available"
+            return ""
+        }
+        if !this.upSources.has(extId) {
+            this.lastError = "up extension source not loaded: " + extId
+            return ""
+        }
+        this.upExecSeq += 1
+        tmpPath = path.join(platformTempDir(), "upterm_ext_" + str(os.pid()) + "_" + str(this.upExecSeq) + ".up")
+        runner = this.upSources[extId] + "\n\nfunc main() {\n    __extRes = " + callExpr + "\n    print(\"__UPTERM_UPX_RES__:\" + __extRes)\n}\n"
+        file.writeAll(tmpPath, runner)
+
+        cmd = "'" + this.upxBin + "' run --sandbox --max-steps " + str(this.maxSteps) + " '" + tmpPath + "' 2>&1"
+        if platformCurrentOs() == "windows" {
+            cmd = "\"" + this.upxBin + "\" run --sandbox --max-steps " + str(this.maxSteps) + " \"" + tmpPath + "\" 2>&1"
+        }
+        raw = process.capture(cmd)
+        try { file.remove(tmpPath) } catch { pass }
+
+        marker = "__UPTERM_UPX_RES__:"
+        idx = raw.indexOf(marker)
+        if idx < 0 {
+            errMsg = raw.trim()
+            if errMsg == "" { errMsg = "upx sandbox execution failed" }
+            this.lastError = errMsg
+            return ""
+        }
+        return raw.slice(idx + len(marker), len(raw)).trim()
+    }
+
     func dispatchHook(hookName: str, payloadJson: str) -> list<ExtensionBlock> {
         blocks = list<ExtensionBlock>()
+        textVal = ""
+        hasText = false
+        pDoc = json.parse(payloadJson)
+        if pDoc.isValid() && pDoc.kind() == "object" && pDoc.has("text") {
+            textVal = pDoc.get("text").asStr()
+            hasText = true
+        }
         for i in range(len(this.order)) {
             eid = this.order[i]
             if !this.byId.has(eid) { continue }
             m = this.byId[eid]
             if !m.enabled || !m.hasHook(hookName) { continue }
-            callCode = "(function(){" +
-                "const ext = globalThis.__uptermExts[" + json.object().setStr("v", m.id).get("v").stringify() + "];" +
-                "if (!ext || typeof ext[" + json.object().setStr("v", hookName).get("v").stringify() + "] !== 'function') return '[]';" +
-                "const out = ext[" + json.object().setStr("v", hookName).get("v").stringify() + "](" + payloadJson + ");" +
-                "if (!out) return '[]';" +
-                "const arr = Array.isArray(out) ? out : [out];" +
-                "return JSON.stringify(arr);" +
-                "})();"
-            res = this.js.eval(callCode)
-            if !res.ok {
-                this.lastError = res.error
-                continue
-            }
-            parsed = json.parse(res.output)
-            if !parsed.isValid() || parsed.kind() != "array" { continue }
-            for bi in range(parsed.len()) {
-                item = parsed.at(bi)
-                if item.kind() != "object" { continue }
-                kind = "card"
-                if item.has("kind") { kind = item.get("kind").asStr() }
-                title = m.name
-                if item.has("title") { title = item.get("title").asStr() }
-                blk = ExtensionBlock(m.id, kind, title)
-                if item.has("subtitle") { blk.subtitle = item.get("subtitle").asStr() }
-                if item.has("url") { blk.url = item.get("url").asStr() }
-                if item.has("embedUrl") { blk.embedUrl = item.get("embedUrl").asStr() }
-                if item.has("thumbnailUrl") { blk.thumbnailUrl = item.get("thumbnailUrl").asStr() }
-                if item.has("videoId") { blk.videoId = item.get("videoId").asStr() }
-                if item.has("startSec") { blk.startSec = item.get("startSec").asInt() }
-                blk.rawJson = item.stringify()
-                blocks.push(blk)
+            if m.isUpx() {
+                argStr = payloadJson
+                if hasText { argStr = textVal }
+                outJson = this.runUpxSandboxed(m.id, hookName + "(" + escapeUpStringLiteral(argStr) + ")")
+                if outJson == "" { continue }
+                parseBlocksJson(m.id, m.name, outJson, blocks)
+            } else {
+                callCode = "(function(){" +
+                    "const ext = globalThis.__uptermExts[" + json.object().setStr("v", m.id).get("v").stringify() + "];" +
+                    "if (!ext || typeof ext[" + json.object().setStr("v", hookName).get("v").stringify() + "] !== 'function') return '[]';" +
+                    "const out = ext[" + json.object().setStr("v", hookName).get("v").stringify() + "](" + payloadJson + ");" +
+                    "if (!out) return '[]';" +
+                    "const arr = Array.isArray(out) ? out : [out];" +
+                    "return JSON.stringify(arr);" +
+                    "})();"
+                res = this.js.eval(callCode)
+                if !res.ok {
+                    this.lastError = res.error
+                    continue
+                }
+                parseBlocksJson(m.id, m.name, res.output, blocks)
             }
         }
         return blocks
     }
 
     func invokeCommand(extId: str, cmdId: str, argJson: str) -> str {
+        if this.byId.has(extId) && this.byId[extId].isUpx() {
+            out = this.runUpxSandboxed(extId, "onCommand(" + escapeUpStringLiteral(cmdId) + ", " + escapeUpStringLiteral(argJson) + ")")
+            if out == "" {
+                if this.lastError != "" { return this.lastError }
+                return "{\"ok\":false,\"error\":\"command not found\"}"
+            }
+            return out
+        }
         key = extId + ":" + cmdId
         code = "(function(){" +
             "const c = globalThis.__uptermCommands[" + json.object().setStr("v", key).get("v").stringify() + "];" +

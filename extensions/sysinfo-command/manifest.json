@@ -2,12 +2,13 @@
   "id": "sysinfo-command",
   "name": "System & Calc @Commands",
   "version": "1.0.0",
-  "description": "Sample third-party plugin registering custom @sysinfo and @calc terminal commands.",
-  "entry": "index.js",
+  "description": "Built-in .up plugin registering custom @sysinfo and @calc terminal commands.",
+  "runtime": "upx",
+  "entry": "index.up",
   "hooks": [],
   "commands": [
-    { "name": "sysinfo", "usage": "@sysinfo", "description": "Print runtime summary from JS plugin" },
-    { "name": "calc", "usage": "@calc <expr>", "description": "Evaluate arithmetic expression inside fast JS runtime" }
+    { "name": "sysinfo", "usage": "@sysinfo", "description": "Print runtime summary from sandboxed .up plugin" },
+    { "name": "calc", "usage": "@calc <expr>", "description": "Evaluate arithmetic expression inside sandboxed upx runtime" }
   ],
   "permissions": ["commands", "render.inline"]
 }

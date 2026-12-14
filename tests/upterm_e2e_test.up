@@ -95,7 +95,7 @@ test "E2E: clipboard image/audio/video inline render, click-to-zoom lightbox, ov
     assertTrue(htmlDark.contains("upkit-video-card"))
     assertTrue(htmlDark.contains("upterm-embed-card"))
     assertTrue(htmlDark.contains("upkit-lightbox"))
-    assertEq(app.extensions.engineName(), "JavaScriptCore-FTL")
+    assertTrue(app.extensions.engineName().contains("upx-sandbox"))
     assertTrue(htmlDark.contains("btn-more"))
     assertTrue(htmlDark.contains("btn-default-shell"))
     assertEq(len(app.driver.auditDesignCompliance()), 0)

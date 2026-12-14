@@ -1,0 +1,47 @@
+# upterm built-in extension: Git Branch Indicator (sandboxed .up via upx)
+
+func charAt(s: str, i: int) -> str {
+    return s.slice(i, i + 1)
+}
+
+func isBranchChar(ch: str) -> bool {
+    if len(ch) != 1 { return false }
+    if ch >= "a" && ch <= "z" { return true }
+    if ch >= "A" && ch <= "Z" { return true }
+    if ch >= "0" && ch <= "9" { return true }
+    return ch == "." || ch == "_" || ch == "/" || ch == "-"
+}
+
+func jsonEscape(s: str) -> str {
+    out = ""
+    for i in range(len(s)) {
+        ch = charAt(s, i)
+        if ch == "\\" { out += "\\\\" }
+        else if ch == "\"" { out += "\\\"" }
+        else if ch == "\n" { out += "\\n" }
+        else if ch == "\r" { out += "\\r" }
+        else if ch == "\t" { out += "\\t" }
+        else { out += ch }
+    }
+    return out
+}
+
+func onOutput(text: str) -> str {
+    marker = "On branch "
+    idx = text.indexOf(marker)
+    if idx < 0 { return "[]" }
+    p = idx + len(marker)
+    branch = ""
+    while p < len(text) {
+        ch = charAt(text, p)
+        if !isBranchChar(ch) { break }
+        branch += ch
+        p += 1
+    }
+    if branch == "" { return "[]" }
+    sub = "clean"
+    if text.contains("Changes not staged") || text.contains("Untracked files") {
+        sub = "modified"
+    }
+    return "[{\"kind\":\"badge\",\"title\":\"git:" + jsonEscape(branch) + "\",\"subtitle\":\"" + sub + "\"}]"
+}

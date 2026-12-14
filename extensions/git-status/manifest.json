@@ -3,7 +3,8 @@
   "name": "Git Branch Indicator",
   "version": "1.0.0",
   "description": "Recognizes git branch status lines and surfaces clean branch badges.",
-  "entry": "index.js",
+  "runtime": "upx",
+  "entry": "index.up",
   "hooks": ["onOutput"],
   "permissions": ["render.inline", "terminal.read"]
 }

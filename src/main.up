@@ -107,7 +107,7 @@ func printUptermHelp() -> nil {
     print("  upterm --load-colortheme <file>         Load and inspect a .colortheme file")
     print("  upterm --at <input>                     Execute @ special command, plugin @cmd, or @ <question> agent flow")
     print("  upterm --guardrail <shell-cmd>          Test context-aware guardrail (force vs follow/file)")
-    print("  upterm --eval-ext <url>                 Run JS extensions (YouTube preview, JSON, Git) on fast JS engine")
+    print("  upterm --eval-ext <url>                 Run sandboxed .up (upx) & JS extensions (YouTube, JSON, Git)")
     print("  upterm --plugin-scaffold <dir> <id> <c> Generate a starter third-party @command plugin")
     print("  upterm --plugin-install <dir>           Install and activate a third-party plugin directory")
     print("  upterm --check-design                   Render Dark/Light/Brogrammer/Agent-Aura UI and audit compliance")
@@ -242,7 +242,7 @@ func main() {
             url = args[2]
             pay = json.object().setStr("text", url).stringify()
             blocks = app.extensions.dispatchHook("onOutput", pay)
-            print("JS Engine:", app.extensions.engineName(), "| Blocks:", len(blocks))
+            print("Extension Engine:", app.extensions.engineName(), "| Blocks:", len(blocks))
             for i in range(len(blocks)) {
                 print("  [" + blocks[i].kind + "]", blocks[i].title, "->", blocks[i].embedUrl)
             }

@@ -1,0 +1,328 @@
+# scripts/embed_win_icon.up - Pure-up Windows PE icon & manifest embedder + verifier
+#
+# Usage:
+#   embed_win_icon.exe <target.exe> <icon.ico> [app.manifest]
+#   embed_win_icon.exe --check <target.exe>
+
+import c
+import os
+
+# === Win32 API bindings ===
+
+@c.extern(lib = "kernel32.dll", sym = "CreateFileW")
+func wCreateFileW(name: Ptr, access: uint32, share: uint32, sec: Ptr, disp: uint32, flags: uint32, tmpl: Ptr) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "ReadFile")
+func wReadFile(h: Ptr, buf: Ptr, toRead: uint32, didRead: Ptr, ov: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "WriteFile")
+func wWriteFile(h: Ptr, buf: Ptr, toWrite: uint32, didWrite: Ptr, ov: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "GetFileSizeEx")
+func wGetFileSizeEx(h: Ptr, outSz: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "SetFilePointerEx")
+func wSetFilePointerEx(h: Ptr, dist: int64, newPos: Ptr, method: uint32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "CloseHandle")
+func wCloseHandle(h: Ptr) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "GetLastError")
+func wGetLastError() -> uint32
+
+@c.extern(lib = "kernel32.dll", sym = "BeginUpdateResourceW")
+func wBeginUpdateResourceW(fileName: Ptr, deleteExisting: int32) -> Ptr
+
+@c.extern(lib = "kernel32.dll", sym = "UpdateResourceW")
+func wUpdateResourceW(hUpdate: Ptr, resType: Ptr, resName: Ptr, lang: uint16, data: Ptr, cb: uint32) -> int32
+
+@c.extern(lib = "kernel32.dll", sym = "EndUpdateResourceW")
+func wEndUpdateResourceW(hUpdate: Ptr, discard: int32) -> int32
+
+@c.extern(lib = "shell32.dll", sym = "ExtractIconExW")
+func wExtractIconExW(filePath: Ptr, iconIndex: int32, phLarge: Ptr, phSmall: Ptr, nIcons: uint32) -> uint32
+
+@c.extern(lib = "user32.dll", sym = "DestroyIcon")
+func wDestroyIcon(hIcon: Ptr) -> int32
+
+# === Binary Little-Endian Helpers ===
+
+func readU16Le(p: Ptr, off: int) -> int {
+    b0 = p.readU8(off)
+    b1 = p.readU8(off + 1)
+    return b0 | (b1 << 8)
+}
+
+func readU32Le(p: Ptr, off: int) -> int {
+    b0 = p.readU8(off)
+    b1 = p.readU8(off + 1)
+    b2 = p.readU8(off + 2)
+    b3 = p.readU8(off + 3)
+    return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+}
+
+func writeU16Le(p: Ptr, off: int, val: int) -> nil {
+    p.writeU8(off, val & 255)
+    p.writeU8(off + 1, (val >> 8) & 255)
+}
+
+func writeU32Le(p: Ptr, off: int, val: int) -> nil {
+    p.writeU8(off, val & 255)
+    p.writeU8(off + 1, (val >> 8) & 255)
+    p.writeU8(off + 2, (val >> 16) & 255)
+    p.writeU8(off + 3, (val >> 24) & 255)
+}
+
+# === Win32 File Helpers ===
+
+func readEntireFileWin(filePath: str, outSizeBox: Ptr) -> Ptr {
+    outSizeBox.writeI64(0, -1)
+    wp = c.utf16(filePath)
+    # GENERIC_READ = 0x80000000 (2147483648), FILE_SHARE_READ|WRITE = 3, OPEN_EXISTING = 3, FILE_ATTRIBUTE_NORMAL = 128
+    h = wCreateFileW(wp.ptr(), 2147483648, 3, c.null(), 3, 128, c.null())
+    if h.isNull() || h.addr() == -1 { return c.null() }
+    szBox = c.alloc(8)
+    if wGetFileSizeEx(h, szBox.ptr()) == 0 {
+        wCloseHandle(h)
+        return c.null()
+    }
+    fsz = szBox.readI64(0)
+    if fsz <= 0 || fsz > 67108864 {
+        wCloseHandle(h)
+        return c.null()
+    }
+    raw = c.calloc(1, fsz)
+    if raw.isNull() {
+        wCloseHandle(h)
+        return c.null()
+    }
+    rdBox = c.alloc(8)
+    total = 0
+    while total < fsz {
+        rdBox.writeU32(0, 0)
+        rem = fsz - total
+        if wReadFile(h, raw.offset(total), rem, rdBox.ptr(), c.null()) == 0 {
+            wCloseHandle(h)
+            c.free(raw)
+            return c.null()
+        }
+        got = rdBox.readU32(0)
+        if got <= 0 { break }
+        total += got
+    }
+    wCloseHandle(h)
+    if total != fsz {
+        c.free(raw)
+        return c.null()
+    }
+    outSizeBox.writeI64(0, fsz)
+    return raw
+}
+
+func patchPeGuiSubsystem(exePath: str) -> bool {
+    wp = c.utf16(exePath)
+    # GENERIC_READ | GENERIC_WRITE = 0xC0000000 (3221225472)
+    h = wCreateFileW(wp.ptr(), 3221225472, 3, c.null(), 3, 128, c.null())
+    if h.isNull() || h.addr() == -1 { return false }
+
+    dos = c.alloc(64)
+    rdBox = c.alloc(8)
+    if wReadFile(h, dos.ptr(), 64, rdBox.ptr(), c.null()) == 0 || rdBox.readU32(0) != 64 {
+        wCloseHandle(h)
+        return false
+    }
+    if dos.readU8(0) != 77 || dos.readU8(1) != 90 {
+        wCloseHandle(h)
+        return false
+    }
+    peOff = readU32Le(dos.ptr(), 60)
+
+    if wSetFilePointerEx(h, peOff, c.null(), 0) == 0 {
+        wCloseHandle(h)
+        return false
+    }
+    sig = c.alloc(4)
+    rdBox.writeU32(0, 0)
+    if wReadFile(h, sig.ptr(), 4, rdBox.ptr(), c.null()) == 0 || rdBox.readU32(0) != 4 {
+        wCloseHandle(h)
+        return false
+    }
+    if sig.readU8(0) != 80 || sig.readU8(1) != 69 || sig.readU8(2) != 0 || sig.readU8(3) != 0 {
+        wCloseHandle(h)
+        return false
+    }
+
+    # Optional header starts at peOff + 24; Subsystem (WORD) is at optional header offset 68.
+    subOff = peOff + 24 + 68
+    if wSetFilePointerEx(h, subOff, c.null(), 0) == 0 {
+        wCloseHandle(h)
+        return false
+    }
+    subBuf = c.alloc(2)
+    writeU16Le(subBuf.ptr(), 0, 2) # IMAGE_SUBSYSTEM_WINDOWS_GUI
+    wrBox = c.alloc(8)
+    ok = wWriteFile(h, subBuf.ptr(), 2, wrBox.ptr(), c.null()) != 0 && wrBox.readU32(0) == 2
+    wCloseHandle(h)
+    return ok
+}
+
+func checkEmbeddedIcons(exePath: str) -> int {
+    wexe = c.utf16(exePath)
+    cnt = wExtractIconExW(wexe.ptr(), -1, c.null(), c.null(), 0)
+    bigBox = c.alloc(8)
+    smlBox = c.alloc(8)
+    got = wExtractIconExW(wexe.ptr(), 0, bigBox.ptr(), smlBox.ptr(), 1)
+    big = bigBox.readPtr(0)
+    sml = smlBox.readPtr(0)
+    if !big.isNull() { wDestroyIcon(big) }
+    if !sml.isNull() { wDestroyIcon(sml) }
+    print("embedded_icons=" + str(cnt) + " extracted=" + str(got))
+    if cnt >= 1 && got >= 1 { return 0 }
+    return 1
+}
+
+func main() {
+    args = os.args()
+    prog = "embed_win_icon.exe"
+    if len(args) > 0 { prog = args[0] }
+
+    if len(args) == 3 && args[1] == "--check" {
+        rc = checkEmbeddedIcons(args[2])
+        if rc != 0 { os.exit(rc) }
+        return
+    }
+
+    if len(args) != 3 && len(args) != 4 {
+        print("Usage: " + prog + " <target.exe> <icon.ico> [app.manifest]")
+        print("       " + prog + " --check <target.exe>")
+        os.exit(2)
+        return
+    }
+
+    targetExe = args[1]
+    icoPath = args[2]
+    manifestPath = ""
+    if len(args) == 4 { manifestPath = args[3] }
+
+    icoSizeBox = c.alloc(8)
+    buf = readEntireFileWin(icoPath, icoSizeBox.ptr())
+    if buf.isNull() {
+        print("cannot open ico: " + icoPath)
+        os.exit(3)
+        return
+    }
+    fsz = icoSizeBox.readI64(0)
+    if fsz < 6 {
+        c.free(buf)
+        print("ico too small")
+        os.exit(4)
+        return
+    }
+
+    reserved = readU16Le(buf, 0)
+    icoType = readU16Le(buf, 2)
+    count = readU16Le(buf, 4)
+    if reserved != 0 || icoType != 1 || count == 0 || count > 32 || 6 + count * 16 > fsz {
+        c.free(buf)
+        print("invalid ico header")
+        os.exit(6)
+        return
+    }
+
+    wexe = c.utf16(targetExe)
+    hRes = wBeginUpdateResourceW(wexe.ptr(), 0)
+    if hRes.isNull() {
+        err = wGetLastError()
+        c.free(buf)
+        print("BeginUpdateResourceW failed (" + str(err) + ")")
+        os.exit(8)
+        return
+    }
+
+    grpSz = 6 + count * 14
+    grp = c.alloc(grpSz)
+    writeU16Le(grp.ptr(), 0, 0)
+    writeU16Le(grp.ptr(), 2, 1)
+    writeU16Le(grp.ptr(), 4, count)
+
+    for i in range(count) {
+        eOff = 6 + i * 16
+        width = buf.readU8(eOff + 0)
+        height = buf.readU8(eOff + 1)
+        colorCount = buf.readU8(eOff + 2)
+        planes = readU16Le(buf, eOff + 4)
+        bitCount = readU16Le(buf, eOff + 6)
+        bytesInRes = readU32Le(buf, eOff + 8)
+        imageOffset = readU32Le(buf, eOff + 12)
+
+        if imageOffset + bytesInRes > fsz {
+            wEndUpdateResourceW(hRes, 1)
+            c.free(buf)
+            os.exit(9)
+            return
+        }
+
+        resId = i + 1
+        # RT_ICON = 3, LANG_NEUTRAL/SUBLANG_NEUTRAL = 0
+        if wUpdateResourceW(hRes, c.ptr(3), c.ptr(resId), 0, buf.offset(imageOffset), bytesInRes) == 0 {
+            print("UpdateResourceW(RT_ICON " + str(resId) + ") failed")
+            wEndUpdateResourceW(hRes, 1)
+            c.free(buf)
+            os.exit(10)
+            return
+        }
+
+        gOff = 6 + i * 14
+        grp.writeU8(gOff + 0, width)
+        grp.writeU8(gOff + 1, height)
+        grp.writeU8(gOff + 2, colorCount)
+        grp.writeU8(gOff + 3, 0)
+        if planes == 0 { planes = 1 }
+        if bitCount == 0 { bitCount = 32 }
+        writeU16Le(grp.ptr(), gOff + 4, planes)
+        writeU16Le(grp.ptr(), gOff + 6, bitCount)
+        writeU32Le(grp.ptr(), gOff + 8, bytesInRes)
+        writeU16Le(grp.ptr(), gOff + 12, resId)
+    }
+
+    # RT_GROUP_ICON = 14
+    if wUpdateResourceW(hRes, c.ptr(14), c.ptr(1), 0, grp.ptr(), grpSz) == 0 {
+        print("UpdateResourceW(RT_GROUP_ICON) failed")
+        wEndUpdateResourceW(hRes, 1)
+        c.free(buf)
+        os.exit(11)
+        return
+    }
+
+    embeddedManifest = false
+    if manifestPath != "" {
+        mSizeBox = c.alloc(8)
+        mbuf = readEntireFileWin(manifestPath, mSizeBox.ptr())
+        if !mbuf.isNull() {
+            msz = mSizeBox.readI64(0)
+            if msz > 0 && msz < 65536 {
+                # RT_MANIFEST = 24
+                if wUpdateResourceW(hRes, c.ptr(24), c.ptr(1), 0, mbuf, msz) != 0 {
+                    embeddedManifest = true
+                }
+            }
+            c.free(mbuf)
+        }
+    }
+
+    if wEndUpdateResourceW(hRes, 0) == 0 {
+        err = wGetLastError()
+        c.free(buf)
+        print("EndUpdateResourceW failed (" + str(err) + ")")
+        os.exit(12)
+        return
+    }
+    c.free(buf)
+
+    guiOk = patchPeGuiSubsystem(targetExe)
+    manNote = ""
+    if embeddedManifest { manNote = " + asInvoker manifest" }
+    guiNote = ""
+    if guiOk { guiNote = " + GUI subsystem" }
+    print("embedded " + str(count) + " icon sizes" + manNote + guiNote + " into " + targetExe)
+}
