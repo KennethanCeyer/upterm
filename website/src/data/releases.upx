@@ -1,0 +1,168 @@
+// Release catalog for upterm.uplang.dev Downloads & version archive (grouped by minor version).
+
+export const UPTERM_RELEASES = [
+    {
+        version: "0.1.0",
+        minor: "0.1",
+        tag: "v0.1.0",
+        date: "2026-12-16",
+        latest: true,
+        summary: "Native desktop terminal for macOS (Cocoa + CoreText), Windows (Win32 + DWM + ConPTY), and Linux (GTK3 + Cairo) with nested splits, 88 live themes, inline media lightbox, native IME, and sandboxed .up plugins.",
+        releaseUrl: "https://github.com/KennethanCeyer/upterm/releases/tag/v0.1.0",
+        packages: [
+            {
+                id: "darwin-arm64-dmg",
+                os: "macos",
+                osLabel: "macOS",
+                arch: "arm64",
+                archLabel: "Apple Silicon",
+                format: ".dmg",
+                kind: "Installer",
+                recommended: true,
+                size: "2.0 MB",
+                sha256: "e2d7e677b37c2bb6fa0aac4d8e305b618ebda8c7f0661b929343a3692a895c1f",
+                filename: "upterm-v0.1.0-darwin-arm64.dmg",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-darwin-arm64.dmg",
+                note: "Disk image with upterm.app bundle and CLI installer"
+            },
+            {
+                id: "darwin-arm64-targz",
+                os: "macos",
+                osLabel: "macOS",
+                arch: "arm64",
+                archLabel: "Apple Silicon",
+                format: ".tar.gz",
+                kind: "Archive",
+                recommended: false,
+                size: "736 KB",
+                sha256: "f27c04b4fe5a57f8f678e282216081d875c033e8df8741e86d3ddd5d834e3c1f",
+                filename: "upterm-v0.1.0-darwin-arm64.tar.gz",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-darwin-arm64.tar.gz",
+                note: "Portable bin/upterm + themes/ + extensions/ archive"
+            },
+            {
+                id: "darwin-x86_64-dmg",
+                os: "macos",
+                osLabel: "macOS",
+                arch: "x86_64",
+                archLabel: "Intel x64",
+                format: ".dmg",
+                kind: "Installer",
+                recommended: true,
+                size: "2.2 MB",
+                sha256: "71e69fe2bc92b1524fcf9ac855547bb1298d8cf4c83e275410eafcdfe7316d4e",
+                filename: "upterm-v0.1.0-darwin-x86_64.dmg",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-darwin-x86_64.dmg",
+                note: "Disk image with upterm.app bundle and CLI installer"
+            },
+            {
+                id: "darwin-x86_64-targz",
+                os: "macos",
+                osLabel: "macOS",
+                arch: "x86_64",
+                archLabel: "Intel x64",
+                format: ".tar.gz",
+                kind: "Archive",
+                recommended: false,
+                size: "831 KB",
+                sha256: "e262612616a1abd2e540e61f08ca7bb67905e5dda92d89238bc6a8498eb9c01e",
+                filename: "upterm-v0.1.0-darwin-x86_64.tar.gz",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-darwin-x86_64.tar.gz",
+                note: "Portable bin/upterm + themes/ + extensions/ archive"
+            },
+            {
+                id: "windows-x86_64-msi",
+                os: "windows",
+                osLabel: "Windows",
+                arch: "x86_64",
+                archLabel: "x64",
+                format: ".msi",
+                kind: "Installer",
+                recommended: true,
+                size: "1.5 MB",
+                sha256: "537f16ca3864f189e98c61e30d00548a0f5e33880bdc217261ce495dbea1e3d8",
+                filename: "upterm-v0.1.0-windows-x86_64.msi",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-windows-x86_64.msi",
+                note: "Windows Setup Wizard (sets PATH and Start Menu shortcut)"
+            },
+            {
+                id: "windows-x86_64-zip",
+                os: "windows",
+                osLabel: "Windows",
+                arch: "x86_64",
+                archLabel: "x64",
+                format: ".zip",
+                kind: "Archive",
+                recommended: false,
+                size: "870 KB",
+                sha256: "2c94f37214b7a9f1a62b1c0d977bff002d335c5e3ff749bf228e6189ea5b2985",
+                filename: "upterm-v0.1.0-windows-x86_64.zip",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-windows-x86_64.zip",
+                note: "Portable bin/upterm.exe + themes/ + extensions/ archive"
+            },
+            {
+                id: "linux-x86_64-deb",
+                os: "linux",
+                osLabel: "Linux",
+                arch: "x86_64",
+                archLabel: "x86_64",
+                format: ".deb",
+                kind: "Package",
+                recommended: true,
+                size: "630 KB",
+                sha256: "c0fe98785344cafc03364b4c3b9d431035e3897b3bc096845503b5f1d88aba7f",
+                filename: "upterm-v0.1.0-linux-x86_64.deb",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-linux-x86_64.deb",
+                note: "Debian / Ubuntu package (/usr/local/bin/upterm + desktop entry)"
+            },
+            {
+                id: "linux-x86_64-targz",
+                os: "linux",
+                osLabel: "Linux",
+                arch: "x86_64",
+                archLabel: "x86_64",
+                format: ".tar.gz",
+                kind: "Archive",
+                recommended: false,
+                size: "807 KB",
+                sha256: "b72edae37ce3defbc22005717ac303b57935237592f1894f95f7204ede1e2d15",
+                filename: "upterm-v0.1.0-linux-x86_64.tar.gz",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-linux-x86_64.tar.gz",
+                note: "Portable bin/upterm + themes/ + extensions/ archive"
+            },
+            {
+                id: "linux-aarch64-deb",
+                os: "linux",
+                osLabel: "Linux",
+                arch: "aarch64",
+                archLabel: "ARM64",
+                format: ".deb",
+                kind: "Package",
+                recommended: true,
+                size: "557 KB",
+                sha256: "8e2af980d9837e5bc9c0182d10ecb9366227ffeb51bc4d1933f0d417c4c10695",
+                filename: "upterm-v0.1.0-linux-aarch64.deb",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-linux-aarch64.deb",
+                note: "Debian / Ubuntu ARM64 package"
+            },
+            {
+                id: "linux-aarch64-targz",
+                os: "linux",
+                osLabel: "Linux",
+                arch: "aarch64",
+                archLabel: "ARM64",
+                format: ".tar.gz",
+                kind: "Archive",
+                recommended: false,
+                size: "711 KB",
+                sha256: "729f7bcd250fb12250ad488e492dc548615ba5b0661bad82761e617ac008ae6b",
+                filename: "upterm-v0.1.0-linux-aarch64.tar.gz",
+                url: "https://github.com/KennethanCeyer/upterm/releases/download/v0.1.0/upterm-v0.1.0-linux-aarch64.tar.gz",
+                note: "Portable ARM64 bin/upterm + themes/ + extensions/ archive"
+            }
+        ]
+    }
+]
+
+export const SHELL_INSTALL_UNIX = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | sh"
+export const SHELL_INSTALL_WIN = "irm https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.ps1 | iex"

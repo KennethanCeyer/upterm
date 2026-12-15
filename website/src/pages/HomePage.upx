@@ -131,9 +131,9 @@ export func HomePage({ navigate, theme }) {
                             Fast native shells with splits, 88 live themes, inline media, and an opt-in local agent.
                         </p>
                         <div className="btn-row">
-                            <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
+                            <a href="/downloads" className="btn-primary" onClick={(e) => go(e, "/downloads")}>
                                 <i className="ri-download-line" aria-hidden="true" />
-                                <span>Install</span>
+                                <span>Download</span>
                             </a>
                             <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
                                 <i className="ri-terminal-box-line" aria-hidden="true" />

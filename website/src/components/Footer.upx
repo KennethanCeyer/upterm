@@ -25,10 +25,10 @@ export func Footer({ navigate }) {
                     <strong>upterm</strong> | Apache-2.0. Built on upkit in pure up.
                 </div>
                 <div className="footer-links">
-                    <a href="/install" onClick={(e) => go(e, "/install")}>Install</a>
+                    <a href="/downloads" onClick={(e) => go(e, "/downloads")}>Downloads</a>
                     <a href="/docs" onClick={(e) => go(e, "/docs")}>Docs</a>
                     <a href="/playground" onClick={(e) => go(e, "/playground")}>Preview</a>
-                    <a href="/install#code-signing-policy" onClick={(e) => go(e, "/install#code-signing-policy")}>Code signing policy</a>
+                    <a href="/downloads#code-signing-policy" onClick={(e) => go(e, "/downloads#code-signing-policy")}>Code signing policy</a>
                     <a href="https://github.com/KennethanCeyer/upterm" target="_blank" rel="noopener noreferrer">GitHub</a>
                 </div>
             </div>

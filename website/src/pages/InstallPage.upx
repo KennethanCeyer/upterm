@@ -1,86 +1,577 @@
+import { useEffect, useState } from 'react'
 import { CodeBlock } from '../components/CodeBlock.upx'
+import { TermrecCastPlayer } from '../components/TermrecCastPlayer.upx'
+import {
+    UPTERM_INSTALL_LINUX_CAST,
+    UPTERM_INSTALL_MACOS_CAST,
+    UPTERM_INSTALL_WINDOWS_CAST
+} from '../data/casts.upx'
+import { SHELL_INSTALL_UNIX, SHELL_INSTALL_WIN, UPTERM_RELEASES } from '../data/releases.upx'
 
-const CURL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | sh"
-const WGET_CMD = "wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | sh"
-const PIN_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | UPTERM_REF=v0.1.0 UPTERM_INSTALL_DIR=~/.local/bin sh"
+const OS_TABS = [
+    { id: "macos", label: "macOS", icon: "ri-apple-line" },
+    { id: "windows", label: "Windows", icon: "ri-windows-line" },
+    { id: "linux", label: "Linux", icon: "ri-ubuntu-line" }
+]
+
 const SOURCE_CMD = "git clone https://github.com/KennethanCeyer/upkit.git\ngit clone https://github.com/KennethanCeyer/upterm.git\ncd upterm\nup test tests/\nup lint src/ tests/\nup build -O2 -o upterm src/main.up"
-const LINUX_DEPS_CMD = "# Debian / Ubuntu\nsudo apt-get update && sudo apt-get install -y libgtk-3-0 libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 libjavascriptcoregtk-4.1-0\n\n# Fedora / RHEL\nsudo dnf install -y gtk3 cairo pango gdk-pixbuf2 webkit2gtk4.1\n\n# Arch Linux\nsudo pacman -S --needed gtk3 cairo pango gdk-pixbuf2 webkit2gtk-4.1"
-const WIN_INSTALL_CMD = "# Verify SHA-256 checksum first\nGet-FileHash .\\dist\\windows-x64\\upterm.exe -Algorithm SHA256\nGet-Content .\\dist\\SHA256SUMS.txt\n\n# Unblock verified binary and run user-scoped installer (no Admin required)\nUnblock-File -Path .\\dist\\windows-x64\\upterm.exe\npowershell -ExecutionPolicy Bypass -File .\\scripts\\install_windows.ps1"
 
-export func InstallPage({ navigate }) {
+const INSTALL_GUIDES = {
+    macos: {
+        title: "macOS Installation Guide",
+        lead: "Drag upterm.app to Applications from the Apple Silicon or Intel .dmg disk image, or install the CLI into ~/.local/bin.",
+        cast: UPTERM_INSTALL_MACOS_CAST,
+        castTitle: "Terminal (zsh) - macOS",
+        realShot: null,
+        steps: [
+            {
+                title: "Open the .dmg image and drag upterm.app to Applications",
+                text: "Download upterm-v0.1.0-darwin-arm64.dmg (Apple Silicon) or darwin-x86_64.dmg (Intel), mount it in Finder, and drag upterm.app into Applications. To also run upterm from your shell, double-click Install upterm CLI.command."
+            },
+            {
+                title: "Approve Gatekeeper on first launch if prompted",
+                text: "Right-click upterm.app and select Open, or clear the quarantine attribute with xattr -dr com.apple.quarantine /Applications/upterm.app."
+            },
+            {
+                title: "Verify checksum and launch",
+                text: "Compare shasum -a 256 against the inline SHA-256 checksum above, then open upterm from Spotlight or run upterm --version in Terminal."
+            }
+        ],
+        verifyTitle: "zsh (macOS)",
+        verifyLang: "bash",
+        verifyCode: `# Compare SHA-256 against the package checksum listed above
+shasum -a 256 upterm-v0.1.0-darwin-arm64.dmg
+
+# Clear quarantine flag if Gatekeeper blocks first launch
+xattr -dr com.apple.quarantine /Applications/upterm.app
+
+# Confirm installation and native shell profiles
+upterm --version
+upterm --profiles`
+    },
+    windows: {
+        title: "Windows Installation Guide",
+        lead: "Run the Windows x64 .msi Setup Wizard for automatic PATH and Start Menu registration, or install per-user via PowerShell or portable .zip.",
+        cast: UPTERM_INSTALL_WINDOWS_CAST,
+        castTitle: "Windows PowerShell - upterm v0.1.0",
+        realShot: {
+            src: "/assets/install/windows_msi_wizard_real.png",
+            alt: "Actual Windows Setup Wizard screenshot for upterm Terminal 0.1.0 MSI installer",
+            caption: "Captured directly on Windows running upterm-v0.1.0-windows-x86_64.msi."
+        },
+        steps: [
+            {
+                title: "Run the Windows Setup Wizard (.msi)",
+                text: "Launch upterm-v0.1.0-windows-x86_64.msi and follow the wizard. It installs bin/upterm.exe, themes, and extensions into C:\\Program Files\\upterm\\, registers bin in System PATH, and adds a Start Menu shortcut. Uninstall anytime from Settings > Apps."
+            },
+            {
+                title: "Or install without Administrator privileges",
+                text: "For a user-scoped install into %LOCALAPPDATA%\\upterm, run irm https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.ps1 | iex in PowerShell or extract upterm-v0.1.0-windows-x86_64.zip."
+            },
+            {
+                title: "Verify checksum and launch",
+                text: "Compare Get-FileHash against the inline SHA-256 above, open a fresh terminal so PATH updates take effect, and run upterm --version or launch upterm from the Start Menu."
+            }
+        ],
+        verifyTitle: "PowerShell (Windows)",
+        verifyLang: "powershell",
+        verifyCode: `# Compare SHA-256 against the package checksum listed above
+Get-FileHash .\\upterm-v0.1.0-windows-x86_64.msi -Algorithm SHA256
+
+# Confirm PATH and discovered shells in a new PowerShell window
+where.exe upterm
+upterm --version
+upterm --profiles`
+    },
+    linux: {
+        title: "Linux Installation Guide",
+        lead: "Install system-wide with the Debian/Ubuntu .deb package, extract a portable .tar.gz archive, or run the one-line shell installer.",
+        cast: UPTERM_INSTALL_LINUX_CAST,
+        castTitle: "Terminal (bash) - Linux",
+        realShot: null,
+        steps: [
+            {
+                title: "Install the .deb package or extract .tar.gz",
+                text: "On Debian and Ubuntu (x86_64 or ARM64), run sudo apt install ./upterm-v0.1.0-linux-x86_64.deb to install /usr/local/bin/upterm, themes, extensions, icon, and desktop launcher. On Fedora, Arch, or other distributions, run install.sh or extract .tar.gz."
+            },
+            {
+                title: "Ensure standard GTK3 and Cairo desktop libraries are present",
+                text: "upterm loads GTK3, Cairo, Pango, GdkPixbuf, and JavaScriptCore dynamically at runtime with zero .so sidecar. The .deb package declares these dependencies automatically."
+            },
+            {
+                title: "Verify checksum and launch",
+                text: "Compare sha256sum against the inline SHA-256 above or verify SLSA provenance via gh attestation verify, then launch upterm from your application menu or shell."
+            }
+        ],
+        verifyTitle: "bash (Linux)",
+        verifyLang: "bash",
+        verifyCode: `# Compare SHA-256 against the package checksum listed above
+sha256sum upterm-v0.1.0-linux-x86_64.deb
+
+# Install Debian/Ubuntu package (automatically pulls GTK3 + Cairo deps)
+sudo apt install ./upterm-v0.1.0-linux-x86_64.deb
+
+# Confirm installation and run native desktop window
+which upterm && upterm --version
+upterm --profiles`
+    }
+}
+
+func shortSha(hash) {
+    if !hash || hash.length <= 18 { return hash || "" }
+    return hash.slice(0, 10) + "..." + hash.slice(hash.length - 8)
+}
+
+func detectInitialPlatform() {
+    if typeof navigator === "undefined" {
+        return { os: "linux", arch: "x86_64", detected: false }
+    }
+    const uaDataPlat = navigator.userAgentData && navigator.userAgentData.platform ? String(navigator.userAgentData.platform) : ""
+    const plat = (uaDataPlat || navigator.platform || navigator.userAgent || "").toLowerCase()
+    const ua = (navigator.userAgent || "").toLowerCase()
+
+    let os = "linux"
+    if plat.indexOf("mac") >= 0 || ua.indexOf("mac os x") >= 0 || ua.indexOf("macintosh") >= 0 {
+        os = "macos"
+    } else if plat.indexOf("win") >= 0 || ua.indexOf("windows") >= 0 {
+        os = "windows"
+    } else {
+        os = "linux"
+    }
+
+    let arch = os === "macos" ? "arm64" : "x86_64"
+    if os === "linux" && (ua.indexOf("aarch64") >= 0 || ua.indexOf("arm64") >= 0 || plat.indexOf("aarch64") >= 0) {
+        arch = "aarch64"
+    } else if os === "macos" {
+        try {
+            if typeof document !== "undefined" {
+                const canvas = document.createElement("canvas")
+                const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl")
+                if gl {
+                    const dbg = gl.getExtension("WEBGL_debug_renderer_info")
+                    const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : ""
+                    if renderer && renderer.toLowerCase().indexOf("intel") >= 0 && renderer.toLowerCase().indexOf("apple") < 0 {
+                        arch = "x86_64"
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    return { os: os, arch: arch, detected: true }
+}
+
+func formatDetectedLabel(os, arch) {
+    if os === "macos" {
+        return arch === "arm64" ? "macOS (Apple Silicon)" : "macOS (Intel)"
+    }
+    if os === "windows" {
+        return "Windows (64-bit)"
+    }
+    return arch === "aarch64" ? "Linux (ARM64)" : "Linux (x86_64)"
+}
+
+func pickPrimaryPackage(packages, os, arch) {
+    for (let i = 0; i < packages.length; i = i + 1) {
+        const p = packages[i]
+        if p.os === os && p.arch === arch && p.recommended {
+            return p
+        }
+    }
+    for (let i = 0; i < packages.length; i = i + 1) {
+        const p = packages[i]
+        if p.os === os && p.recommended {
+            return p
+        }
+    }
+    return packages[0]
+}
+
+func pickSecondaryPackage(packages, os, arch) {
+    for (let i = 0; i < packages.length; i = i + 1) {
+        const p = packages[i]
+        if p.os === os && p.arch === arch && !p.recommended {
+            return p
+        }
+    }
+    return null
+}
+
+export func InstallPage({ navigate, theme }) {
+    const latest = UPTERM_RELEASES[0]
+    const [selectedOs, setSelectedOs] = useState("linux")
+    const [selectedArch, setSelectedArch] = useState("x86_64")
+    const [detectedInfo, setDetectedInfo] = useState(null)
+    const [expandedVersions, setExpandedVersions] = useState({})
+    const [copiedCmd, setCopiedCmd] = useState(false)
+    const [copiedHashId, setCopiedHashId] = useState("")
+
+    useEffect(() => {
+        const det = detectInitialPlatform()
+        setSelectedOs(det.os)
+        setSelectedArch(det.arch)
+        setDetectedInfo(det)
+
+        if typeof navigator !== "undefined" && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues {
+            navigator.userAgentData.getHighEntropyValues(["architecture"]).then((vals) => {
+                if !vals || !vals.architecture { return }
+                const a = String(vals.architecture).toLowerCase()
+                if det.os === "macos" {
+                    const nextArch = a.indexOf("arm") >= 0 ? "arm64" : "x86_64"
+                    setSelectedArch(nextArch)
+                    setDetectedInfo({ os: det.os, arch: nextArch, detected: true })
+                } else if det.os === "linux" && a.indexOf("arm") >= 0 {
+                    setSelectedArch("aarch64")
+                    setDetectedInfo({ os: det.os, arch: "aarch64", detected: true })
+                }
+            }).catch(() => {})
+        }
+    }, [])
+
     const go = (e, path) => {
         e.preventDefault()
         navigate(path)
     }
 
+    const handleSelectOs = (osId) => {
+        setSelectedOs(osId)
+        if osId === "macos" {
+            setSelectedArch(detectedInfo && detectedInfo.os === "macos" ? detectedInfo.arch : "arm64")
+        } else if osId === "windows" {
+            setSelectedArch("x86_64")
+        } else {
+            setSelectedArch(detectedInfo && detectedInfo.os === "linux" ? detectedInfo.arch : "x86_64")
+        }
+    }
+
+    const toggleVersion = (tag) => {
+        const next = Object.assign({}, expandedVersions)
+        next[tag] = !next[tag]
+        setExpandedVersions(next)
+    }
+
+    const copyHash = (key, hash) => {
+        if typeof navigator !== "undefined" && navigator.clipboard {
+            navigator.clipboard.writeText(hash).catch(() => {})
+        }
+        setCopiedHashId(key)
+        setTimeout(() => setCopiedHashId(""), 1600)
+    }
+
+    const primaryPkg = pickPrimaryPackage(latest.packages, selectedOs, selectedArch)
+    const secondaryPkg = pickSecondaryPackage(latest.packages, selectedOs, selectedArch)
+    const osPackages = latest.packages.filter((p) => p.os === selectedOs)
+    const shellCmd = selectedOs === "windows" ? SHELL_INSTALL_WIN : SHELL_INSTALL_UNIX
+    const activeGuide = INSTALL_GUIDES[selectedOs] || INSTALL_GUIDES.linux
+
+    const copyShellCmd = () => {
+        if typeof navigator !== "undefined" && navigator.clipboard {
+            navigator.clipboard.writeText(shellCmd).catch(() => {})
+        }
+        setCopiedCmd(true)
+        setTimeout(() => setCopiedCmd(false), 1600)
+    }
+
+    const archChoices = selectedOs === "macos"
+        ? [
+            { id: "arm64", label: "Apple Silicon" },
+            { id: "x86_64", label: "Intel x64" }
+        ]
+        : (selectedOs === "linux"
+            ? [
+                { id: "x86_64", label: "x86_64" },
+                { id: "aarch64", label: "ARM64" }
+            ]
+            : [
+                { id: "x86_64", label: "x64" }
+            ])
+
     return <div className="section">
-        <div className="container" style={{ maxWidth: "880px" }}>
-            <p className="section-eyebrow">Install</p>
-            <h1 className="section-title">Install upterm</h1>
-            <p className="section-lead">
-                Requires up, Zig, and git for source installs, or grab a verified user-scoped release binary with zero root or Administrator privileges.
-            </p>
-
-            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Quick Install (curl)</h2>
-            <CodeBlock title="shell" lang="bash" code={CURL_CMD} />
-
-            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Quick Install (wget)</h2>
-            <CodeBlock title="shell" lang="bash" code={WGET_CMD} />
-
-            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Pin a Release & Custom Path</h2>
-            <p style={{ color: "var(--text-secondary)" }}>
-                Set <code>UPTERM_REF</code> to pin a release tag or branch, and <code>UPTERM_INSTALL_DIR</code> to choose the destination directory.
-            </p>
-            <CodeBlock title="shell" lang="bash" code={PIN_CMD} />
-
-            <h2 style={{ fontSize: "20px", marginTop: "32px" }}>Build from Source Alongside upkit</h2>
-            <p style={{ color: "var(--text-secondary)" }}>
-                upterm compiles as 100% pure up code with no custom C native build step. Clone <code>upkit</code> as a sibling directory, run tests and lint, then build the binary.
-            </p>
-            <CodeBlock title="shell" lang="bash" code={SOURCE_CMD} />
-
-            <h2 style={{ fontSize: "20px", marginTop: "40px" }}>Platform Notes</h2>
-            <div className="platform-grid">
-                <div className="platform-block">
-                    <h3>
-                        <i className="ri-apple-line" aria-hidden="true" />
-                        <span>macOS</span>
-                    </h3>
-                    <p>
-                        Uses native forkpty shells (zsh, bash, fish), native IME preedit composition, and sandboxed .up (upx) plus JavaScriptCore FTL extensions. Install via the one-line curl script or build from source.
+        <div className="container" style={{ maxWidth: "920px" }}>
+            <div className="dl-head">
+                <div>
+                    <p className="section-eyebrow">Downloads</p>
+                    <h1 className="section-title">Download upterm {latest.tag}</h1>
+                    <p className="section-lead">
+                        Native installers and portable packages for macOS, Windows, and Linux. Self-contained pure up binary with nested splits, 88 themes, inline media, and sandboxed plugins.
                     </p>
                 </div>
-                <div className="platform-block">
-                    <h3>
-                        <i className="ri-ubuntu-line" aria-hidden="true" />
-                        <span>Linux</span>
-                    </h3>
-                    <p>
-                        Dynamically loads GTK3, Cairo, Pango, GdkPixbuf, and JavaScriptCore at runtime with zero .so sidecar. Installs user-scoped to ~/.local with Wayland/X11 CSD support and automatic SELinux restorecon.
-                    </p>
-                </div>
-                <div className="platform-block">
-                    <h3>
-                        <i className="ri-windows-line" aria-hidden="true" />
-                        <span>Windows</span>
-                    </h3>
-                    <p>
-                        Ships as a single self-contained upterm.exe with embedded asInvoker manifest and ConPTY support for PowerShell 7, cmd.exe, and WSL. Verify SHA256SUMS.txt before unblocking Mark of the Web.
-                    </p>
-                </div>
+                {detectedInfo && detectedInfo.detected && <span className="dl-detected-pill">
+                    <i className={detectedInfo.os === "macos" ? "ri-apple-line" : (detectedInfo.os === "windows" ? "ri-windows-line" : "ri-ubuntu-line")} aria-hidden="true" />
+                    <span>Detected {formatDetectedLabel(detectedInfo.os, detectedInfo.arch)}</span>
+                </span>}
             </div>
 
-            <h2 style={{ fontSize: "20px", marginTop: "36px" }}>Linux Runtime Libraries</h2>
-            <p style={{ color: "var(--text-secondary)" }}>
-                Install standard desktop runtime libraries if not already present on your distribution. If an older compositor clips CSD drag handles, launch with <code>GDK_BACKEND=x11 upterm</code>.
-            </p>
-            <CodeBlock title="linux runtime deps" lang="bash" code={LINUX_DEPS_CMD} />
+            <div className="dl-os-bar" role="tablist" aria-label="Operating system">
+                {OS_TABS.map((tab) => <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedOs === tab.id}
+                    className={selectedOs === tab.id ? "dl-os-tab is-active" : "dl-os-tab"}
+                    onClick={() => handleSelectOs(tab.id)}
+                >
+                    <i className={tab.icon} aria-hidden="true" />
+                    <span>{tab.label}</span>
+                </button>)}
+            </div>
 
-            <h2 style={{ fontSize: "20px", marginTop: "36px" }}>Windows Verification & User-Scoped Install</h2>
-            <p style={{ color: "var(--text-secondary)" }}>
-                Inspect checksums against <code>SHA256SUMS.txt</code>, clear <code>Zone.Identifier</code> only on verified executables, and install into <code>%LOCALAPPDATA%\upterm</code> without Administrator privileges.
-            </p>
-            <CodeBlock title="PowerShell" lang="powershell" code={WIN_INSTALL_CMD} />
+            <section className="dl-hero-card" aria-label="Recommended installer">
+                <div className="dl-hero-top">
+                    <div>
+                        <div className="dl-hero-title-row">
+                            <h2 className="dl-hero-title">upterm {latest.tag} for {primaryPkg.osLabel}</h2>
+                            <span className="dl-format-tag tnum">{primaryPkg.format}</span>
+                            <span className="dl-size-tag tnum">{primaryPkg.size}</span>
+                        </div>
+                        <p className="dl-hero-sub">{primaryPkg.note}</p>
+                    </div>
+                    {archChoices.length > 1 && <div className="dl-arch-switch" role="group" aria-label="CPU architecture">
+                        {archChoices.map((a) => <button
+                            key={a.id}
+                            type="button"
+                            className={selectedArch === a.id ? "dl-arch-btn is-active" : "dl-arch-btn"}
+                            onClick={() => setSelectedArch(a.id)}
+                        >
+                            {a.label}
+                        </button>)}
+                    </div>}
+                </div>
+
+                <div className="dl-hero-actions">
+                    <a href={primaryPkg.url} className="btn-primary">
+                        <i className="ri-download-line" aria-hidden="true" />
+                        <span>Download {primaryPkg.format} ({primaryPkg.archLabel})</span>
+                    </a>
+                    {secondaryPkg && <a href={secondaryPkg.url} className="btn-secondary">
+                        <i className="ri-archive-line" aria-hidden="true" />
+                        <span>Portable {secondaryPkg.format} ({secondaryPkg.size})</span>
+                    </a>}
+                </div>
+
+                <div className="dl-hero-meta">
+                    <code className="dl-filename">{primaryPkg.filename}</code>
+                    <div className="dl-sha-inline">
+                        <span className="dl-sha-label">SHA-256</span>
+                        <code className="dl-sha-code tnum" title={primaryPkg.sha256}>{shortSha(primaryPkg.sha256)}</code>
+                        <button
+                            type="button"
+                            className="code-action-btn"
+                            onClick={() => copyHash("hero-" + primaryPkg.id, primaryPkg.sha256)}
+                            aria-label="Copy SHA-256 checksum"
+                            title="Copy full SHA-256"
+                        >
+                            <i className={copiedHashId === ("hero-" + primaryPkg.id) ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                            <span>{copiedHashId === ("hero-" + primaryPkg.id) ? "Copied" : "Copy"}</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div className="dl-cli-box">
+                    <div className="dl-cli-label">
+                        <i className="ri-terminal-line" aria-hidden="true" />
+                        <span>{selectedOs === "windows" ? "Or install via PowerShell" : "Or install via terminal"}</span>
+                    </div>
+                    <div className="install-bar" style={{ marginTop: "8px", maxWidth: "100%" }}>
+                        <code className="install-cmd">{shellCmd}</code>
+                        <button type="button" className="code-action-btn" onClick={copyShellCmd} aria-label="Copy install command">
+                            <i className={copiedCmd ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+
+                <div className="dl-pkg-list">
+                    <p className="dl-pkg-list-title">All {primaryPkg.osLabel} packages for {latest.tag}</p>
+                    <div className="dl-pkg-rows">
+                        {osPackages.map((pkg) => <div key={pkg.id} className="dl-pkg-row">
+                            <div className="dl-pkg-info">
+                                <span className="dl-pkg-name">{pkg.filename} <span className="dl-pkg-size tnum">{pkg.size}</span></span>
+                                <span className="dl-pkg-desc">{pkg.archLabel} | {pkg.kind} | {pkg.note}</span>
+                                <div className="dl-pkg-sha-row">
+                                    <code className="dl-sha-code tnum" title={pkg.sha256}>SHA-256 {shortSha(pkg.sha256)}</code>
+                                    <button
+                                        type="button"
+                                        className="dl-sha-copy-btn"
+                                        onClick={() => copyHash("row-" + pkg.id, pkg.sha256)}
+                                        aria-label={"Copy SHA-256 for " + pkg.filename}
+                                    >
+                                        <i className={copiedHashId === ("row-" + pkg.id) ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                                        <span>{copiedHashId === ("row-" + pkg.id) ? "Copied" : "Copy"}</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <a href={pkg.url} className="dl-pkg-btn">
+                                <i className="ri-download-2-line" aria-hidden="true" />
+                                <span>{pkg.format}</span>
+                            </a>
+                        </div>)}
+                    </div>
+                </div>
+            </section>
+
+            <section className="dl-section" id="guide">
+                <div className="dl-section-head">
+                    <div>
+                        <p className="section-eyebrow">Step-by-Step Setup</p>
+                        <h2 className="dl-section-title">{activeGuide.title}</h2>
+                        <p className="dl-section-desc">{activeGuide.lead}</p>
+                    </div>
+                </div>
+
+                <div className="dl-os-bar" role="tablist" aria-label="Installation guide by operating system">
+                    {OS_TABS.map((tab) => <button
+                        key={"guide-" + tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedOs === tab.id}
+                        className={selectedOs === tab.id ? "dl-os-tab is-active" : "dl-os-tab"}
+                        onClick={() => handleSelectOs(tab.id)}
+                    >
+                        <i className={tab.icon} aria-hidden="true" />
+                        <span>{tab.label}</span>
+                    </button>)}
+                </div>
+
+                {activeGuide.realShot && <figure className="dl-real-shot">
+                    <div className="dl-real-shot-frame">
+                        <img
+                            src={activeGuide.realShot.src}
+                            alt={activeGuide.realShot.alt}
+                            className="dl-real-shot-img"
+                            loading="lazy"
+                        />
+                    </div>
+                    <figcaption className="dl-guide-cap">{activeGuide.realShot.caption}</figcaption>
+                </figure>}
+
+                <div className="cast-player-wrap dl-cast-wrap">
+                    <TermrecCastPlayer
+                        key={"install-cast-" + selectedOs}
+                        cast={activeGuide.cast}
+                        title={activeGuide.castTitle}
+                        autoplay={true}
+                        loop={true}
+                    />
+                    <p className="cast-player-caption">Interactive terminal playback powered by termrec (.cast)</p>
+                </div>
+
+                <ol className="dl-guide-steps">
+                    {activeGuide.steps.map((st, idx) => <li key={st.title} className="dl-guide-step">
+                        <span className="dl-step-num tnum">{idx + 1}</span>
+                        <div className="dl-step-body">
+                            <h3 className="dl-step-title">{st.title}</h3>
+                            <p className="dl-step-text">{st.text}</p>
+                        </div>
+                    </li>)}
+                </ol>
+
+                <div style={{ marginTop: "20px" }}>
+                    <CodeBlock
+                        title={activeGuide.verifyTitle}
+                        lang={activeGuide.verifyLang}
+                        code={activeGuide.verifyCode}
+                    />
+                </div>
+            </section>
+
+            <section className="dl-section" id="versions">
+                <div className="dl-section-head">
+                    <div>
+                        <h2 className="dl-section-title">All Versions & Archive</h2>
+                        <p className="dl-section-desc">
+                            Minor release history with full installer and archive listings. Expand any release to inspect individual platform packages and inline SHA-256 checksums.
+                        </p>
+                    </div>
+                    <a
+                        href="https://github.com/KennethanCeyer/upterm/releases"
+                        className="inline-link"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        <span>GitHub Releases</span>
+                        <i className="ri-arrow-right-up-line" aria-hidden="true" />
+                    </a>
+                </div>
+
+                <div className="dl-archive-list">
+                    {UPTERM_RELEASES.map((rel) => {
+                        const isOpen = !!expandedVersions[rel.tag]
+                        return <div key={rel.tag} className="dl-release-item">
+                            <div className="dl-release-row">
+                                <div className="dl-release-meta">
+                                    <div className="dl-release-title-row">
+                                        <span className="dl-release-ver tnum">{rel.tag}</span>
+                                        <span className="dl-minor-chip tnum">{rel.minor}.x</span>
+                                        {rel.latest && <span className="dl-latest-chip">Latest</span>}
+                                        <span className="dl-release-date tnum">{rel.date}</span>
+                                    </div>
+                                    <p className="dl-release-summary">{rel.summary}</p>
+                                </div>
+                                <div className="dl-release-actions">
+                                    <button
+                                        type="button"
+                                        className="btn-secondary dl-expand-btn"
+                                        aria-expanded={isOpen}
+                                        onClick={() => toggleVersion(rel.tag)}
+                                    >
+                                        <span>{isOpen ? "Hide packages" : "Show packages (" + rel.packages.length + ")"}</span>
+                                        <i className={isOpen ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-hidden="true" />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {isOpen && <div className="dl-release-detail">
+                                <div style={{ overflowX: "auto" }}>
+                                    <table className="docs-table dl-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Platform</th>
+                                                <th>Arch</th>
+                                                <th>Package</th>
+                                                <th>Size</th>
+                                                <th>SHA-256</th>
+                                                <th>Download</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {rel.packages.map((pkg) => <tr key={pkg.id}>
+                                                <td>{pkg.osLabel}</td>
+                                                <td>{pkg.archLabel}</td>
+                                                <td><code>{pkg.filename}</code></td>
+                                                <td className="tnum">{pkg.size}</td>
+                                                <td>
+                                                    <button
+                                                        type="button"
+                                                        className="dl-sha-copy-btn"
+                                                        onClick={() => copyHash("tbl-" + rel.tag + "-" + pkg.id, pkg.sha256)}
+                                                        title={pkg.sha256}
+                                                    >
+                                                        <code className="tnum">{shortSha(pkg.sha256)}</code>
+                                                        <i className={copiedHashId === ("tbl-" + rel.tag + "-" + pkg.id) ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+                                                    </button>
+                                                </td>
+                                                <td>
+                                                    <a href={pkg.url} className="inline-link dl-table-link">
+                                                        <i className="ri-download-2-line" aria-hidden="true" />
+                                                        <span>{pkg.format}</span>
+                                                    </a>
+                                                </td>
+                                            </tr>)}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div className="dl-release-detail-foot">
+                                    <span className="dl-date">SLSA provenance attached via GitHub Artifact Attestations</span>
+                                    <a href={rel.releaseUrl} className="inline-link" target="_blank" rel="noopener noreferrer">
+                                        <span>Release notes on GitHub</span>
+                                        <i className="ri-arrow-right-up-line" aria-hidden="true" />
+                                    </a>
+                                </div>
+                            </div>}
+                        </div>
+                    })}
+                </div>
+            </section>
 
             <section id="code-signing-policy" className="dl-section">
                 <h2 className="dl-section-title">Code signing policy</h2>
@@ -114,15 +605,23 @@ export func InstallPage({ navigate }) {
                 </div>
             </section>
 
-            <div className="btn-row" style={{ marginTop: "36px" }}>
-                <a href="/docs/quick-start" className="btn-primary" onClick={(e) => go(e, "/docs/quick-start")}>
-                    <span>Continue to Quick Start</span>
-                    <i className="ri-arrow-right-line" aria-hidden="true" />
-                </a>
-                <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
-                    <span>Open Interactive Preview</span>
-                </a>
-            </div>
+            <section className="dl-section">
+                <h2 className="dl-section-title">Build from Source</h2>
+                <p className="dl-section-desc" style={{ marginBottom: "16px" }}>
+                    upterm compiles as 100% pure up code alongside upkit with zero custom C build steps.
+                </p>
+                <CodeBlock title="source build" lang="bash" code={SOURCE_CMD} />
+
+                <div className="btn-row" style={{ marginTop: "28px" }}>
+                    <a href="/docs/quick-start" className="btn-primary" onClick={(e) => go(e, "/docs/quick-start")}>
+                        <span>Continue to Quick Start</span>
+                        <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </a>
+                    <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                        <span>Open Interactive Preview</span>
+                    </a>
+                </div>
+            </section>
         </div>
     </div>
 }

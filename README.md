@@ -23,14 +23,22 @@
 
 ## Install
 
-Requires [`up`](https://github.com/KennethanCeyer/up), [Zig](https://github.com/ziglang/zig), and `git`.
+Download native installers (`.dmg` for macOS Apple Silicon & Intel, `.msi` & `.zip` for Windows, `.deb` & `.tar.gz` for Linux `x86_64` & `aarch64`) from [upterm.uplang.dev/downloads](https://upterm.uplang.dev/downloads) or [GitHub Releases](https://github.com/KennethanCeyer/upterm/releases), or install a prebuilt release binary directly:
+
+macOS / Linux:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | sh
 ```
 
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.ps1 | iex
+```
+
 <details>
-<summary>Other install options (wget, custom path, build from source)</summary>
+<summary>Other install options (wget, pin version, build from source)</summary>
 
 With `wget`:
 
@@ -41,10 +49,10 @@ wget -qO- https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.s
 Pin a release or choose another directory:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | UPTERM_REF=v0.1.0 UPTERM_INSTALL_DIR=~/.local/bin sh
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | UPTERM_VERSION=v0.1.0 UPTERM_INSTALL_DIR=~/.local/bin sh
 ```
 
-Build manually from source alongside [`upkit`](https://github.com/KennethanCeyer/upkit) (100% pure `up`, no C native build step required):
+Build manually from source alongside [`upkit`](https://github.com/KennethanCeyer/upkit) (requires [`up`](https://github.com/KennethanCeyer/up), [Zig](https://github.com/ziglang/zig), and `git`):
 
 ```bash
 git clone https://github.com/KennethanCeyer/upkit.git

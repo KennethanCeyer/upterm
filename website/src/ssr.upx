@@ -3,7 +3,7 @@ import { App, getRouteMeta } from './App.upx'
 import { DOC_CHAPTERS } from './data/docs.upx'
 
 export func getPrerenderRoutes() {
-    const paths = ["/", "/install", "/docs", "/playground"]
+    const paths = ["/", "/downloads", "/install", "/docs", "/playground"]
     for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
         paths.push("/docs/" + DOC_CHAPTERS[i].slug)
     }

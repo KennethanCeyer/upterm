@@ -1,0 +1,83 @@
+const ESC = String.fromCharCode(27)
+const RESET = ESC + "[0m"
+const BOLD = ESC + "[1m"
+const DIM = ESC + "[2m"
+const GREEN = ESC + "[32m"
+const CYAN = ESC + "[36m"
+
+func roundTime(t) {
+    return Math.round(t * 1000) / 1000
+}
+
+func buildCast(title, width, height, entries, promptText) {
+    const prompt = promptText || "$ "
+    const header = JSON.stringify({
+        version: 2,
+        width: width,
+        height: height,
+        idle_time_limit: 1.5,
+        title: title
+    })
+    const lines = [header]
+    let t = 0.25
+
+    for (let i = 0; i < entries.length; i = i + 1) {
+        const step = entries[i]
+        if step.kind === "cmd" {
+            lines.push(JSON.stringify([roundTime(t), "o", BOLD + prompt + RESET]))
+            t = t + 0.22
+            const text = step.text
+            let pos = 0
+            while pos < text.length {
+                const chunk = text.slice(pos, pos + 3)
+                lines.push(JSON.stringify([roundTime(t), "o", chunk]))
+                t = t + 0.055
+                pos = pos + 3
+            }
+            t = t + 0.14
+            lines.push(JSON.stringify([roundTime(t), "o", "\r\n"]))
+            t = t + 0.16
+        } else if step.kind === "out" {
+            lines.push(JSON.stringify([roundTime(t), "o", step.text + "\r\n"]))
+            t = t + (step.delay || 0.2)
+        }
+    }
+
+    lines.push(JSON.stringify([roundTime(t), "o", BOLD + prompt + RESET]))
+    lines.push(JSON.stringify([roundTime(t + 1.8), "o", ""]))
+    return lines.join("\n")
+}
+
+export const UPTERM_INSTALL_MACOS_CAST = buildCast("Terminal (zsh) - macOS", 80, 15, [
+    { kind: "cmd", text: "open upterm-v0.1.0-darwin-arm64.dmg" },
+    { kind: "cmd", text: "\"/Volumes/upterm v0.1.0 (arm64)/Install upterm CLI.command\"" },
+    { kind: "out", text: GREEN + "Installed upterm CLI" + RESET + " to ~/.local/bin/upterm", delay: 0.22 },
+    { kind: "out", text: DIM + "Assets copied to ~/.local/share/upterm" + RESET, delay: 0.22 },
+    { kind: "out", text: DIM + "Added ~/.local/bin to ~/.zshrc" + RESET, delay: 0.32 },
+    { kind: "cmd", text: "upterm --version && upterm --no-gui" },
+    { kind: "out", text: "upterm 0.1.0", delay: 0.25 },
+    { kind: "out", text: "upterm ready | os: " + CYAN + "macos" + RESET + " | themes: 88 | Cocoa + CoreText", delay: 0.45 }
+], "~ % ")
+
+export const UPTERM_INSTALL_WINDOWS_CAST = buildCast("Windows PowerShell - upterm v0.1.0", 80, 15, [
+    { kind: "cmd", text: "where.exe upterm" },
+    { kind: "out", text: "C:\\Program Files\\upterm\\bin\\upterm.exe", delay: 0.3 },
+    { kind: "cmd", text: "Get-FileHash .\\upterm-v0.1.0-windows-x86_64.msi -Algorithm SHA256" },
+    { kind: "out", text: DIM + "Algorithm  Hash" + RESET, delay: 0.12 },
+    { kind: "out", text: "SHA256     " + GREEN + "MATCH (SHA256SUMS.txt)" + RESET, delay: 0.35 },
+    { kind: "cmd", text: "upterm --version && upterm --profiles" },
+    { kind: "out", text: "upterm 0.1.0", delay: 0.25 },
+    { kind: "out", text: "Discovered shells: " + CYAN + "PowerShell, cmd.exe, WSL" + RESET, delay: 0.45 }
+], "PS C:\\Users\\dev> ")
+
+export const UPTERM_INSTALL_LINUX_CAST = buildCast("Terminal (bash) - Linux", 80, 15, [
+    { kind: "cmd", text: "sha256sum -c SHA256SUMS.txt --ignore-missing" },
+    { kind: "out", text: "upterm-v0.1.0-linux-x86_64.deb: " + GREEN + "OK" + RESET, delay: 0.35 },
+    { kind: "cmd", text: "sudo apt install ./upterm-v0.1.0-linux-x86_64.deb" },
+    { kind: "out", text: DIM + "Unpacking upterm (0.1.0) ..." + RESET, delay: 0.25 },
+    { kind: "out", text: "Setting up upterm (0.1.0) ...", delay: 0.35 },
+    { kind: "cmd", text: "which upterm && upterm --version && upterm --no-gui" },
+    { kind: "out", text: CYAN + "/usr/local/bin/upterm" + RESET, delay: 0.18 },
+    { kind: "out", text: "upterm 0.1.0", delay: 0.22 },
+    { kind: "out", text: "upterm ready | os: " + GREEN + "linux" + RESET + " | themes: 88 | GTK3 + Cairo", delay: 0.45 }
+], "$ ")

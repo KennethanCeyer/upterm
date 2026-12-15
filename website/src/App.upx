@@ -19,10 +19,10 @@ func normalizePath(p) {
 
 export func getRouteMeta(route) {
     const p = normalizePath(route)
-    if p === "/install" {
+    if p === "/downloads" || p === "/install" {
         return {
-            title: "Install | upterm",
-            description: "Install upterm via curl or wget, pin versions with UPTERM_REF, build from source alongside upkit, or verify Windows and Linux releases."
+            title: "Downloads | upterm",
+            description: "Download upterm native installers (.dmg, .msi, .deb) and portable archives for macOS, Windows, and Linux with inline SHA-256 checksums and SLSA attestations."
         }
     }
     if p === "/playground" {
@@ -129,8 +129,8 @@ export func App({ initialPath }) {
     }
 
     let page = <HomePage navigate={navigate} theme={theme} />
-    if route === "/install" {
-        page = <InstallPage navigate={navigate} />
+    if route === "/downloads" || route === "/install" {
+        page = <InstallPage navigate={navigate} theme={theme} />
     } else if route === "/playground" {
         page = <PlaygroundPage navigate={navigate} theme={theme} />
     } else if route === "/docs" || route.startsWith("/docs/") {
