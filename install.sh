@@ -1,80 +1,201 @@
 #!/bin/sh
-# Build and install upterm, its native upkit bridge, themes, and extensions.
+# Install a prebuilt upterm release binary, themes, extensions, and desktop entry onto PATH.
 set -eu
 
+REPO="${UPTERM_REPO:-KennethanCeyer/upterm}"
 INSTALL_DIR="${UPTERM_INSTALL_DIR:-$HOME/.local/bin}"
-LIB_DIR="${UPTERM_LIB_DIR:-$HOME/.local/lib/upterm}"
 SHARE_DIR="${UPTERM_SHARE_DIR:-$HOME/.local/share/upterm}"
-BIN_PATH="$INSTALL_DIR/upterm"
-REPO_URL="${UPTERM_REPO_URL:-https://github.com/KennethanCeyer/upterm.git}"
-REPO_REF="${UPTERM_REF:-main}"
-UPKIT_REPO_URL="${UPKIT_REPO_URL:-https://github.com/KennethanCeyer/upkit.git}"
-UPKIT_REF="${UPKIT_REF:-v0.1.0}"
+VERSION="${UPTERM_VERSION:-${UPTERM_REF:-latest}}"
 
-if ! command -v up >/dev/null 2>&1; then
-    printf 'err  up compiler not found on PATH (install from https://github.com/KennethanCeyer/up)\n' >&2
-    exit 1
-fi
-if ! command -v zig >/dev/null 2>&1; then
-    printf 'err  zig compiler not found on PATH (required to build libupkit_native)\n' >&2
-    exit 1
-fi
-
-mkdir -p "$INSTALL_DIR" "$LIB_DIR" "$SHARE_DIR"
-
-BUILD_LOG=$(mktemp "${TMPDIR:-/tmp}/upterm-build.XXXXXX")
-cleanup() {
-    rm -f "$BUILD_LOG"
-    if [ -n "${TMP_DIR:-}" ]; then rm -rf "$TMP_DIR"; fi
+fetch() {
+    url="$1"
+    dest="$2"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$url" -o "$dest"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "$dest" "$url"
+    else
+        printf 'err  curl or wget is required to download %s\n' "$url" >&2
+        exit 1
+    fi
 }
-trap cleanup EXIT
 
-TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/upterm-install.XXXXXX")
-
-if [ -f "src/main.up" ] && [ -f "upkg.toml" ] && grep -q 'name = "upterm"' upkg.toml 2>/dev/null; then
-    SRC_DIR="$(pwd)"
-else
-    if ! command -v git >/dev/null 2>&1; then
-        printf 'err  git is required to fetch %s\n' "$REPO_URL" >&2
+fetch_text() {
+    url="$1"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$url"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO- "$url"
+    else
+        printf 'err  curl or wget is required to fetch %s\n' "$url" >&2
         exit 1
     fi
-    git clone -q --depth 1 --branch "$REPO_REF" "$REPO_URL" "$TMP_DIR/upterm"
-    SRC_DIR="$TMP_DIR/upterm"
-fi
+}
 
-UPKIT_SRC=""
-if [ -d "$SRC_DIR/../upkit/native" ]; then
-    UPKIT_SRC="$SRC_DIR/../upkit"
-else
-    if ! command -v git >/dev/null 2>&1; then
-        printf 'err  git is required to fetch %s\n' "$UPKIT_REPO_URL" >&2
-        exit 1
-    fi
-    git clone -q --depth 1 --branch "$UPKIT_REF" "$UPKIT_REPO_URL" "$SRC_DIR/../upkit"
-    UPKIT_SRC="$SRC_DIR/../upkit"
-fi
-
-if ! (cd "$SRC_DIR" && up build -O2 -o "$BIN_PATH" src/main.up >"$BUILD_LOG" 2>&1); then
-    cat "$BUILD_LOG" >&2
-    exit 1
-fi
-
-OS="$(uname -s)"
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+ARCH=$(uname -m)
 case "$OS" in
-    Darwin)
-        zig cc -O2 -shared -fPIC "$UPKIT_SRC/native/upkit_native.c" -o "$LIB_DIR/libupkit_native.dylib" -ldl -lpthread -lm
+    linux) OS="linux" ;;
+    darwin) OS="darwin" ;;
+    *)
+        printf 'err  unsupported operating system: %s\n' "$OS" >&2
+        exit 1
         ;;
-    MINGW*|MSYS*|CYGWIN*)
-        zig cc -O2 -shared "$UPKIT_SRC/native/upkit_native.c" -o "$LIB_DIR/upkit_native.dll" -luser32 -lgdi32 -ldwmapi -lmsimg32 -lcomdlg32 -lshell32 -lkernel32
+esac
+case "$ARCH" in
+    x86_64|amd64) ARCH="x86_64" ;;
+    aarch64|arm64)
+        if [ "$OS" = "darwin" ]; then
+            ARCH="arm64"
+        else
+            ARCH="aarch64"
+        fi
         ;;
     *)
-        zig cc -O2 -shared -fPIC "$UPKIT_SRC/native/upkit_native.c" -o "$LIB_DIR/libupkit_native.so" -ldl -lutil -lpthread -lm
+        printf 'err  unsupported architecture: %s\n' "$ARCH" >&2
+        exit 1
         ;;
 esac
 
-cp -R "$SRC_DIR/themes" "$SHARE_DIR/"
-cp -R "$SRC_DIR/extensions" "$SHARE_DIR/"
-chmod +x "$BIN_PATH"
+resolve_latest_tag() {
+    latest_url="https://github.com/$REPO/releases/latest"
+    if command -v curl >/dev/null 2>&1; then
+        eff=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)
+        case "$eff" in
+            */releases/tag/*)
+                printf '%s\n' "${eff##*/releases/tag/}"
+                return 0
+                ;;
+        esac
+    elif command -v wget >/dev/null 2>&1; then
+        loc=$(wget --max-redirect=0 -S "$latest_url" 2>&1 | sed -n 's/^[[:space:]]*[Ll]ocation:[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -n 1 || true)
+        case "$loc" in
+            */releases/tag/*)
+                printf '%s\n' "${loc##*/releases/tag/}"
+                return 0
+                ;;
+        esac
+    fi
+    api_url="https://api.github.com/repos/$REPO/releases/latest"
+    fetch_text "$api_url" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+}
 
-printf 'ok   installed %s -> %s\n' "$("$BIN_PATH" --version)" "$BIN_PATH"
-printf 'ok   native bridge -> %s | assets -> %s\n' "$LIB_DIR" "$SHARE_DIR"
+if [ "$VERSION" = "latest" ] || [ "$VERSION" = "main" ]; then
+    TAG=$(resolve_latest_tag)
+    if [ -z "$TAG" ]; then
+        printf 'err  could not resolve latest release tag for %s\n' "$REPO" >&2
+        exit 1
+    fi
+else
+    case "$VERSION" in
+        v*) TAG="$VERSION" ;;
+        *) TAG="v$VERSION" ;;
+    esac
+fi
+
+ARCHIVE="upterm-${TAG}-${OS}-${ARCH}.tar.gz"
+BASE_URL="https://github.com/$REPO/releases/download/$TAG"
+
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/upterm-install.XXXXXX")
+cleanup() {
+    rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+fetch "$BASE_URL/$ARCHIVE" "$TMP_DIR/$ARCHIVE"
+
+if fetch "$BASE_URL/SHA256SUMS.txt" "$TMP_DIR/SHA256SUMS.txt" 2>/dev/null; then
+    EXPECTED=$(awk -v f="$ARCHIVE" '$2 == f || $2 == ("*" f) { print $1; exit }' "$TMP_DIR/SHA256SUMS.txt")
+    if [ -n "$EXPECTED" ]; then
+        if command -v sha256sum >/dev/null 2>&1; then
+            ACTUAL=$(sha256sum "$TMP_DIR/$ARCHIVE" | awk '{print $1}')
+        elif command -v shasum >/dev/null 2>&1; then
+            ACTUAL=$(shasum -a 256 "$TMP_DIR/$ARCHIVE" | awk '{print $1}')
+        else
+            ACTUAL=""
+        fi
+        if [ -n "$ACTUAL" ] && [ "$ACTUAL" != "$EXPECTED" ]; then
+            printf 'err  checksum mismatch for %s\n' "$ARCHIVE" >&2
+            printf '     expected %s\n' "$EXPECTED" >&2
+            printf '     got      %s\n' "$ACTUAL" >&2
+            exit 1
+        fi
+    fi
+fi
+
+mkdir -p "$TMP_DIR/extract" "$INSTALL_DIR" "$SHARE_DIR"
+tar -xzf "$TMP_DIR/$ARCHIVE" -C "$TMP_DIR/extract"
+
+SRC_BIN=""
+if [ -f "$TMP_DIR/extract/bin/upterm" ]; then
+    SRC_BIN="$TMP_DIR/extract/bin/upterm"
+elif [ -f "$TMP_DIR/extract/upterm" ]; then
+    SRC_BIN="$TMP_DIR/extract/upterm"
+else
+    printf 'err  unexpected archive layout in %s\n' "$ARCHIVE" >&2
+    exit 1
+fi
+
+cp -f "$SRC_BIN" "$INSTALL_DIR/upterm"
+chmod 0755 "$INSTALL_DIR/upterm"
+
+if [ -d "$TMP_DIR/extract/themes" ]; then
+    rm -rf "$SHARE_DIR/themes"
+    cp -R "$TMP_DIR/extract/themes" "$SHARE_DIR/themes"
+fi
+if [ -d "$TMP_DIR/extract/extensions" ]; then
+    rm -rf "$SHARE_DIR/extensions"
+    cp -R "$TMP_DIR/extract/extensions" "$SHARE_DIR/extensions"
+fi
+
+if [ "$OS" = "linux" ]; then
+    ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
+    APP_DIR="$HOME/.local/share/applications"
+    mkdir -p "$ICON_DIR" "$APP_DIR"
+    if [ -f "$TMP_DIR/extract/upterm.png" ]; then
+        cp -f "$TMP_DIR/extract/upterm.png" "$ICON_DIR/upterm.png"
+        cp -f "$TMP_DIR/extract/upterm.png" "$SHARE_DIR/upterm.png"
+    fi
+    cat > "$APP_DIR/upterm.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Name=upterm
+Comment=Universal Platform Terminal
+Exec=$INSTALL_DIR/upterm
+Icon=upterm
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=upterm
+DESK
+    chmod 0644 "$APP_DIR/upterm.desktop"
+    command -v restorecon >/dev/null 2>&1 && restorecon -RF "$INSTALL_DIR/upterm" "$APP_DIR/upterm.desktop" >/dev/null 2>&1 || true
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
+
+DISPLAY_BIN="$INSTALL_DIR/upterm"
+DISPLAY_SHARE="$SHARE_DIR"
+case "$DISPLAY_BIN" in
+    "$HOME"/*) DISPLAY_BIN="~/${DISPLAY_BIN#"$HOME"/}" ;;
+esac
+case "$DISPLAY_SHARE" in
+    "$HOME"/*) DISPLAY_SHARE="~/${DISPLAY_SHARE#"$HOME"/}" ;;
+esac
+
+VER_STR=$("$INSTALL_DIR/upterm" --version 2>/dev/null || printf 'upterm %s' "$TAG")
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    printf '\033[1;32mok\033[0m   installed \033[1m%s\033[0m -> \033[36m%s\033[0m (assets: %s)\n' "$VER_STR" "$DISPLAY_BIN" "$DISPLAY_SHARE"
+else
+    printf 'ok   installed %s -> %s (assets: %s)\n' "$VER_STR" "$DISPLAY_BIN" "$DISPLAY_SHARE"
+fi
+
+case ":$PATH:" in
+    *":$INSTALL_DIR:"*) ;;
+    *)
+        DIR_DISPLAY="$INSTALL_DIR"
+        case "$DIR_DISPLAY" in
+            "$HOME"/*) DIR_DISPLAY="~/${DIR_DISPLAY#"$HOME"/}" ;;
+        esac
+        printf 'info add %s to PATH to run upterm from any directory\n' "$DIR_DISPLAY"
+        ;;
+esac

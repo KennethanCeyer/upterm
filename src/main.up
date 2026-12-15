@@ -12,15 +12,21 @@ import defaultSettingsPath from config.settings
 import guardrailEvaluate from agent.guardrail
 
 func resolveAssetDir(exeDir: str, sub: str) -> str {
+    shareEnv = os.env("UPTERM_SHARE_DIR")
     homeDir = os.env("HOME")
     cands = [
+        path.join(shareEnv, sub),
         path.join(exeDir, sub),
         sub,
         path.join(path.dir(exeDir), sub),
-        path.join(path.join(homeDir, ".local/share/upterm"), sub)
+        path.join(path.join(path.dir(exeDir), "Resources"), sub),
+        path.join(path.join(homeDir, ".local/share/upterm"), sub),
+        path.join("/usr/local/share/upterm", sub),
+        path.join("/usr/share/upterm", sub)
     ]
     for i in range(len(cands)) {
-        if cands[i] != "" && file.exists(cands[i]) { return cands[i] }
+        if cands[i] != "" && cands[i] != sub && file.exists(cands[i]) { return cands[i] }
+        if cands[i] == sub && file.exists(cands[i]) { return cands[i] }
     }
     return ""
 }
