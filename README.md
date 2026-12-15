@@ -69,6 +69,22 @@ upterm --profiles
 upterm --themes
 ```
 
+## Theme Previews
+
+Each capture below is recorded directly from the native `upterm` desktop window with the live Settings drawer open across built-in themes.
+
+| Mono Dark | Mono Light |
+| --- | --- |
+| ![upterm Mono Dark theme](./docs/assets/theme_mono_dark.webp) | ![upterm Mono Light theme](./docs/assets/theme_mono_light.webp) |
+
+| Tokyo Night | Dracula |
+| --- | --- |
+| ![upterm Tokyo Night theme](./docs/assets/theme_tokyo_night.webp) | ![upterm Dracula theme](./docs/assets/theme_dracula.webp) |
+
+| Catppuccin Mocha | Nord |
+| --- | --- |
+| ![upterm Catppuccin Mocha theme](./docs/assets/theme_catppuccin_mocha.webp) | ![upterm Nord theme](./docs/assets/theme_nord.webp) |
+
 ## Features
 
 Expand any section below to view a recording captured directly from the native `upterm` desktop window.
@@ -132,6 +148,14 @@ Type multibyte [IME](https://en.wikipedia.org/wiki/Input_method) scripts such as
 
 > [!WARNING]
 > **Review agent commands and third-party plugins before running them.** Local LLM suggestions and heuristic safety guardrails are best-effort and cannot guarantee blocking every destructive command. Avoid invoking `@` on panes containing secrets or credentials, and inspect third-party plugins before installation.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers and reviewers**: [@KennethanCeyer](https://github.com/KennethanCeyer)
+- **Approvers**: [@KennethanCeyer](https://github.com/KennethanCeyer)
+- **Privacy policy**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## License
 
