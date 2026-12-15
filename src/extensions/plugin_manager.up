@@ -13,20 +13,20 @@ class PluginRecord {
     name: str
     version: str
     dirPath: str
-    commands: list<str>
+    commands: List<str>
 
     func init(id: str, name: str, version: str, dirPath: str) {
         this.id = id
         this.name = name
         this.version = version
         this.dirPath = dirPath
-        this.commands = list<str>()
+        this.commands = List<str>()
     }
 }
 
 class PluginManager {
     pluginsRoot: str
-    order: list<str>
+    order: List<str>
     byId: Map<str, PluginRecord>
     cmdToPlugin: Map<str, str>
     lastError: str
@@ -36,7 +36,7 @@ class PluginManager {
         if this.pluginsRoot == "" {
             this.pluginsRoot = path.join(platformConfigDir("upterm"), "plugins")
         }
-        this.order = list<str>()
+        this.order = List<str>()
         this.byId = Map<str, PluginRecord>()
         this.cmdToPlugin = Map<str, str>()
         this.lastError = ""
@@ -131,7 +131,7 @@ class PluginManager {
         return true
     }
 
-    func listIds() -> list<str> {
+    func listIds() -> List<str> {
         return this.order.clone()
     }
 

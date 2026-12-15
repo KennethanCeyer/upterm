@@ -122,10 +122,10 @@ class VtEmulator {
     state: int
     csiBuf: str
     oscBuf: str
-    screen: list<str>
-    altBackup: list<str>
-    scrollback: list<str>
-    mediaSignals: list<OscMediaSignal>
+    screen: List<str>
+    altBackup: List<str>
+    scrollback: List<str>
+    mediaSignals: List<OscMediaSignal>
 
     func init(cols: int, rows: int, maxScrollback: int) {
         this.cols = max(10, cols)
@@ -146,10 +146,10 @@ class VtEmulator {
         this.state = VtParseState.Normal
         this.csiBuf = ""
         this.oscBuf = ""
-        this.screen = list<str>()
-        this.altBackup = list<str>()
-        this.scrollback = list<str>()
-        this.mediaSignals = list<OscMediaSignal>()
+        this.screen = List<str>()
+        this.altBackup = List<str>()
+        this.scrollback = List<str>()
+        this.mediaSignals = List<OscMediaSignal>()
         for r in range(this.rows) {
             this.screen.push("")
         }
@@ -221,7 +221,7 @@ class VtEmulator {
         this.cursorCol += 1
     }
 
-    func applySgr(params: list<int>) -> nil {
+    func applySgr(params: List<int>) -> nil {
         if len(params) == 0 {
             this.style.reset()
             return
@@ -263,8 +263,8 @@ class VtEmulator {
         }
     }
 
-    func parseCsiNums(raw: str) -> list<int> {
-        out = list<int>()
+    func parseCsiNums(raw: str) -> List<int> {
+        out = List<int>()
         if raw == "" { return out }
         parts = raw.split(";")
         for i in range(len(parts)) {
@@ -454,8 +454,8 @@ class VtEmulator {
         }
     }
 
-    func allLines() -> list<str> {
-        out = list<str>()
+    func allLines() -> List<str> {
+        out = List<str>()
         for i in range(len(this.scrollback)) {
             out.push(this.scrollback[i])
         }
@@ -480,8 +480,8 @@ class VtEmulator {
         return sb.str()
     }
 
-    func search(query: str, caseSensitive: bool) -> list<SearchHit> {
-        hits = list<SearchHit>()
+    func search(query: str, caseSensitive: bool) -> List<SearchHit> {
+        hits = List<SearchHit>()
         if query == "" { return hits }
         q = query
         if !caseSensitive { q = query.toLower() }
@@ -498,8 +498,8 @@ class VtEmulator {
         return hits
     }
 
-    func drainMediaSignals() -> list<OscMediaSignal> {
-        out = list<OscMediaSignal>()
+    func drainMediaSignals() -> List<OscMediaSignal> {
+        out = List<OscMediaSignal>()
         for i in range(len(this.mediaSignals)) {
             s = this.mediaSignals[i]
             out.push(OscMediaSignal(s.name, s.mimeType, s.base64Data, s.lineIdx))

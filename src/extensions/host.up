@@ -15,8 +15,8 @@ class ExtensionManifest {
     description: str
     runtime: str
     entry: str
-    hooks: list<str>
-    permissions: list<str>
+    hooks: List<str>
+    permissions: List<str>
     enabled: bool
 
     func init(id: str, name: str, version: str, description: str, entry: str, runtime: str) {
@@ -26,8 +26,8 @@ class ExtensionManifest {
         this.description = description
         this.entry = entry
         this.runtime = runtime
-        this.hooks = list<str>()
-        this.permissions = list<str>()
+        this.hooks = List<str>()
+        this.permissions = List<str>()
         this.enabled = true
     }
 
@@ -156,7 +156,7 @@ func escapeUpStringLiteral(s: str) -> str {
     return out
 }
 
-func parseBlocksJson(extId: str, extName: str, rawJson: str, outBlocks: list<ExtensionBlock>) -> nil {
+func parseBlocksJson(extId: str, extName: str, rawJson: str, outBlocks: List<ExtensionBlock>) -> nil {
     parsed = json.parse(rawJson)
     if !parsed.isValid() || parsed.kind() != "array" { return }
     for bi in range(parsed.len()) {
@@ -184,7 +184,7 @@ class ExtensionHost {
     upxAvailable: bool
     maxSteps: int
     upExecSeq: int
-    order: list<str>
+    order: List<str>
     byId: Map<str, ExtensionManifest>
     upSources: Map<str, str>
     lastError: str
@@ -196,7 +196,7 @@ class ExtensionHost {
         this.upxAvailable = this.upxBin != ""
         this.maxSteps = 50000
         this.upExecSeq = 0
-        this.order = list<str>()
+        this.order = List<str>()
         this.byId = Map<str, ExtensionManifest>()
         this.upSources = Map<str, str>()
         this.lastError = ""
@@ -272,7 +272,7 @@ globalThis.upterm = {
         return true
     }
 
-    func listIds() -> list<str> {
+    func listIds() -> List<str> {
         return this.order.clone()
     }
 
@@ -335,8 +335,8 @@ globalThis.upterm = {
         return raw.slice(idx + len(marker), len(raw)).trim()
     }
 
-    func dispatchHook(hookName: str, payloadJson: str) -> list<ExtensionBlock> {
-        blocks = list<ExtensionBlock>()
+    func dispatchHook(hookName: str, payloadJson: str) -> List<ExtensionBlock> {
+        blocks = List<ExtensionBlock>()
         textVal = ""
         hasText = false
         pDoc = json.parse(payloadJson)

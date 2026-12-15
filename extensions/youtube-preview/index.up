@@ -125,7 +125,7 @@ func extractYouTubeBlocks(text: str) -> str {
     n = len(text)
     pos = 0
     seen = Map<str, bool>()
-    items = list<str>()
+    items = List<str>()
 
     while pos < n {
         rem = subStr(text, pos, n)

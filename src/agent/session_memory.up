@@ -24,8 +24,8 @@ class SessionContextMemory {
     maxEntries: int
     totalBytes: int
     truncatedCount: int
-    entryLines: list<str>
-    entryLens: list<int>
+    entryLines: List<str>
+    entryLens: List<int>
 
     func init(paneId: str, startMs: int, maxBytes: int) {
         this.paneId = paneId
@@ -39,8 +39,8 @@ class SessionContextMemory {
         this.maxEntries = 200
         this.totalBytes = 0
         this.truncatedCount = 0
-        this.entryLines = list<str>()
-        this.entryLens = list<int>()
+        this.entryLines = List<str>()
+        this.entryLens = List<int>()
     }
 
     func setEnabled(on: bool, nowMs: int) -> nil {

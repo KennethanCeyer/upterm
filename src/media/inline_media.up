@@ -13,9 +13,9 @@ enum ImagePathDisplayMode {
 
 class ImagePathLineResult {
     mode: str
-    paths: list<str>
+    paths: List<str>
 
-    func init(mode: str, paths: list<str>) {
+    func init(mode: str, paths: List<str>) {
         this.mode = mode
         this.paths = paths
     }
@@ -80,7 +80,7 @@ func stripTrailingPunct(tok: str) -> str {
 }
 
 func classifyOutputImageLine(line: str) -> ImagePathLineResult {
-    found = list<str>()
+    found = List<str>()
     nonImg = 0
     # Split cleanly on spaces, tabs, commas, semicolons, quotes, and brackets
     norm = line.replace("\t", " ").replace(",", " ").replace(";", " ").replace("\"", " ").replace("'", " ").replace("`", " ").replace("(", " ").replace(")", " ").replace("[", " ").replace("]", " ")
@@ -189,13 +189,13 @@ class LightboxState {
 }
 
 class InlineMediaManager {
-    items: list<InlineMediaItem>
+    items: List<InlineMediaItem>
     byId: Map<str, InlineMediaItem>
     nextSeq: int
     lightbox: LightboxState
 
     func init() {
-        this.items = list<InlineMediaItem>()
+        this.items = List<InlineMediaItem>()
         this.byId = Map<str, InlineMediaItem>()
         this.nextSeq = 1
         this.lightbox = LightboxState()
@@ -260,8 +260,8 @@ class InlineMediaManager {
         return nil
     }
 
-    func itemsForPane(paneId: str) -> list<InlineMediaItem> {
-        out = list<InlineMediaItem>()
+    func itemsForPane(paneId: str) -> List<InlineMediaItem> {
+        out = List<InlineMediaItem>()
         for i in range(len(this.items)) {
             if this.items[i].paneId == paneId {
                 out.push(this.items[i])
@@ -287,7 +287,7 @@ class InlineMediaManager {
     }
 
     func removeForPane(paneId: str) -> int {
-        kept = list<InlineMediaItem>()
+        kept = List<InlineMediaItem>()
         removed = 0
         for i in range(len(this.items)) {
             it = this.items[i]

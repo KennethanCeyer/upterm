@@ -56,10 +56,10 @@ class SplitParentMeta {
 
 class DetachedTab {
     tab: WorkspaceTab
-    panes: list<WorkspacePane>
+    panes: List<WorkspacePane>
     index: int
 
-    func init(tab: WorkspaceTab, panes: list<WorkspacePane>, index: int) {
+    func init(tab: WorkspaceTab, panes: List<WorkspacePane>, index: int) {
         this.tab = tab
         this.panes = panes
         this.index = index
@@ -191,7 +191,7 @@ func splitFindLeafDepth(node: SplitNode, targetPaneId: str, depth: int) -> int {
     return -1
 }
 
-func splitCollectPaneIds(node: SplitNode, out: list<str>) -> nil {
+func splitCollectPaneIds(node: SplitNode, out: List<str>) -> nil {
     if node.isLeaf {
         out.push(node.paneId)
         return
@@ -247,7 +247,7 @@ func splitUpdateRatio(node: SplitNode, branchId: str, newRatio: float) -> bool {
 }
 
 class WorkspaceManager {
-    tabs: list<WorkspaceTab>
+    tabs: List<WorkspaceTab>
     panes: Map<str, WorkspacePane>
     activeTabId: str
     nextTabSeq: int
@@ -256,7 +256,7 @@ class WorkspaceManager {
     broadcastEnabled: bool
 
     func init() {
-        this.tabs = list<WorkspaceTab>()
+        this.tabs = List<WorkspaceTab>()
         this.panes = Map<str, WorkspacePane>()
         this.activeTabId = ""
         this.nextTabSeq = 1
@@ -364,7 +364,7 @@ class WorkspaceManager {
         }
         if keepIdx < 0 || len(this.tabs) <= 1 { return 0 }
         closed = 0
-        toClose = list<str>()
+        toClose = List<str>()
         for i in range(len(this.tabs)) {
             if this.tabs[i].id != keepTabId { toClose.push(this.tabs[i].id) }
         }
@@ -381,7 +381,7 @@ class WorkspaceManager {
             if this.tabs[i].id == fromTabId { idx = i }
         }
         if idx < 0 || idx >= len(this.tabs) - 1 { return 0 }
-        toClose = list<str>()
+        toClose = List<str>()
         for i in range(idx + 1, len(this.tabs)) {
             toClose.push(this.tabs[i].id)
         }
@@ -398,7 +398,7 @@ class WorkspaceManager {
             if this.tabs[i].id == fromTabId { idx = i }
         }
         if idx <= 0 { return 0 }
-        toClose = list<str>()
+        toClose = List<str>()
         for i in range(0, idx) {
             toClose.push(this.tabs[i].id)
         }
@@ -416,7 +416,7 @@ class WorkspaceManager {
         }
         if idx < 0 { return false }
         tab = this.tabs[idx]
-        pids = list<str>()
+        pids = List<str>()
         splitCollectPaneIds(tab.rootSplit, pids)
         for i in range(len(pids)) {
             this.panes.delete(pids[i])
@@ -439,9 +439,9 @@ class WorkspaceManager {
         if idx < 0 { return nil }
         tab = this.tabs[idx]
         tabCopy = cloneWorkspaceTab(tab)
-        pids = list<str>()
+        pids = List<str>()
         splitCollectPaneIds(tab.rootSplit, pids)
-        detachedPanes = list<WorkspacePane>()
+        detachedPanes = List<WorkspacePane>()
         for i in range(len(pids)) {
             pid = pids[i]
             if this.panes.has(pid) {
@@ -459,7 +459,7 @@ class WorkspaceManager {
         return DetachedTab(tabCopy, detachedPanes, idx)
     }
 
-    func restoreTab(tab: WorkspaceTab, panes: list<WorkspacePane>, index: int) -> bool {
+    func restoreTab(tab: WorkspaceTab, panes: List<WorkspacePane>, index: int) -> bool {
         if len(this.tabs) >= 256 { return false }
         for i in range(len(this.tabs)) {
             if this.tabs[i].id == tab.id { return false }
@@ -484,7 +484,7 @@ class WorkspaceManager {
         tOpt = this.activeTab()
         if isNil(tOpt) { return false }
         tab = expect(tOpt, "active tab")
-        pids = list<str>()
+        pids = List<str>()
         splitCollectPaneIds(tab.rootSplit, pids)
         if len(pids) >= 12 { return false }
         depth = splitFindLeafDepth(tab.rootSplit, tab.activePaneId, 0)
@@ -503,7 +503,7 @@ class WorkspaceManager {
         tOpt = this.activeTab()
         if isNil(tOpt) { return "" }
         tab = expect(tOpt, "active tab")
-        pids = list<str>()
+        pids = List<str>()
         splitCollectPaneIds(tab.rootSplit, pids)
         if len(pids) >= 12 { return "" }
         depth = splitFindLeafDepth(tab.rootSplit, tab.activePaneId, 0)
@@ -530,7 +530,7 @@ class WorkspaceManager {
         }
         tab.rootSplit = expect(newRoot, "split root")
         if tab.zoomedPaneId == paneId { tab.zoomedPaneId = "" }
-        pids = list<str>()
+        pids = List<str>()
         splitCollectPaneIds(tab.rootSplit, pids)
         if tab.activePaneId == paneId && len(pids) > 0 {
             tab.activePaneId = pids[0]
@@ -553,7 +553,7 @@ class WorkspaceManager {
         if tabIdx < 0 { return nil }
         tab = this.tabs[tabIdx]
         tabId = tab.id
-        pids = list<str>()
+        pids = List<str>()
         splitCollectPaneIds(tab.rootSplit, pids)
         if len(pids) <= 1 {
             dt = this.detachTab(tabId)
@@ -568,7 +568,7 @@ class WorkspaceManager {
         }
         tab.rootSplit = expect(newRoot, "split root")
         if tab.zoomedPaneId == paneId { tab.zoomedPaneId = "" }
-        remPids = list<str>()
+        remPids = List<str>()
         splitCollectPaneIds(tab.rootSplit, remPids)
         if tab.activePaneId == paneId && len(remPids) > 0 {
             if !isNil(meta) {
@@ -643,8 +643,8 @@ class WorkspaceManager {
         return this.restorePaneWithOrder(tabId, pane, siblingPaneId, axis, ratio, false)
     }
 
-    func paneIdsInActiveTab() -> list<str> {
-        out = list<str>()
+    func paneIdsInActiveTab() -> List<str> {
+        out = List<str>()
         tOpt = this.activeTab()
         if isNil(tOpt) { return out }
         splitCollectPaneIds(expect(tOpt, "active tab").rootSplit, out)
@@ -685,23 +685,23 @@ class WorkspaceManager {
         return splitUpdateRatio(expect(tOpt, "active tab").rootSplit, branchId, newRatio)
     }
 
-    func computeActiveLayout(bounds: Rect) -> list<ComputedBox> {
+    func computeActiveLayout(bounds: Rect) -> List<ComputedBox> {
         tOpt = this.activeTab()
-        if isNil(tOpt) { return list<ComputedBox>() }
+        if isNil(tOpt) { return List<ComputedBox>() }
         tab = expect(tOpt, "active tab")
         if tab.zoomedPaneId != "" {
-            out = list<ComputedBox>()
+            out = List<ComputedBox>()
             out.push(ComputedBox(tab.zoomedPaneId, bounds))
             return out
         }
         return layoutComputeSplit(tab.rootSplit, bounds, 2.0)
     }
 
-    func broadcastTargets() -> list<str> {
+    func broadcastTargets() -> List<str> {
         if this.broadcastEnabled {
             return this.paneIdsInActiveTab()
         }
-        out = list<str>()
+        out = List<str>()
         pid = this.activePaneId()
         if pid != "" { out.push(pid) }
         return out

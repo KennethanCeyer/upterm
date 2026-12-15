@@ -53,18 +53,18 @@ class AgentResponse {
     message: str
     requiresApproval: bool
     modelId: str
-    steps: list<AgentStep>
+    steps: List<AgentStep>
 
     func init(status: str, message: str, requiresApproval: bool, modelId: str) {
         this.status = status
         this.message = message
         this.requiresApproval = requiresApproval
         this.modelId = modelId
-        this.steps = list<AgentStep>()
+        this.steps = List<AgentStep>()
     }
 }
 
-func agentNeutralModels() -> list<LocalLlmSpec> {
+func agentNeutralModels() -> List<LocalLlmSpec> {
     return [
         LocalLlmSpec("gemma3:1b", "Gemma 3 1B", "Google", 815, "Gemma Terms (Open Weights)", "Lightweight 1B open-weights model from Google with neutral safety posture and fast CPU inference."),
         LocalLlmSpec("phi4-mini", "Phi-4 Mini", "Microsoft", 2400, "MIT", "MIT-licensed compact reasoning model suited for shell command planning."),
@@ -80,8 +80,8 @@ class LocalLlmAgent {
     operating: bool
     pendingQuestion: str
     lastStatusMessage: str
-    auditLog: list<str>
-    models: list<LocalLlmSpec>
+    auditLog: List<str>
+    models: List<LocalLlmSpec>
 
     func init() {
         this.consentStatus = AgentConsentStatus.NotInstalled
@@ -91,7 +91,7 @@ class LocalLlmAgent {
         this.operating = false
         this.pendingQuestion = ""
         this.lastStatusMessage = ""
-        this.auditLog = list<str>()
+        this.auditLog = List<str>()
         this.models = agentNeutralModels()
     }
 
@@ -185,8 +185,8 @@ class LocalLlmAgent {
         return AgentStep(action, target, "", false, "unsupported agent action")
     }
 
-    func planFromQuestionWithContext(question: str, sessionContext: str, useLiveOllama: bool) -> list<AgentStep> {
-        steps = list<AgentStep>()
+    func planFromQuestionWithContext(question: str, sessionContext: str, useLiveOllama: bool) -> List<AgentStep> {
+        steps = List<AgentStep>()
         if useLiveOllama {
             fullPrompt = question
             if sessionContext != "" {
@@ -260,7 +260,7 @@ class LocalLlmAgent {
         return steps
     }
 
-    func planFromQuestion(question: str, useLiveOllama: bool) -> list<AgentStep> {
+    func planFromQuestion(question: str, useLiveOllama: bool) -> List<AgentStep> {
         return this.planFromQuestionWithContext(question, "", useLiveOllama)
     }
 }

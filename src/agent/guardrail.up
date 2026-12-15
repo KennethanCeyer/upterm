@@ -14,9 +14,9 @@ class GuardrailDecision {
     }
 }
 
-func guardrailSplitTokens(cmd: str) -> list<str> {
+func guardrailSplitTokens(cmd: str) -> List<str> {
     raw = cmd.trim().split(" ")
-    out = list<str>()
+    out = List<str>()
     for i in range(len(raw)) {
         t = raw[i].trim()
         if t != "" { out.push(t) }

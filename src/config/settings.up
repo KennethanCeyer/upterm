@@ -24,7 +24,7 @@ class UptermSettings {
     enableJsExtensions: bool
     jsEnginePreference: str
     keybindings: Map<str, str>
-    disabledExtensions: list<str>
+    disabledExtensions: List<str>
 
     func init() {
         this.themeId = "mono-dark"
@@ -44,7 +44,7 @@ class UptermSettings {
         this.enableJsExtensions = true
         this.jsEnginePreference = "auto"
         this.keybindings = Map<str, str>()
-        this.disabledExtensions = list<str>()
+        this.disabledExtensions = List<str>()
     }
 
     func normalize(themes: ThemeRegistry) -> nil {

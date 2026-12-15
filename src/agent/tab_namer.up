@@ -5,7 +5,7 @@ import WorkspaceTab from src.workspace.manager
 func sanitizeAutoTitle(raw: str) -> str {
     cleaned = raw.trim().replace("\"", "").replace("'", "").replace("\n", " ").replace("\r", " ")
     parts = cleaned.split(" ")
-    words = list<str>()
+    words = List<str>()
     for i in range(len(parts)) {
         w = parts[i].trim()
         if len(w) > 0 && len(words) < 3 {
@@ -64,7 +64,7 @@ class TabAutoNamer {
     }
 
     # Runs concise task summarization on an `up` lightweight M:N thread (never overwrites user-named tabs)
-    func autoNameTab(tab: WorkspaceTab, recentCommands: list<str>) -> str {
+    func autoNameTab(tab: WorkspaceTab, recentCommands: List<str>) -> str {
         if !this.llmInstalled || tab.customTitle || len(recentCommands) == 0 {
             return ""
         }

@@ -33,11 +33,11 @@ class ParsedAtCommand {
 }
 
 class AtCommandRegistry {
-    order: list<str>
+    order: List<str>
     byName: Map<str, AtCommandSpec>
 
     func init() {
-        this.order = list<str>()
+        this.order = List<str>()
         this.byName = Map<str, AtCommandSpec>()
         this.registerBuiltins()
     }

@@ -27,7 +27,7 @@ class ShellProfile {
     }
 }
 
-func shellFirstExisting(paths: list<str>) -> str {
+func shellFirstExisting(paths: List<str>) -> str {
     for i in range(len(paths)) {
         if file.exists(paths[i]) { return paths[i] }
     }
@@ -46,8 +46,8 @@ func shellCleanWslName(raw: str) -> str {
     return sb.str().trim()
 }
 
-func shellDiscoverWslDistros() -> list<str> {
-    out = list<str>()
+func shellDiscoverWslDistros() -> List<str> {
+    out = List<str>()
     # On native Windows, avoid blocking startup on wsl.exe; default WSL profile is registered directly
     if platformCurrentOs() == "windows" { return out }
     wslBin = shellFirstExisting(["/mnt/c/Windows/System32/wsl.exe", "C:/Windows/System32/wsl.exe"])
@@ -65,12 +65,12 @@ func shellDiscoverWslDistros() -> list<str> {
 }
 
 class ShellProfileManager {
-    profiles: list<ShellProfile>
+    profiles: List<ShellProfile>
     byId: Map<str, ShellProfile>
     defaultId: str
 
     func init() {
-        this.profiles = list<ShellProfile>()
+        this.profiles = List<ShellProfile>()
         this.byId = Map<str, ShellProfile>()
         this.defaultId = ""
     }
@@ -85,7 +85,7 @@ class ShellProfileManager {
         }
     }
 
-    func discover() -> list<ShellProfile> {
+    func discover() -> List<ShellProfile> {
         curOs = platformCurrentOs()
         isWsl = platformIsWsl()
         envShell = os.env("SHELL")
@@ -178,8 +178,8 @@ class ShellProfileManager {
         return ShellProfile("sh", "POSIX sh", "/bin/sh", "sh", "ri-terminal-line", true)
     }
 
-    func listAvailable() -> list<ShellProfile> {
-        out = list<ShellProfile>()
+    func listAvailable() -> List<ShellProfile> {
+        out = List<ShellProfile>()
         for i in range(len(this.profiles)) {
             if this.profiles[i].available { out.push(this.profiles[i]) }
         }

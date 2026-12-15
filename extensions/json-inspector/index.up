@@ -99,7 +99,7 @@ func onOutput(text: str) -> str {
     if !t.startsWith("{") || !t.endsWith("}") { return "[]" }
     n = len(t)
     p = skipWs(t, 1)
-    keys = list<str>()
+    keys = List<str>()
     if p < n && charAt(t, p) == "}" {
         p = skipWs(t, p + 1)
         if p != n { return "[]" }
@@ -130,7 +130,7 @@ func onOutput(text: str) -> str {
         }
         return "[]"
     }
-    preview = list<str>()
+    preview = List<str>()
     lim = len(keys)
     if lim > 6 { lim = 6 }
     for i in range(lim) {

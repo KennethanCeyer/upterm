@@ -33,11 +33,11 @@ class SuspendedWorkspaceItem {
     ratio: float
     wasFirst: bool
     tab: WorkspaceTab?
-    panes: list<WorkspacePane>
-    paneIds: list<str>
+    panes: List<WorkspacePane>
+    paneIds: List<str>
     suspendedAtMs: int
 
-    func init(kind: str, tabIndex: int, tabId: str, siblingPaneId: str, axis: str, ratio: float, tab: WorkspaceTab?, panes: list<WorkspacePane>, paneIds: list<str>, suspendedAtMs: int) {
+    func init(kind: str, tabIndex: int, tabId: str, siblingPaneId: str, axis: str, ratio: float, tab: WorkspaceTab?, panes: List<WorkspacePane>, paneIds: List<str>, suspendedAtMs: int) {
         this.kind = kind
         this.tabIndex = tabIndex
         this.tabId = tabId
@@ -66,9 +66,9 @@ class UptermApp {
     sessionMemories: Map<str, SessionContextMemory>
     driver: HeadlessDriver
     sessions: Map<str, TerminalSession>
-    extBlocks: list<ExtensionBlock>
+    extBlocks: List<ExtensionBlock>
     suspendGraceMs: int
-    suspended: list<SuspendedWorkspaceItem>
+    suspended: List<SuspendedWorkspaceItem>
     lastCommandOutput: str
     paletteOpen: bool
     paletteQuery: str
@@ -92,9 +92,9 @@ class UptermApp {
         this.sessionMemories = Map<str, SessionContextMemory>()
         this.driver = HeadlessDriver(platformCurrentOs())
         this.sessions = Map<str, TerminalSession>()
-        this.extBlocks = list<ExtensionBlock>()
+        this.extBlocks = List<ExtensionBlock>()
         this.suspendGraceMs = 5000
-        this.suspended = list<SuspendedWorkspaceItem>()
+        this.suspended = List<SuspendedWorkspaceItem>()
         this.lastCommandOutput = ""
         this.paletteOpen = false
         this.paletteQuery = ""
@@ -230,8 +230,8 @@ class UptermApp {
         dp = expect(dpOpt, "detached pane")
         if dp.wasLastPane && !isNil(dp.detachedTab) {
             dt = expect(dp.detachedTab, "detached tab")
-            pids = list<str>()
-            paneCopies = list<WorkspacePane>()
+            pids = List<str>()
+            paneCopies = List<WorkspacePane>()
             for i in range(len(dt.panes)) {
                 pid = dt.panes[i].id
                 pids.push(pid)
@@ -259,9 +259,9 @@ class UptermApp {
             rat = pm.ratio
             wasFirst = pm.wasFirst
         }
-        panes = list<WorkspacePane>()
+        panes = List<WorkspacePane>()
         paneCopy = cloneWorkspacePane(dp.pane)
-        pids = list<str>()
+        pids = List<str>()
         pids.push(paneCopy.id)
         panes.push(paneCopy)
         item = SuspendedWorkspaceItem("pane", -1, dp.tabId, sibId, ax, rat, nil, panes, pids, nowMs)
@@ -279,8 +279,8 @@ class UptermApp {
         dtOpt = this.workspace.detachTab(tabId)
         if isNil(dtOpt) { return false }
         dt = expect(dtOpt, "detached tab")
-        pids = list<str>()
-        paneCopies = list<WorkspacePane>()
+        pids = List<str>()
+        paneCopies = List<WorkspacePane>()
         for i in range(len(dt.panes)) {
             pid = dt.panes[i].id
             pids.push(pid)
@@ -342,7 +342,7 @@ class UptermApp {
         return this.sendInput(cmd + "\n")
     }
 
-    func processExtensionBlocks(paneId: str, lineIdx: int, blocks: list<ExtensionBlock>) -> int {
+    func processExtensionBlocks(paneId: str, lineIdx: int, blocks: List<ExtensionBlock>) -> int {
         added = 0
         for i in range(len(blocks)) {
             b = blocks[i]
@@ -455,7 +455,7 @@ class UptermApp {
         return false
     }
 
-    func executeAgentSteps(steps: list<AgentStep>) -> str {
+    func executeAgentSteps(steps: List<AgentStep>) -> str {
         this.agent.beginOperation()
         sb = StrBuf()
         pid = this.workspace.activePaneId()
@@ -729,7 +729,7 @@ class UptermApp {
         root.setStyle("height", "100vh")
 
         # Top tab bar: tabs, +, default shell OS icon, and far-right ... menu
-        tabSpecs = list<TabSpec>()
+        tabSpecs = List<TabSpec>()
         for i in range(len(this.workspace.tabs)) {
             wt = this.workspace.tabs[i]
             tabSpecs.push(TabSpec(wt.id, wt.title, wt.icon, true))
