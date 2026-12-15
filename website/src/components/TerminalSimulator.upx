@@ -172,7 +172,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
     ])
     const [activeTabId, setActiveTabId] = useState("tab-1")
     const [closedTab, setClosedTab] = useState(null)
-    const [splitMode, setSplitMode] = useState(isHero ? "vertical" : "vertical")
+    const [splitMode, setSplitMode] = useState(isHero ? "vertical" : "single")
     const [activePane, setActivePane] = useState(0)
     const [termTheme, setTermTheme] = useState(siteTheme === "light" ? "mono-light" : "mono-dark")
     const [themePinned, setThemePinned] = useState(false)
@@ -195,6 +195,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
     const [fzfQuery, setFzfQuery] = useState("")
     const [lightbox, setLightbox] = useState(null)
     const [lbZoom, setLbZoom] = useState(100)
+    const [activeAction, setActiveAction] = useState(isHero ? "split" : "settings")
 
     const inputRef = useRef(null)
     const logRef = useRef(null)
@@ -227,13 +228,29 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
             if e.key === "Alt" { setAltHeld(true) }
             if (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f" {
                 e.preventDefault()
-                setFzfOpen((prev) => !prev)
+                setFzfOpen((prev) => {
+                    const next = !prev
+                    if next {
+                        setSettingsOpen(false)
+                        setThemeDropOpen(false)
+                        setShellMenuOpen(false)
+                        setAgentHud(null)
+                        setLightbox(null)
+                        setSplitMode("single")
+                        setActiveAction("fzf")
+                    } else {
+                        setActiveAction((cur) => cur === "fzf" ? null : cur)
+                    }
+                    return next
+                })
             } else if e.key === "Escape" {
                 setLightbox(null)
                 setFzfOpen(false)
                 setShellMenuOpen(false)
                 setThemeDropOpen(false)
                 setAgentHud(null)
+                setSettingsOpen(false)
+                setActiveAction((cur) => (cur === "split" ? cur : null))
             }
         }
         const onKeyUp = (e) => {
@@ -388,6 +405,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         if lower === "@split" || lower.startsWith("@split ") {
             const next = splitMode === "single" ? "vertical" : (splitMode === "vertical" ? "horizontal" : "single")
             setSplitMode(next)
+            setActiveAction(next === "single" ? null : "split")
             setEntries((prev) => prev.concat([{
                 id: id, path: path, sym: sym, cmd: trimmed,
                 lines: [{ text: "workspace split layout -> " + next + " (live PTY handles preserved)", tone: "muted" }]
@@ -397,6 +415,9 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         }
 
         if isDestructiveCmd(trimmed) {
+            setSettingsOpen(false)
+            setFzfOpen(false)
+            setLightbox(null)
             setAgentHud({
                 model: "gemma3:1b",
                 status: "Guardrail Blocked",
@@ -407,6 +428,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                     "Safe -f flags like tail -f and docker logs -f remain allowed."
                 ]
             })
+            setActiveAction("guardrail")
             setEntries((prev) => prev.concat([{
                 id: id, path: path, sym: sym, cmd: trimmed,
                 lines: [{ prefix: "BLOCKED", prefixTone: "red", text: " risk=high destructive force/recursive command", tone: "muted" }]
@@ -418,6 +440,9 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         if lower.startsWith("@attach") || lower.startsWith("@preview") {
             const file = trimmed.replace(/^@(attach|preview)\s*/i, "").trim() || "architecture-chart.png"
             setAgentHud(null)
+            setSettingsOpen(false)
+            setFzfOpen(false)
+            setActiveAction("media")
             setEntries((prev) => prev.concat([{
                 id: id, path: path, sym: sym, cmd: trimmed,
                 kind: "media",
@@ -478,6 +503,9 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         }
 
         if lower.startsWith("@") {
+            setSettingsOpen(false)
+            setFzfOpen(false)
+            setLightbox(null)
             setAgentHud({
                 model: "gemma3:1b",
                 status: "Streaming...",
@@ -489,6 +517,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                     "7e20b88 guardrail: allow tail -f / docker logs -f"
                 ]
             })
+            setActiveAction("agent")
             setEntries((prev) => prev.concat([{
                 id: id, path: path, sym: sym, cmd: trimmed,
                 lines: [
@@ -594,6 +623,39 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         }
     }
 
+    const toggleAction = (mode) => {
+        const wasActive = activeAction === mode
+        setSettingsOpen(false)
+        setThemeDropOpen(false)
+        setShellMenuOpen(false)
+        setFzfOpen(false)
+        setFzfQuery("")
+        setAgentHud(null)
+        setLightbox(null)
+        setSplitMode("single")
+        setActivePane(0)
+
+        if wasActive {
+            setActiveAction(null)
+            return
+        }
+
+        setActiveAction(mode)
+        if mode === "split" {
+            setSplitMode("vertical")
+        } else if mode === "settings" {
+            setSettingsOpen(true)
+        } else if mode === "agent" {
+            runCommand("@explain git log")
+        } else if mode === "guardrail" {
+            runCommand("@rm -rf /tmp/prod")
+        } else if mode === "media" {
+            runCommand("@attach ./metrics.png")
+        } else if mode === "fzf" {
+            setFzfOpen(true)
+        }
+    }
+
     const winClasses = "ut-window ut-theme-" + termTheme + (agentHud ? (agentHud.danger ? " has-danger-aura" : " has-agent-aura") : "")
 
     return <div className="ut-sim-root">
@@ -667,7 +729,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                     <button
                         type="button"
                         className={settingsOpen ? "ut-tb-btn is-active" : "ut-tb-btn"}
-                        onClick={() => setSettingsOpen((o) => !o)}
+                        onClick={() => toggleAction("settings")}
                         title="Settings Drawer (Ctrl+,)"
                         aria-label="Toggle settings drawer"
                     >
@@ -694,7 +756,12 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                             <button
                                 type="button"
                                 className="ut-grip-close"
-                                onClick={(e) => { e.stopPropagation(); setSplitMode("single"); setActivePane(0) }}
+                                onClick={(e) => {
+                                    e.stopPropagation()
+                                    setSplitMode("single")
+                                    setActivePane(0)
+                                    setActiveAction((cur) => cur === "split" ? null : cur)
+                                }}
                                 aria-label="Close split pane"
                             >
                                 <i className="ri-close-line" aria-hidden="true" />
@@ -732,7 +799,11 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                             <button
                                 type="button"
                                 className="ut-grip-close"
-                                onClick={(e) => { e.stopPropagation(); setSplitMode("single") }}
+                                onClick={(e) => {
+                                    e.stopPropagation()
+                                    setSplitMode("single")
+                                    setActiveAction((cur) => cur === "split" ? null : cur)
+                                }}
                                 aria-label="Close split pane"
                             >
                                 <i className="ri-close-line" aria-hidden="true" />
@@ -894,7 +965,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                         </span>
                         <span className="ut-agent-hud-acts">
                             <button type="button" onClick={() => runCommand("@agent config")}>Config</button>
-                            <button type="button" onClick={() => setAgentHud(null)} aria-label="Close agent HUD">
+                            <button type="button" onClick={() => { setAgentHud(null); setActiveAction((cur) => (cur === "agent" || cur === "guardrail") ? null : cur) }} aria-label="Close agent HUD">
                                 <i className="ri-close-line" aria-hidden="true" />
                             </button>
                         </span>
@@ -919,13 +990,14 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                                     runCommand(fzfMatches[0])
                                     setFzfOpen(false)
                                     setFzfQuery("")
+                                    setActiveAction((cur) => cur === "fzf" ? null : cur)
                                 }
                             }}
                             placeholder="fuzzy filter history..."
                             aria-label="Fuzzy search command history"
                         />
                         <span className="ut-fzf-count tnum">{fzfMatches.length}/{history.length}</span>
-                        <button type="button" className="ut-grip-close" onClick={() => setFzfOpen(false)} aria-label="Close fuzzy search">
+                        <button type="button" className="ut-grip-close" onClick={() => { setFzfOpen(false); setActiveAction((cur) => cur === "fzf" ? null : cur) }} aria-label="Close fuzzy search">
                             <i className="ri-close-line" aria-hidden="true" />
                         </button>
                     </div>
@@ -938,6 +1010,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                                 runCommand(cmd)
                                 setFzfOpen(false)
                                 setFzfQuery("")
+                                setActiveAction((cur) => cur === "fzf" ? null : cur)
                             }}
                         >
                             {cmd}
@@ -976,27 +1049,27 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         </div>
 
         {(showControls !== false) && <div className="ut-action-strip" aria-label="Interactive preview actions">
-            <button type="button" className={splitMode !== "single" ? "ut-pill is-active" : "ut-pill"} onClick={() => setSplitMode((m) => m === "single" ? "vertical" : (m === "vertical" ? "horizontal" : "single"))}>
+            <button type="button" aria-pressed={activeAction === "split"} className={activeAction === "split" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("split")}>
                 <i className="ri-layout-column-line" aria-hidden="true" />
                 <span>Split</span>
             </button>
-            <button type="button" className={settingsOpen ? "ut-pill is-active" : "ut-pill"} onClick={() => setSettingsOpen((o) => !o)}>
+            <button type="button" aria-pressed={activeAction === "settings"} className={activeAction === "settings" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("settings")}>
                 <i className="ri-palette-line" aria-hidden="true" />
                 <span>Settings</span>
             </button>
-            <button type="button" className="ut-pill" onClick={() => runCommand("@explain git log")}>
+            <button type="button" aria-pressed={activeAction === "agent"} className={activeAction === "agent" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("agent")}>
                 <i className="ri-sparkling-line" aria-hidden="true" />
                 <span>@agent</span>
             </button>
-            <button type="button" className="ut-pill" onClick={() => runCommand("@rm -rf /tmp/prod")}>
+            <button type="button" aria-pressed={activeAction === "guardrail"} className={activeAction === "guardrail" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("guardrail")}>
                 <i className="ri-shield-check-line" aria-hidden="true" />
                 <span>Guardrail</span>
             </button>
-            <button type="button" className="ut-pill" onClick={() => runCommand("@attach ./metrics.png")}>
+            <button type="button" aria-pressed={activeAction === "media"} className={activeAction === "media" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("media")}>
                 <i className="ri-image-line" aria-hidden="true" />
                 <span>Inline Media</span>
             </button>
-            <button type="button" className={fzfOpen ? "ut-pill is-active" : "ut-pill"} onClick={() => setFzfOpen((o) => !o)}>
+            <button type="button" aria-pressed={activeAction === "fzf"} className={activeAction === "fzf" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("fzf")}>
                 <i className="ri-search-line" aria-hidden="true" />
                 <span>Ctrl+Shift+F</span>
             </button>
