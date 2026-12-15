@@ -47,11 +47,13 @@
   --accent-soft: rgba(16, 18, 22, 0.06);
   --accent-contrast: #ffffff;
 
-  --code-kw: #101216;
-  --code-str: #3f3f46;
-  --code-num: #27272a;
-  --code-cmt: #71717a;
-  --code-type: #18181b;
+  --code-kw: #8250df;
+  --code-str: #0a7f5a;
+  --code-num: #b35900;
+  --code-cmt: #6e7781;
+  --code-type: #0550ae;
+  --code-fn: #6639ba;
+  --code-ann: #9a6700;
   --code-fn: #101216;
   --status-danger: #991b1b;
 }
@@ -81,11 +83,13 @@ html[data-theme="dark"] {
   --accent-soft: rgba(255, 255, 255, 0.09);
   --accent-contrast: #000000;
 
-  --code-kw: #ffffff;
-  --code-str: #d4d4d8;
-  --code-num: #e4e4e7;
-  --code-cmt: #71717a;
-  --code-type: #f4f4f5;
+  --code-kw: #d2a8ff;
+  --code-str: #7ee787;
+  --code-num: #ffa657;
+  --code-cmt: #8b949e;
+  --code-type: #79c0ff;
+  --code-fn: #d2a8ff;
+  --code-ann: #f2cc60;
   --code-fn: #ffffff;
   --status-danger: #e5a0a0;
 }
@@ -593,12 +597,13 @@ pre {
   tab-size: 4;
 }
 
-.tok-kw { font-weight: 700; color: var(--code-kw); }
-.tok-str { color: var(--code-str); opacity: 0.85; }
+.tok-kw { font-weight: 600; color: var(--code-kw); }
+.tok-str { color: var(--code-str); }
 .tok-num { font-weight: 600; color: var(--code-num); }
 .tok-cmt { color: var(--code-cmt); font-style: italic; }
 .tok-type { font-weight: 600; color: var(--code-type); }
-.tok-ann { font-weight: 600; color: var(--text-secondary); }
+.tok-fn { color: var(--code-fn); }
+.tok-ann { font-weight: 600; color: var(--code-ann); }
 
 /* Interactive Terminal Workspace & @ Command Simulator */
 .sim-toolbar {
