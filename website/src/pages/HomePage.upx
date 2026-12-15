@@ -220,7 +220,7 @@ export func HomePage({ navigate, theme }) {
             </div>
         </section>
 
-        <TerminalScrollShowcase theme={theme} />
+        <TerminalScrollShowcase theme={theme} navigate={navigate} />
 
         <section className="section">
             <div className="container">

@@ -3031,7 +3031,12 @@ pre {
   will-change: opacity, transform;
 }
 
-.ut-tour-scene-layer > .ut-panes,
+.ut-tour-scene-layer > .ut-panes {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
 .ut-tour-scene-row {
   position: relative;
   display: flex;
