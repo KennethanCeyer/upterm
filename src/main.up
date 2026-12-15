@@ -14,6 +14,7 @@ import guardrailEvaluate from agent.guardrail
 func resolveAssetDir(exeDir: str, sub: str) -> str {
     shareEnv = os.env("UPTERM_SHARE_DIR")
     homeDir = os.env("HOME")
+    if homeDir == "" { homeDir = os.env("USERPROFILE") }
     cands = [
         path.join(shareEnv, sub),
         path.join(exeDir, sub),

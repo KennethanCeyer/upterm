@@ -1,6 +1,8 @@
 # upterm/tests/desktop_ui_test.up - Minimal native desktop UI, App Icon setting, and live server bridge tests
 
+import file
 import time
+import platformCurrentOs from upkit.platform.platform
 import UptermApp from src.app.upterm_app
 import buildDesktopHtml from src.app.desktop_ui
 import UptermSettings from src.config.settings
@@ -32,7 +34,7 @@ test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" 
     assertFalse(doc.contains("box-shadow"))
 
     # Verify UptermApp UI tree also matches minimal layout
-    app.openNewTab(app.settings.defaultShellId, "/tmp", false)
+    app.openNewTab(app.settings.defaultShellId, file.tempDir(), false)
     app.settingsOpen = true
     html = app.renderHtml()
     assertTrue(html.contains("btn-default-shell"))
@@ -67,7 +69,11 @@ test "native in-process GUI runtime initializes themes, shells, icon, and direct
     tspec = t.id + "|" + t.name + "|" + t.mode + "|" + t.bgCanvas + "|" + t.bgSubtle + "|" + t.bgElevated + "|" + t.bgActive + "|" + t.textPrimary + "|" + t.textSecondary + "|" + t.termBg + "|" + t.termFg
     assertTrue(app.host.appAddTheme(tspec) >= 1)
     assertEq(app.host.appSetTheme("brogrammer"), 0)
-    assertTrue(app.host.appAddShell("sh|POSIX sh|/bin/sh|0|1") >= 1)
+    shellSpec = "sh|POSIX sh|/bin/sh|0|1"
+    if platformCurrentOs() == "windows" {
+        shellSpec = "cmd|Command Prompt|cmd.exe /Q|0|1"
+    }
+    assertTrue(app.host.appAddShell(shellSpec) >= 1)
     assertEq(app.host.appSetAppIcon(1, ""), 0)
     assertEq(app.host.appSmokeTest(), 0)
     app.shutdown()

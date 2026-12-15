@@ -55,6 +55,9 @@ class TerminalSession {
     }
 
     func sendLine(host: NativeHost, cmd: str) -> int {
+        if host.nativePlatform() == "windows" {
+            return this.sendInput(host, cmd + "\r\n")
+        }
         return this.sendInput(host, cmd + "\n")
     }
 

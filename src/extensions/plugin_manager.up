@@ -101,9 +101,9 @@ class PluginManager {
         }
         pid = doc.get("id").asStr()
         entry = doc.get("entry").asStr()
-        if !file.exists(this.pluginsRoot) { file.mkdir(this.pluginsRoot) }
+        if !file.exists(this.pluginsRoot) { file.mkdirAll(this.pluginsRoot) }
         dstDir = path.join(this.pluginsRoot, pid)
-        if !file.exists(dstDir) { file.mkdir(dstDir) }
+        if !file.exists(dstDir) { file.mkdirAll(dstDir) }
         file.writeAll(path.join(dstDir, "manifest.json"), file.readAll(mPath))
         srcEntry = path.join(srcDir, entry)
         if !file.exists(srcEntry) {
@@ -143,7 +143,7 @@ class PluginManager {
     }
 
     func scaffoldPlugin(targetDir: str, pluginId: str, cmdName: str) -> bool {
-        if !file.exists(targetDir) { file.mkdir(targetDir) }
+        if !file.exists(targetDir) { file.mkdirAll(targetDir) }
         q = "\""
         manifest = "{\n  " + q + "id" + q + ": " + q + pluginId + q + ",\n  " + q + "name" + q + ": " + q + pluginId + q + ",\n  " + q + "version" + q + ": " + q + "0.1.0" + q + ",\n  " + q + "description" + q + ": " + q + "Custom upterm plugin" + q + ",\n  " + q + "runtime" + q + ": " + q + "upx" + q + ",\n  " + q + "entry" + q + ": " + q + "index.up" + q + ",\n  " + q + "hooks" + q + ": [" + q + "onOutput" + q + "],\n  " + q + "commands" + q + ": [{ " + q + "name" + q + ": " + q + cmdName + q + ", " + q + "usage" + q + ": " + q + "@" + cmdName + " <args>" + q + ", " + q + "description" + q + ": " + q + "Run " + cmdName + q + " }],\n  " + q + "permissions" + q + ": [" + q + "render.inline" + q + ", " + q + "commands" + q + "]\n}\n"
         upCode = "# Custom upterm sandboxed .up plugin\n\n" +

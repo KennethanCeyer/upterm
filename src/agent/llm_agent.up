@@ -137,7 +137,11 @@ class LocalLlmAgent {
     func approveInstall(dryRun: bool) -> AgentResponse {
         this.consentStatus = AgentConsentStatus.Installing
         if !dryRun {
-            rc = process.exec("ollama pull " + this.selectedModelId + " >/dev/null 2>&1")
+            pullCmd = "ollama pull " + this.selectedModelId + " >/dev/null 2>&1"
+            if platformCurrentOs() == "windows" {
+                pullCmd = "ollama pull " + this.selectedModelId + " >nul 2>&1"
+            }
+            rc = process.exec(pullCmd)
             if rc != 0 {
                 this.consentStatus = AgentConsentStatus.NotInstalled
                 msg = "Ollama is not installed or model pull failed. Install Ollama and retry."

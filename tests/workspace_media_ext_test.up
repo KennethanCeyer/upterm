@@ -4,7 +4,7 @@ import file
 import path
 import json
 import Rect, SplitAxis from upkit.core.layout
-import ClipboardKind, ClipboardPayload, platformClipboardFromDataUri from upkit.platform.platform
+import ClipboardKind, ClipboardPayload, platformClipboardFromDataUri, platformCurrentOs from upkit.platform.platform
 import OscMediaSignal from src.vt.emulator
 import WorkspaceManager from src.workspace.manager
 import TabAutoNamer from src.agent.tab_namer
@@ -226,13 +226,17 @@ test "inline media manager: clipboard image/audio/video, file attach, OSC 1337, 
 test "Extension host on upx-sandbox + JS fallback: YouTube, JSON, Git .up extensions, legacy JS compat, and error isolation" {
     eh = ExtensionHost("")
     assertTrue(eh.engineName().contains("upx-sandbox"))
-    assertEq(eh.jsEngineName(), "JavaScriptCore-FTL")
+    if platformCurrentOs() == "windows" {
+        assertEq(eh.jsEngineName(), "V8-Worker")
+    } else {
+        assertEq(eh.jsEngineName(), "JavaScriptCore-FTL")
+    }
     assertTrue(eh.bootstrapped)
 
     assertTrue(eh.loadFromDirectory("extensions/youtube-preview"))
     assertTrue(eh.loadFromDirectory("extensions/json-inspector"))
     assertTrue(eh.loadFromDirectory("extensions/git-status"))
-    assertFalse(eh.loadFromDirectory("/tmp/nonexistent_ext_dir"))
+    assertFalse(eh.loadFromDirectory(path.join(file.tempDir(), "nonexistent_ext_dir")))
 
     # YouTube URL detection across watch?v=, youtu.be/, shorts/, timestamps, and deduplication
     ytPayload = json.object().setStr("text", "Watch https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1m30s and https://youtu.be/abcDEF12345?t=45 and dup https://youtu.be/dQw4w9WgXcQ").stringify()

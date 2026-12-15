@@ -131,7 +131,7 @@ test "settings JSON persistence, normalization clamping, and extension flags" {
     assertEq(loaded.fontSize, 15)
     assertFalse(loaded.isExtensionEnabled("git-status"))
     assertFalse(loaded.applyJson("{broken-json", themes))
-    assertFalse(loaded.loadFromFile("/tmp/does_not_exist_upterm.json", themes))
+    assertFalse(loaded.loadFromFile(path.join(file.tempDir(), "does_not_exist_upterm.json"), themes))
     assertTrue(defaultSettingsPath().contains("config.json"))
     file.remove(tmpCfg)
 }

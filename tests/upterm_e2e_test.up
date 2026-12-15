@@ -4,34 +4,44 @@ import file
 import path
 import time
 import SplitAxis from upkit.core.layout
-import ClipboardKind, ClipboardPayload, platformClipboardFromDataUri from upkit.platform.platform
+import ClipboardKind, ClipboardPayload, platformClipboardFromDataUri, platformCurrentOs from upkit.platform.platform
 import UptermApp from src.app.upterm_app
 
-test "E2E: live interactive zsh + bash split PTYs, broadcast, OSC 1337 media, and YouTube extension hook" {
+test "E2E: live interactive split PTYs, broadcast, OSC 1337 media, and YouTube extension hook" {
+    curOs = platformCurrentOs()
+    tmpDir = file.tempDir()
+    sh1 = "zsh"
+    sh2 = "bash"
+    bcastCmd = "echo UPTERM_LIVE_SHELL_OK && echo 'https://youtu.be/dQw4w9WgXcQ?t=42'"
+    if curOs == "windows" {
+        sh1 = "cmd"
+        sh2 = "cmd"
+        bcastCmd = "echo UPTERM_LIVE_SHELL_OK && echo https://youtu.be/dQw4w9WgXcQ?t=42"
+    }
     app = UptermApp("", "extensions")
-    t1 = app.openNewTab("zsh", "/tmp", true)
+    t1 = app.openNewTab(sh1, tmpDir, true)
     assertTrue(len(t1) > 0)
     p1 = app.workspace.activePaneId()
 
-    # Split right with interactive bash PTY
-    p2 = app.splitActive(SplitAxis.Horizontal, "bash", "/tmp", true)
+    # Split right with second interactive PTY
+    p2 = app.splitActive(SplitAxis.Horizontal, sh2, tmpDir, true)
     assertTrue(len(p2) > 0)
     assertEq(len(app.workspace.paneIdsInActiveTab()), 2)
 
     # Enable broadcast and send a command + YouTube link to BOTH interactive shells
     assertTrue(app.dispatchAction("broadcast:toggle"))
-    sent = app.sendCommand("echo UPTERM_LIVE_SHELL_OK && echo 'https://youtu.be/dQw4w9WgXcQ?t=42'")
+    sent = app.sendCommand(bcastCmd)
     assertEq(sent, 2)
 
-    # Poll live PTYs until output & JS extension hook settle
-    for step in range(45) {
+    # Poll live PTYs until output & extension hook settle
+    for step in range(80) {
         app.pollAll()
         s1 = app.sessions[p1].vt.snapshotText()
         s2 = app.sessions[p2].vt.snapshotText()
         if s1.contains("UPTERM_LIVE_SHELL_OK") && s2.contains("UPTERM_LIVE_SHELL_OK") && len(app.extBlocks) >= 1 {
             break
         }
-        time.sleepMs(20)
+        time.sleepMs(25)
     }
 
     assertTrue(app.sessions[p1].vt.snapshotText().contains("UPTERM_LIVE_SHELL_OK"))
@@ -56,7 +66,7 @@ test "E2E: live interactive zsh + bash split PTYs, broadcast, OSC 1337 media, an
 
 test "E2E: clipboard image/audio/video inline render, click-to-zoom lightbox, overlays, and Light/Dark design compliance" {
     app = UptermApp("", "extensions")
-    app.openNewTab("sh", "/tmp", false)
+    app.openNewTab("sh", file.tempDir(), false)
     pid = app.workspace.activePaneId()
 
     # Paste image, audio, and video from clipboard -> rendered inline in terminal

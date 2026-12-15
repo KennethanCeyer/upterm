@@ -117,7 +117,7 @@ func resolveUpxBinary() -> str {
     homeDir = os.env("HOME")
     if homeDir == "" { homeDir = os.env("USERPROFILE") }
     if homeDir != "" {
-        localBin = path.join(path.join(homeDir, ".local/bin"), binName)
+        localBin = path.join(path.join(path.join(homeDir, ".local"), "bin"), binName)
         if file.exists(localBin) { return localBin }
     }
     if !isWin {
@@ -126,6 +126,11 @@ func resolveUpxBinary() -> str {
         found = process.capture("command -v upx 2>/dev/null").trim()
         if found != "" && file.exists(found) { return found }
     } else {
+        localApp = os.env("LOCALAPPDATA")
+        if localApp != "" {
+            upBin = path.join(path.join(path.join(localApp, "up"), "bin"), binName)
+            if file.exists(upBin) { return upBin }
+        }
         found = process.capture("where upx.exe 2>nul").trim()
         if found != "" {
             lines = found.split("\n")
@@ -187,6 +192,7 @@ class ExtensionHost {
     order: List<str>
     byId: Map<str, ExtensionManifest>
     upSources: Map<str, str>
+    jsSources: Map<str, str>
     lastError: str
     bootstrapped: bool
 
@@ -199,17 +205,14 @@ class ExtensionHost {
         this.order = List<str>()
         this.byId = Map<str, ExtensionManifest>()
         this.upSources = Map<str, str>()
+        this.jsSources = Map<str, str>()
         this.lastError = ""
         this.bootstrapped = false
         this.initRuntimeGlobals()
     }
 
-    func initRuntimeGlobals() -> nil {
-        if !this.js.useInProcessJsc {
-            this.bootstrapped = true
-            return
-        }
-        prelude = """globalThis.__uptermExts = globalThis.__uptermExts || {};
+    func jsPrelude() -> str {
+        return """globalThis.__uptermExts = globalThis.__uptermExts || {};
 globalThis.__uptermCommands = globalThis.__uptermCommands || {};
 globalThis.upterm = {
   apiVersion: '1.0',
@@ -222,7 +225,14 @@ globalThis.upterm = {
   }
 };
 'ok';"""
-        res = this.js.eval(prelude)
+    }
+
+    func initRuntimeGlobals() -> nil {
+        if !this.js.useInProcessJsc {
+            this.bootstrapped = true
+            return
+        }
+        res = this.js.eval(this.jsPrelude())
         this.bootstrapped = res.ok || this.upxAvailable
     }
 
@@ -264,6 +274,8 @@ globalThis.upterm = {
                 this.lastError = res.error
                 return false
             }
+        } else {
+            this.jsSources[m.id] = source
         }
         if !this.byId.has(m.id) {
             this.order.push(m.id)
@@ -319,7 +331,7 @@ globalThis.upterm = {
 
         cmd = "'" + this.upxBin + "' run --sandbox --max-steps " + str(this.maxSteps) + " '" + tmpPath + "' 2>&1"
         if platformCurrentOs() == "windows" {
-            cmd = "\"" + this.upxBin + "\" run --sandbox --max-steps " + str(this.maxSteps) + " \"" + tmpPath + "\" 2>&1"
+            cmd = "\"\"" + this.upxBin + "\" run --sandbox --max-steps " + str(this.maxSteps) + " \"" + tmpPath + "\" 2>&1\""
         }
         raw = process.capture(cmd)
         try { file.remove(tmpPath) } catch { pass }
@@ -364,6 +376,11 @@ globalThis.upterm = {
                     "const arr = Array.isArray(out) ? out : [out];" +
                     "return JSON.stringify(arr);" +
                     "})();"
+                if !this.js.useInProcessJsc {
+                    if !this.jsSources.has(m.id) { continue }
+                    wrapped = "(function(upterm, __extId) {\n" + this.jsSources[m.id] + "\n})(globalThis.upterm, " + json.object().setStr("v", m.id).get("v").stringify() + ");\n"
+                    callCode = this.jsPrelude() + "\n" + wrapped + callCode
+                }
                 res = this.js.eval(callCode)
                 if !res.ok {
                     this.lastError = res.error
@@ -391,6 +408,10 @@ globalThis.upterm = {
             "const r = c.fn(" + argJson + ");" +
             "return typeof r === 'string' ? r : JSON.stringify(r ?? {ok:true});" +
             "})();"
+        if !this.js.useInProcessJsc && this.jsSources.has(extId) {
+            wrapped = "(function(upterm, __extId) {\n" + this.jsSources[extId] + "\n})(globalThis.upterm, " + json.object().setStr("v", extId).get("v").stringify() + ");\n"
+            code = this.jsPrelude() + "\n" + wrapped + code
+        }
         res = this.js.eval(code)
         if !res.ok { return res.error }
         return res.output

@@ -1,9 +1,10 @@
 # upterm/tests/suspend_reopen_test.up - Unit and E2E tests for 5-second tab & split-pane suspend and Ctrl+Shift+T reopen
 
+import file
 import time
 import Rect, SplitAxis from upkit.core.layout
 import makeKeyEvent from upkit.core.events
-import platformClipboardFromDataUri from upkit.platform.platform
+import platformClipboardFromDataUri, platformCurrentOs from upkit.platform.platform
 import WorkspaceManager from src.workspace.manager
 import UptermApp from src.app.upterm_app
 
@@ -191,17 +192,21 @@ test "UptermApp 5000 ms expiry permanently purges session, memory, and inline me
 }
 
 test "E2E: live PTY suspend/reopen preserves running shell and shutdown purges suspended PTYs" {
+    curOs = platformCurrentOs()
+    tmpDir = file.tempDir()
+    shellId = "sh"
+    if curOs == "windows" { shellId = "cmd" }
     app = UptermApp("", "extensions")
-    t1 = app.openNewTab("sh", "/tmp", true)
+    t1 = app.openNewTab(shellId, tmpDir, true)
     p1 = app.workspace.activePaneId()
-    p2 = app.splitActive(SplitAxis.Horizontal, "sh", "/tmp", true)
+    p2 = app.splitActive(SplitAxis.Horizontal, shellId, tmpDir, true)
     assertTrue(len(t1) > 0)
 
     assertTrue(app.sessions[p2].sendLine(app.host, "echo SUSPENDED_PTY_LIVE_OK") > 0)
-    for step in range(40) {
+    for step in range(80) {
         app.pollAll()
         if app.sessions[p2].vt.snapshotText().contains("SUSPENDED_PTY_LIVE_OK") { break }
-        time.sleepMs(20)
+        time.sleepMs(25)
     }
     assertTrue(app.sessions[p2].vt.snapshotText().contains("SUSPENDED_PTY_LIVE_OK"))
 
@@ -220,10 +225,10 @@ test "E2E: live PTY suspend/reopen preserves running shell and shutdown purges s
     assertTrue(app.sessions[p2].vt.snapshotText().contains("SUSPENDED_PTY_LIVE_OK"))
 
     assertTrue(app.sessions[p2].sendLine(app.host, "echo REOPENED_PTY_STILL_ALIVE") > 0)
-    for step in range(40) {
+    for step in range(80) {
         app.pollAll()
         if app.sessions[p2].vt.snapshotText().contains("REOPENED_PTY_STILL_ALIVE") { break }
-        time.sleepMs(20)
+        time.sleepMs(25)
     }
     assertTrue(app.sessions[p2].vt.snapshotText().contains("REOPENED_PTY_STILL_ALIVE"))
 

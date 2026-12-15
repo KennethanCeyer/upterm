@@ -1,5 +1,6 @@
 # upterm/tests/agent_commands_themes_test.up - E2E & edge-case tests for .colortheme, @commands, local LLM agent, context guardrails, blue pulsing aura, and plugins
 
+import os
 import file
 import path
 import guardrailEvaluate, guardrailSystemPrompt from src.agent.guardrail
@@ -69,7 +70,7 @@ test "context-aware guardrail: blocks force/rf/drop while allowing follow (-f) a
 
 test "@ special commands, .colortheme loading, Brogrammer built-in, and third-party plugin install/scaffold" {
     app = UptermApp("", "extensions")
-    app.openNewTab("sh", "/tmp", false)
+    app.openNewTab("sh", file.tempDir(), false)
 
     # @config opens settings drawer
     assertFalse(app.settingsOpen)
@@ -106,10 +107,10 @@ test "@ special commands, .colortheme loading, Brogrammer built-in, and third-pa
     assertTrue(sysRes.contains("upx-sandbox"))
 
     # Scaffold + install + invoke + remove a brand-new third-party @command plugin
-    tmpBase = path.join(file.tempDir(), "upterm_plug_e2e")
+    tmpBase = path.join(file.tempDir(), "upterm_plug_e2e_" + str(os.pid()))
     srcPlug = path.join(tmpBase, "src-hello")
     instRoot = path.join(tmpBase, "installed")
-    if !file.exists(tmpBase) { file.mkdir(tmpBase) }
+    if !file.exists(tmpBase) { file.mkdirAll(tmpBase) }
     pm = PluginManager(instRoot)
     assertTrue(pm.scaffoldPlugin(srcPlug, "hello-plug", "hello"))
     assertTrue(pm.installFromDir(srcPlug, app.extensions, app.atCommands))
@@ -126,7 +127,7 @@ test "@ special commands, .colortheme loading, Brogrammer built-in, and third-pa
 
 test "local lightweight LLM agent consent flow, cd/run/keybind control, guardrail block, and blue pulsing gradient aura" {
     app = UptermApp("", "extensions")
-    app.openNewTab("sh", "/tmp", false)
+    app.openNewTab("sh", file.tempDir(), false)
     pid = app.workspace.activePaneId()
 
     # Unknown @ question triggers local lightweight neutral LLM install consent prompt
@@ -224,7 +225,7 @@ test "ephemeral in-memory LLM session context: 5s time hinting, byte cutoff, key
     assertTrue(app.themes.has("vesper"))
     assertTrue(app.themes.has("everforest-dark"))
 
-    app.openNewTab("sh", "/tmp", false)
+    app.openNewTab("sh", file.tempDir(), false)
     pid = app.workspace.activePaneId()
     app.handleInputLine("@ 현재 작업 정리해줘", true)
     app.handleInputLine("@agent approve", true)
