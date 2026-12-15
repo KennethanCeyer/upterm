@@ -204,7 +204,7 @@ jobs:
 
   package-macos-dmg:
     needs: build-binaries
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Checkout icon assets
         uses: actions/checkout@v4
@@ -228,11 +228,17 @@ jobs:
           VER="${{ needs.build-binaries.outputs.version }}"
           chmod +x staging/darwin-arm64/bin/upterm staging/darwin-x86_64/bin/upterm
 
+          HOST_ARCH="$(uname -m)"
+          if [ "$HOST_ARCH" = "arm64" ]; then
+            TEST_BIN="./staging/darwin-arm64/bin/upterm"
+          else
+            TEST_BIN="./staging/darwin-x86_64/bin/upterm"
+          fi
           mkdir -p shots out
-          ./staging/darwin-arm64/bin/upterm --version
-          ./staging/darwin-arm64/bin/upterm --no-gui
-          ./staging/darwin-arm64/bin/upterm --native-test
-          ./staging/darwin-arm64/bin/upterm --capture-e2e shots
+          "$TEST_BIN" --version
+          "$TEST_BIN" --no-gui
+          "$TEST_BIN" --native-test
+          "$TEST_BIN" --capture-e2e shots
 
           # Generate macOS .icns icon from docs/assets/upterm.png
           mkdir -p upterm.iconset
