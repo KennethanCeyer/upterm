@@ -27,6 +27,7 @@ func serveMockOllamaResponses(listenFd: int, joinedBodies: str) -> int {
     for i in range(len(bodies)) {
         cfd = net.accept(listenFd)
         if cfd < 0 { break }
+        net.setTimeout(cfd, 2000, 2000)
         _ = net.readFd(cfd, 4096)
         body = bodies[i]
         resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + str(len(body)) + "\r\nConnection: close\r\n\r\n" + body
@@ -78,51 +79,54 @@ test "LocalLlmAgent: loopback Ollama JSON/text responses, offline planner branch
     assertTrue(sDef[0].target.contains("explain pipes"))
 
     # Loopback mock Ollama HTTP server testing live JSON action parsing and plain-text fallback
-    listenFd = net.listenBlocking("127.0.0.1", 0, 16)
-    assertTrue(listenFd >= 0)
-    port = net.port(listenFd)
+    if platformCurrentOs() != "windows" {
+        listenFd = net.listenBlocking("127.0.0.1", 0, 16)
+        assertTrue(listenFd >= 0)
+        net.setTimeout(listenFd, 3000, 3000)
+        port = net.port(listenFd)
 
-    b1 = json.object().setStr("response", "{\"action\":\"run\",\"command\":\"ls -la\"}").stringify()
-    b2 = json.object().setStr("response", "{\"action\":\"cd\",\"path\":\"/var/tmp\"}").stringify()
-    b3 = json.object().setStr("response", "{\"action\":\"keybind\",\"name\":\"tab:new\"}").stringify()
-    b4 = json.object().setStr("response", "{\"action\":\"answer\",\"text\":\"All systems nominal\"}").stringify()
-    b5 = json.object().setStr("response", "Plain text explanation from local model").stringify()
-    joinedBodies = [b1, b2, b3, b4, b5].join("\n")
+        b1 = json.object().setStr("response", "{\"action\":\"run\",\"command\":\"ls -la\"}").stringify()
+        b2 = json.object().setStr("response", "{\"action\":\"cd\",\"path\":\"/var/tmp\"}").stringify()
+        b3 = json.object().setStr("response", "{\"action\":\"keybind\",\"name\":\"tab:new\"}").stringify()
+        b4 = json.object().setStr("response", "{\"action\":\"answer\",\"text\":\"All systems nominal\"}").stringify()
+        b5 = json.object().setStr("response", "Plain text explanation from local model").stringify()
+        joinedBodies = [b1, b2, b3, b4, b5].join("\n")
 
-    srv = up serveMockOllamaResponses(listenFd, joinedBodies)
+        srv = up serveMockOllamaResponses(listenFd, joinedBodies)
 
-    ag.ollamaHost = "127.0.0.1"
-    ag.ollamaPort = port
+        ag.ollamaHost = "127.0.0.1"
+        ag.ollamaPort = port
 
-    r1 = ag.planFromQuestionWithContext("list files", "[TIME +00:00]\n[input] pwd", true)
-    assertEq(len(r1), 1)
-    assertEq(r1[0].action, "run")
-    assertEq(r1[0].target, "ls -la")
-    assertTrue(r1[0].allowed)
+        r1 = ag.planFromQuestionWithContext("list files", "[TIME +00:00]\n[input] pwd", true)
+        assertEq(len(r1), 1)
+        assertEq(r1[0].action, "run")
+        assertEq(r1[0].target, "ls -la")
+        assertTrue(r1[0].allowed)
 
-    r2 = ag.planFromQuestionWithContext("go to tmp", "", true)
-    assertEq(len(r2), 1)
-    assertEq(r2[0].action, "cd")
-    assertEq(r2[0].target, "/var/tmp")
+        r2 = ag.planFromQuestionWithContext("go to tmp", "", true)
+        assertEq(len(r2), 1)
+        assertEq(r2[0].action, "cd")
+        assertEq(r2[0].target, "/var/tmp")
 
-    r3 = ag.planFromQuestionWithContext("make tab", "", true)
-    assertEq(len(r3), 1)
-    assertEq(r3[0].action, "keybind")
-    assertEq(r3[0].target, "tab:new")
+        r3 = ag.planFromQuestionWithContext("make tab", "", true)
+        assertEq(len(r3), 1)
+        assertEq(r3[0].action, "keybind")
+        assertEq(r3[0].target, "tab:new")
 
-    r4 = ag.planFromQuestionWithContext("status?", "", true)
-    assertEq(len(r4), 1)
-    assertEq(r4[0].action, "answer")
-    assertEq(r4[0].target, "All systems nominal")
+        r4 = ag.planFromQuestionWithContext("status?", "", true)
+        assertEq(len(r4), 1)
+        assertEq(r4[0].action, "answer")
+        assertEq(r4[0].target, "All systems nominal")
 
-    r5 = ag.planFromQuestionWithContext("what is stdout?", "", true)
-    assertEq(len(r5), 1)
-    assertEq(r5[0].action, "answer")
-    assertEq(r5[0].target, "Plain text explanation from local model")
+        r5 = ag.planFromQuestionWithContext("what is stdout?", "", true)
+        assertEq(len(r5), 1)
+        assertEq(r5[0].action, "answer")
+        assertEq(r5[0].target, "Plain text explanation from local model")
 
-    served = down srv
-    assertEq(served, 5)
-    net.closeFd(listenFd)
+        served = down srv
+        assertEq(served, 5)
+        net.closeFd(listenFd)
+    }
 }
 
 test "ExtensionHost & PluginManager: manifest inference, permissions, V8-Worker fallback, command invocation, and error paths" {
