@@ -193,6 +193,8 @@ class LocalLlmAgent {
     func planFromQuestionWithContext(question: str, sessionContext: str, useLiveOllama: bool) -> List<AgentStep> {
         steps = List<AgentStep>()
         if useLiveOllama {
+            # Retain net_async.ll @recv declaration when http.post pulls systems_io_net.ll
+            net.closeFd(-1)
             fullPrompt = question
             if sessionContext != "" {
                 fullPrompt = "Recent in-memory terminal session timeline (5s time hints):\n" + sessionContext + "\nUser request: " + question

@@ -211,6 +211,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $env:UP_NO_SPLIT = "1"
           & up.exe test --coverage --no-cache tests/
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -233,6 +234,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $env:UP_NO_SPLIT = "1"
           & up.exe build -O2 -o upterm.exe src/main.up
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\upterm.exe --version
