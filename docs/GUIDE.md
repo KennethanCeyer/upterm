@@ -13,7 +13,7 @@ This guide explains how `upterm` connects interactive PTY shells, VT100 emulatio
 - `src/media/inline_media.up`: Clipboard image, audio, and video rendering, local file attachment, OSC 1337 inline media, YouTube embeds, and 25% to 400% zoom lightbox.
 - `src/commands/at_commands.up`: `@` special command router (`@config`, `@theme`, `@themes`, `@split`, `@tab`, `@attach`, `@ext`, `@plugin`, `@agent`, `@help`, plugin `@` commands, and `@ <question>` agent fallback).
 - `src/agent/guardrail.up`, `src/agent/session_memory.up`, `src/agent/llm_agent.up`: Opt-in politically neutral local lightweight LLM (`gemma3:1b`, `phi4-mini`, `llama3.2:1b`), ephemeral in-memory session timeline with 5-second `[TIME +MM:SS]` hints and automatic size cutoff, and context-aware safety guardrails.
-- `src/extensions/host.up` and `src/extensions/plugin_manager.up`: Fast embedded JS extension host and drop-in third-party plugin manager.
+- `src/extensions/host.up` and `src/extensions/plugin_manager.up`: Sandboxed `.up` (`upx`) and legacy embedded JS extension host with drop-in third-party plugin manager.
 
 ## 2. Themes and `.colortheme` Support
 

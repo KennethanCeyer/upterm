@@ -6,6 +6,8 @@
   "description": "Official upterm.uplang.dev website for upterm, built in .upx with React 19, uptrans/upx web bundle, and static SSR/SEO pre-rendering.",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "verify": "node scripts/verify-site.mjs",
+    "test": "node scripts/verify-site.mjs",
     "dev": "node scripts/build.mjs && node scripts/serve.mjs",
     "preview": "node scripts/serve.mjs"
   },

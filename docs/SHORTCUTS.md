@@ -57,7 +57,7 @@
 
 | Action | Shortcut | Notes |
 | --- | --- | --- |
-| Open Settings drawer | `Ctrl+,` or click `...` | Scrollable Theme dropdown (45 built-in + `.colortheme`), App Icon, font size, and shortcuts |
+| Open Settings drawer | `Ctrl+,` or click `...` | Scrollable Theme dropdown (88 built-in + `.colortheme`), App Icon, font size, and shortcuts |
 | Toggle Light and Dark mode | `Ctrl+Shift+L` | Switches between Mono Dark and Mono Light |
 | Increase or decrease font size | `Ctrl+=` / `Ctrl+-` | Adjusts terminal font size between `10 px` and `28 px` |
 | Reset font size | `Ctrl+0` | Resets terminal font size to the default `13 px` |

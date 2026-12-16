@@ -106,7 +106,7 @@ export func CodeBlock({ code, title, lang }) {
                     <i className={copied ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
                     <span>{copied ? "Copied" : "Copy"}</span>
                 </button>
-            </span>
+            </div>
         </div>
         <pre className="code-pre"><code>{lines.map((ln, idx) => <span key={idx}>{highlightLine(ln, lang || "js", idx)}{idx < lines.length - 1 ? "\n" : ""}</span>)}</code></pre>
     </div>
