@@ -10,6 +10,7 @@ import UptermApp from app.upterm_app
 import buildDesktopHtml from app.desktop_ui
 import defaultSettingsPath from config.settings
 import guardrailEvaluate from agent.guardrail
+import createUptermPaneModuleWithHost from module.upstudio_adapter
 
 func resolveAssetDir(exeDir: str, sub: str) -> str {
     shareEnv = os.env("UPTERM_SHARE_DIR")
@@ -117,6 +118,8 @@ func printUptermHelp() -> nil {
     print("  upterm --eval-ext <url>                 Run sandboxed .up (upx) & JS extensions (YouTube, JSON, Git)")
     print("  upterm --plugin-scaffold <dir> <id> <c> Generate a starter third-party @command plugin")
     print("  upterm --plugin-install <dir>           Install and activate a third-party plugin directory")
+    print("  upterm --module-info                    Print builtin.upterm-pane ModuleBus descriptor for upstudio")
+    print("  upterm --module-invoke <c> [p] [a]      Invoke a builtin.upterm-pane ModuleBus command in-process")
     print("  upterm --check-design                   Render Dark/Light/Brogrammer/Agent-Aura UI and audit compliance")
 }
 
@@ -198,6 +201,34 @@ func main() {
         if cmd == "--plugin-install" && len(args) >= 3 {
             ok = app.plugins.installFromDir(args[2], app.extensions, app.atCommands)
             print("Installed plugin:", args[2], "ok=" + str(ok))
+            app.shutdown()
+            return
+        }
+        if cmd == "--module-info" {
+            mod = createUptermPaneModuleWithHost(app.host, os.cwd(), 100, 24)
+            d = mod.descriptor()
+            print("module=" + d.id + " | name=" + d.name + " | version=" + d.version + " | kind=" + d.kind + " | commands=" + d.commands.join(","))
+            mod.shutdown()
+            app.shutdown()
+            return
+        }
+        if cmd == "--module-invoke" && len(args) >= 3 {
+            mod = createUptermPaneModuleWithHost(app.host, os.cwd(), 100, 24)
+            pay = ""
+            arg = ""
+            if len(args) >= 4 { pay = args[3] }
+            if len(args) >= 5 { arg = args[4] }
+            resp = mod.invoke(args[2], pay, arg)
+            print("module=" + resp.moduleId + " | cmd=" + resp.command + " | ok=" + str(resp.ok) + " | elapsed=" + str(resp.elapsedUs) + "us")
+            if resp.ok {
+                if resp.output != "" { print(resp.output) }
+            } else {
+                print("error:", resp.error)
+                mod.shutdown()
+                app.shutdown()
+                os.exit(1)
+            }
+            mod.shutdown()
             app.shutdown()
             return
         }

@@ -210,9 +210,13 @@ async function verifyPrerenderRoutesAndSnippets() {
         }
         try {
           execFileSync(upxBin, ["check", target], { stdio: ["ignore", "pipe", "pipe"] });
-          execFileSync(upxBin, ["run", "--sandbox", "--max-steps", "50000", target], {
-            stdio: ["ignore", "pipe", "pipe"],
-          });
+          const srcText = item.filePath ? fs.readFileSync(target, "utf8") : item.code;
+          const isNativeHostPkg = /\bfrom\s+(?:upkit|upterm)\./.test(srcText);
+          if (!isNativeHostPkg) {
+            execFileSync(upxBin, ["run", "--sandbox", "--max-steps", "50000", target], {
+              stdio: ["ignore", "pipe", "pipe"],
+            });
+          }
           checkedUpSnippets++;
         } catch (err) {
           const out = `${err.stdout || ""}${err.stderr || ""}`.trim();

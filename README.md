@@ -148,6 +148,7 @@ Type multibyte [IME](https://en.wikipedia.org/wiki/Input_method) scripts such as
 ## Guides
 
 - [User & Architecture Guide](./docs/GUIDE.md): shells, split views, inline media lightbox, and settings
+- [UpStudio ModuleBus Integration](./docs/UPSTUDIO_MODULE.md): mounting `builtin.upterm-pane` with multi-shell dock tabs and inline media preview
 - [Extensions Guide](./docs/EXTENSIONS.md): sandboxed `.up` (`upx`) & JS extension hooks and built-in previews
 - [Plugin Developer Guidelines](./docs/PLUGIN_GUIDELINES.md): building and installing sandboxed `.up` (`upx`) & JS `@` command plugins
 - [Keyboard Shortcuts](./docs/SHORTCUTS.md): default shortcuts for macOS, Windows, and Linux

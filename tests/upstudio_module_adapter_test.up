@@ -1,0 +1,333 @@
+# upterm/tests/upstudio_module_adapter_test.up - Integration tests for mounting upterm PTY & VT100 engine as upstudio ModuleBus builtin.upterm-pane
+
+import file
+import path
+import time
+import NativeHost from upkit.platform.native_host
+import platformCurrentOs from upkit.platform.platform
+import MediaKind from src.media.inline_media
+import UptermPaneModule, createUptermPaneModule, createUptermPaneModuleWithHost, uptermModuleId, uptermModuleVersion from src.module.upstudio_adapter
+
+test "ModuleBus contract: descriptor, shared NativeHost mount, guardrails, exec, and error handling" {
+    sharedHost = NativeHost("")
+    mod = createUptermPaneModuleWithHost(sharedHost, file.tempDir(), 100, 24)
+    mod.attachHost(sharedHost)
+
+    desc = mod.descriptor()
+    assertEq(desc.id, "builtin.upterm-pane")
+    assertEq(desc.id, uptermModuleId())
+    assertEq(desc.version, uptermModuleVersion())
+    assertEq(desc.kind, "terminal")
+    assertTrue(desc.builtin)
+    assertTrue(desc.enabled)
+    assertGe(len(desc.commands), 18)
+
+    # Discovered shells and status before any tab is opened
+    shResp = mod.invoke("shells", "", "")
+    assertTrue(shResp.ok)
+    assertTrue(len(shResp.output) > 0)
+    assertEq(mod.tabCount(), 0)
+    assertEq(len(mod.visibleLines(10)), 0)
+    assertTrue(mod.invoke("vt.snapshot", "", "").ok)
+    assertEq(mod.invoke("vt.snapshot", "", "").output, "")
+    assertTrue(mod.invoke("vt.search", "x", "").ok)
+    assertFalse(mod.invoke("tab.cycle", "", "").ok)
+    assertFalse(mod.invoke("pty.resize", "100x24", "").ok)
+    assertFalse(mod.invoke("pty.write", "hi", "").ok)
+
+    # Context-aware guardrail checks via ModuleBus
+    gBlock1 = mod.invoke("guard", "rm -rf /tmp/prod", "")
+    assertFalse(gBlock1.ok)
+    assertTrue(gBlock1.output.contains("allowed=false"))
+    gBlock2 = mod.invoke("guard", "git push --force origin main", "")
+    assertFalse(gBlock2.ok)
+    gAllow1 = mod.invoke("guard", "tail -f /var/log/app.log", "")
+    assertTrue(gAllow1.ok)
+    assertTrue(gAllow1.output.contains("follow-stream"))
+    gAllow2 = mod.invoke("guard", "docker compose -f compose.yml up", "")
+    assertTrue(gAllow2.ok)
+    assertTrue(gAllow2.output.contains("file-argument"))
+
+    # exec command: blocks unsafe, runs safe synchronously and populates active tab VT100
+    eEmpty = mod.invoke("exec", "   ", "")
+    assertFalse(eEmpty.ok)
+    eBlocked = mod.invoke("exec", "rm -rf /", "")
+    assertFalse(eBlocked.ok)
+    assertTrue(eBlocked.error.contains("guardrail"))
+    eOk = mod.invoke("exec", "echo UPSTUDIO_MODULE_BUS_OK", "")
+    assertTrue(eOk.ok)
+    assertTrue(eOk.output.contains("UPSTUDIO_MODULE_BUS_OK"))
+    assertEq(mod.tabCount(), 1)
+    assertTrue(mod.invoke("vt.snapshot", "", "").output.contains("UPSTUDIO_MODULE_BUS_OK"))
+
+    # Disable / re-enable module & unsupported command handling
+    mod.setEnabled(false)
+    disResp = mod.invoke("status", "", "")
+    assertFalse(disResp.ok)
+    assertTrue(disResp.error.contains("disabled"))
+    mod.setEnabled(true)
+    badCmd = mod.invoke("unknown.cmd", "", "")
+    assertFalse(badCmd.ok)
+    assertTrue(badCmd.error.contains("unsupported command"))
+
+    mod.shutdown()
+}
+
+test "Bottom dock multi-shell tabs: open, select, cycle, rename, resize, search, and clean teardown" {
+    mod = createUptermPaneModule(file.tempDir())
+    tmpDir = file.tempDir()
+
+    # Open 3 distinct shell tabs (virtual mode for instant zero-overhead setup)
+    r1 = mod.invoke("tab.open", "sh", "virtual:" + tmpDir)
+    assertTrue(r1.ok)
+    t1 = r1.output
+    r2 = mod.invoke("tab.open", "bash", tmpDir)
+    assertTrue(r2.ok)
+    t2 = r2.output
+    r3 = mod.invoke("tab.open", "", "")
+    assertTrue(r3.ok)
+    t3 = r3.output
+
+    assertEq(mod.tabCount(), 3)
+    assertEq(mod.activeTabId(), t3)
+    assertTrue(mod.consumeDirty())
+    assertFalse(mod.consumeDirty())
+
+    # Select by ID, index, and cycle forward/backward
+    assertTrue(mod.invoke("tab.select", t1, "").ok)
+    assertEq(mod.activeTabId(), t1)
+    assertTrue(mod.invoke("tab.select", "1", "").ok)
+    assertEq(mod.activeTabId(), t2)
+    assertFalse(mod.invoke("tab.select", "missing-tab", "").ok)
+    assertFalse(mod.invoke("tab.select", "", "").ok)
+
+    cycFwd = mod.invoke("tab.cycle", "", "")
+    assertTrue(cycFwd.ok)
+    assertEq(cycFwd.output, t3)
+    cycBack = mod.invoke("tab.cycle", "prev", "")
+    assertTrue(cycBack.ok)
+    assertEq(cycBack.output, t2)
+
+    # Rename custom title & reset to profile default
+    assertTrue(mod.invoke("tab.rename", t2, "Build Shell").ok)
+    assertTrue(mod.invoke("tab.rename", "", "Active Renamed").ok)
+    assertFalse(mod.invoke("tab.rename", "no-such-tab", "X").ok)
+    assertTrue(mod.renameTab(t2, "   "))
+
+    # Resize active tab and all tabs + invalid spec rejection
+    assertTrue(mod.invoke("pty.resize", "120x30", "").ok)
+    assertTrue(mod.invoke("pty.resize", "96,20", "all").ok)
+    assertFalse(mod.invoke("pty.resize", "badsize", "").ok)
+
+    # VT100 feed with ANSI SGR, OSC 0 title, OSC 7 cwd, scrollback, snapshot limit & search
+    esc = chr(27)
+    bel = chr(7)
+    feedPayload = esc + "]0;API Runner" + bel + esc + "]7;file://localhost" + tmpDir + bel + esc + "[32mREADY_LINE_1" + esc + "[0m\r\nWarning: MixedCaseToken\r\nFinal Line 3\r\n"
+    fResp = mod.invoke("vt.feed", feedPayload, "")
+    assertTrue(fResp.ok)
+    assertEq(mod.feedActiveVt(""), 0)
+
+    snapAll = mod.invoke("vt.snapshot", "", "")
+    assertTrue(snapAll.ok)
+    assertTrue(snapAll.output.contains("READY_LINE_1"))
+    snapTail = mod.invoke("vt.snapshot", "", "2")
+    assertTrue(snapTail.ok)
+    assertTrue(snapTail.output.contains("Final Line 3"))
+
+    srchCi = mod.invoke("vt.search", "mixedcasetoken", "")
+    assertTrue(srchCi.ok)
+    assertTrue(len(srchCi.output) > 0)
+    srchCs = mod.invoke("vt.search", "mixedcasetoken", "case")
+    assertTrue(srchCs.ok)
+    assertEq(srchCs.output, "")
+
+    # Tab list & summaries reflect OSC 0 title update
+    lst = mod.invoke("tab.list", "", "")
+    assertTrue(lst.ok)
+    assertTrue(lst.output.contains("API Runner"))
+    assertEq(len(mod.tabSummaries()), 3)
+
+    # Close tabs cleanly including active tab & nonexistent tab error
+    assertFalse(mod.invoke("tab.close", "missing", "").ok)
+    assertTrue(mod.invoke("tab.close", t2, "").ok)
+    assertEq(mod.tabCount(), 2)
+    assertTrue(mod.invoke("tab.close", "", "").ok)
+    assertEq(mod.tabCount(), 1)
+    assertTrue(mod.invoke("tab.close", "", "").ok)
+    assertEq(mod.tabCount(), 0)
+    assertEq(mod.activeTabId(), "")
+
+    mod.shutdown()
+}
+
+test "Live multi-shell PTY streaming in bottom dock with background unread tracking and safe-line guardrail" {
+    curOs = platformCurrentOs()
+    tmpDir = file.tempDir()
+    sh1 = "sh"
+    sh2 = "bash"
+    if curOs == "windows" {
+        sh1 = "cmd"
+        sh2 = "cmd"
+    }
+
+    mod = createUptermPaneModule(tmpDir)
+    # Open tab 1 with live PTY directly via tab.open "live:<cwd>"
+    r1 = mod.invoke("tab.open", sh1, "live:" + tmpDir)
+    assertTrue(r1.ok)
+    t1 = r1.output
+
+    # Open tab 2 virtual then promote via pty.spawn
+    r2 = mod.invoke("tab.open", sh2, "live")
+    assertTrue(r2.ok)
+    t2 = r2.output
+    assertTrue(mod.invoke("pty.spawn", t2, "").ok)
+    assertFalse(mod.invoke("pty.spawn", "missing-tab", "").ok)
+
+    # Guardrail blocks destructive safe-line write before bytes hit PTY
+    blk = mod.invoke("pty.write", "rm -rf /tmp/danger", "safe-line")
+    assertFalse(blk.ok)
+    assertTrue(blk.error.contains("guardrail"))
+
+    # Send safe command to tab 2, then switch active tab to tab 1 and send command to tab 1
+    assertTrue(mod.invoke("pty.write", "echo DOCK_TAB2_PTY_OK", "safe-line").ok)
+    assertTrue(mod.invoke("tab.select", t1, "").ok)
+    assertTrue(mod.invoke("pty.write", "echo DOCK_TAB1_PTY_OK", "line").ok)
+
+    # Exercise bracketed paste + raw input write paths
+    t1Obj = expect(mod.activeTab(), "t1")
+    t1Obj.session.vt.bracketedPaste = true
+    assertTrue(mod.invoke("pty.write", " ", "paste").ok)
+    t1Obj.session.vt.bracketedPaste = false
+    assertTrue(mod.invoke("pty.write", "\n", "").ok)
+
+    # Poll all dock tabs until both live PTYs produce expected output
+    for step in range(80) {
+        pAll = mod.invoke("pty.poll", "all", "")
+        assertTrue(pAll.ok)
+        s1 = mod.byTabId[t1].session.vt.snapshotText()
+        s2 = mod.byTabId[t2].session.vt.snapshotText()
+        if s1.contains("DOCK_TAB1_PTY_OK") && s2.contains("DOCK_TAB2_PTY_OK") {
+            break
+        }
+        time.sleepMs(25)
+    }
+
+    assertTrue(mod.byTabId[t1].session.vt.snapshotText().contains("DOCK_TAB1_PTY_OK"))
+    assertTrue(mod.byTabId[t2].session.vt.snapshotText().contains("DOCK_TAB2_PTY_OK"))
+    # Background tab 2 accumulated unread output while tab 1 was active; selecting tab 2 clears unread
+    assertTrue(mod.byTabId[t2].unreadOutput)
+    assertTrue(mod.invoke("tab.select", t2, "").ok)
+    assertFalse(mod.byTabId[t2].unreadOutput)
+
+    # Single-tab poll and status telemetry
+    assertTrue(mod.invoke("pty.poll", t1, "").ok)
+    st = mod.invoke("status", "", "")
+    assertTrue(st.ok)
+    assertTrue(st.output.contains("module=builtin.upterm-pane"))
+    assertTrue(st.output.contains("tabs=2"))
+
+    # Clean shutdown closes every live PTY with zero leaks
+    mod.shutdown()
+    assertEq(mod.tabCount(), 0)
+}
+
+test "Inline media preview in bottom dock: OSC 1337, local image paths, clipboard data URIs, lightbox zoom, HTML fragment, and zero-overhead latency" {
+    tmpDir = file.tempDir()
+    imgPath = path.join(tmpDir, "upstudio_dock_chart.png")
+    imgMixed = path.join(tmpDir, "upstudio_dock_log.png")
+    vidPath = path.join(tmpDir, "upstudio_dock_clip.mp4")
+    file.writeAll(imgPath, "PNGDATA")
+    file.writeAll(imgMixed, "PNGDATA2")
+    file.writeAll(vidPath, "MP4DATA")
+
+    mod = createUptermPaneModule(tmpDir)
+    t1 = mod.openTab("sh", tmpDir, false)
+
+    # 1. OSC 1337 inline image directly from VT100 byte stream
+    esc = chr(27)
+    bel = chr(7)
+    oscImg = esc + "]1337;File=name=flamegraph.png;mime=image/png:iVBORw0KGgo=" + bel + "\r\n"
+    f1 = mod.invoke("vt.feed", oscImg, "")
+    assertTrue(f1.ok)
+    assertEq(f1.output, "mediaAdded=1")
+
+    # 2. Standalone local image path -> Inline media card; mixed log sentence -> link-preview only (no line shift)
+    f2 = mod.invoke("vt.feed", imgPath + "\r\n", "")
+    assertTrue(f2.ok)
+    assertEq(f2.output, "mediaAdded=1")
+    f3 = mod.invoke("vt.feed", "Saved capture to " + imgMixed + " cleanly.\r\n", "")
+    assertTrue(f3.ok)
+    assertEq(f3.output, "mediaAdded=0")
+    tabObj = expect(mod.activeTab(), "tab")
+    assertEq(len(tabObj.linkPreviewPaths), 1)
+
+    # 3. Direct clipboard data URI (image + audio) and local video file via media.attach
+    a1 = mod.invoke("media.attach", "data:image/png;base64,iVBORw0KGgo=", "clipboard-shot.png")
+    assertTrue(a1.ok)
+    assertTrue(a1.output.contains("image/png"))
+    a2 = mod.invoke("media.attach", "data:audio/wav;base64,UklGRg==", "trace.wav")
+    assertTrue(a2.ok)
+    assertTrue(a2.output.contains("audio/wav"))
+    a3 = mod.invoke("media.attach", vidPath, "demo.mp4")
+    assertTrue(a3.ok)
+    assertTrue(a3.output.contains("video/mp4"))
+    assertFalse(mod.invoke("media.attach", "", "").ok)
+    assertFalse(mod.invoke("media.attach", path.join(tmpDir, "missing_file.png"), "").ok)
+
+    # Verify media.list & typed activeMediaPreviews()
+    mList = mod.invoke("media.list", "", "")
+    assertTrue(mList.ok)
+    assertTrue(mList.output.contains("flamegraph.png"))
+    previews = mod.activeMediaPreviews()
+    assertEq(len(previews), 5)
+    assertEq(previews[0].kind, MediaKind.Image)
+    firstId = previews[0].id
+
+    # 4. Lightbox open / zoomIn / zoomOut / reset / state / close + error paths
+    assertTrue(mod.invoke("media.lightbox", "open:" + firstId, "").ok)
+    assertFalse(mod.invoke("media.lightbox", "open:missing", "").ok)
+    assertEq(mod.invoke("media.lightbox", "zoomIn", "").output, "zoom=125")
+    assertEq(mod.invoke("media.lightbox", "zoomOut", "").output, "zoom=100")
+    assertEq(mod.invoke("media.lightbox", "reset", "").output, "zoom=100")
+    lbState = mod.invoke("media.lightbox", "state", "")
+    assertTrue(lbState.ok)
+    assertTrue(lbState.output.contains("open=true"))
+    assertFalse(mod.invoke("media.lightbox", "badop", "").ok)
+
+    # 5. Flat monochrome HTML dock fragment (Dark & Light) with zero drop shadows / zero emojis
+    htmlDark = mod.dockRenderHtmlFragment("dark", 12)
+    htmlLight = mod.dockRenderHtmlFragment("light", 12)
+    assertTrue(htmlDark.contains("data-module=\"builtin.upterm-pane\""))
+    assertTrue(htmlDark.contains("data-theme=\"dark\""))
+    assertTrue(htmlLight.contains("data-theme=\"light\""))
+    assertTrue(htmlDark.contains("upterm-dock-tabs"))
+    assertTrue(htmlDark.contains("upterm-media-card"))
+    assertTrue(htmlDark.contains("upterm-dock-lightbox"))
+    assertTrue(htmlDark.contains("ri-image-line"))
+    assertTrue(htmlDark.contains("ri-volume-up-line"))
+    assertTrue(htmlDark.contains("ri-film-line"))
+    assertFalse(htmlDark.contains("box-shadow"))
+    assertFalse(htmlDark.contains("drop-shadow"))
+    assertFalse(htmlDark.contains("text-shadow"))
+
+    assertTrue(mod.invoke("media.lightbox", "close", "").ok)
+
+    # 6. Zero-overhead hot-path latency check: 200 in-process VT feeds + viewport slices
+    tStart = time.nowUs()
+    for i in range(200) {
+        mod.feedActiveVt("bench line " + str(i) + "\r\n")
+        _ = mod.visibleLines(10)
+    }
+    elapsedUs = time.nowUs() - tStart
+    # Pure in-process native execution should finish 200 feed+slice iterations well under 500ms
+    assertTrue(elapsedUs < 500000)
+
+    # Closing tab purges all media & closes lightbox cleanly
+    assertTrue(mod.closeTab(t1))
+    assertEq(len(mod.media.items), 0)
+
+    file.remove(imgPath)
+    file.remove(imgMixed)
+    file.remove(vidPath)
+    mod.shutdown()
+}

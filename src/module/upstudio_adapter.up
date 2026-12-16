@@ -1,0 +1,913 @@
+# upterm/src/module/upstudio_adapter.up - Zero-overhead ModuleBus adapter mounting upterm PTY, VT100, multi-shell tabs, and inline media into upstudio (builtin.upterm-pane)
+
+import os
+import file
+import time
+import process
+import NativeHost from upkit.platform.native_host
+import platformClipboardFromDataUri from upkit.platform.platform
+import TerminalSession from pty.session
+import SearchHit from vt.emulator
+import ShellProfile, ShellProfileManager from shell.profiles
+import InlineMediaItem, InlineMediaManager, ImagePathDisplayMode, MediaKind from media.inline_media
+import guardrailEvaluate from agent.guardrail
+
+func uptermModuleId() -> str {
+    return "builtin.upterm-pane"
+}
+
+func uptermModuleVersion() -> str {
+    return "0.2.0"
+}
+
+class UptermModuleDescriptor {
+    id: str
+    name: str
+    version: str
+    kind: str
+    description: str
+    commands: List<str>
+    builtin: bool
+    enabled: bool
+
+    func init() {
+        this.id = uptermModuleId()
+        this.name = "UpTerm Embedded Pane"
+        this.version = uptermModuleVersion()
+        this.kind = "terminal"
+        this.description = "Embedded PTY and VT100 terminal engine with multi-shell dock tabs, inline media preview, and safety guardrails"
+        this.commands = [
+            "exec",
+            "guard",
+            "tab.open",
+            "tab.select",
+            "tab.cycle",
+            "tab.rename",
+            "tab.close",
+            "tab.list",
+            "pty.spawn",
+            "pty.write",
+            "pty.poll",
+            "pty.resize",
+            "vt.feed",
+            "vt.snapshot",
+            "vt.search",
+            "media.attach",
+            "media.list",
+            "media.lightbox",
+            "shells",
+            "status"
+        ]
+        this.builtin = true
+        this.enabled = true
+    }
+}
+
+class UptermModuleResponse {
+    ok: bool
+    moduleId: str
+    command: str
+    output: str
+    error: str
+    elapsedUs: int
+
+    func init(ok: bool, moduleId: str, command: str, output: str, error: str, elapsedUs: int) {
+        this.ok = ok
+        this.moduleId = moduleId
+        this.command = command
+        this.output = output
+        this.error = error
+        this.elapsedUs = elapsedUs
+    }
+}
+
+class DockTabSummary {
+    tabId: str
+    shellId: str
+    title: str
+    icon: str
+    cwd: str
+    active: bool
+    running: bool
+    mediaCount: int
+    unread: bool
+    cols: int
+    rows: int
+
+    func init(tabId: str, shellId: str, title: str, icon: str, cwd: str, active: bool, running: bool, mediaCount: int, unread: bool, cols: int, rows: int) {
+        this.tabId = tabId
+        this.shellId = shellId
+        this.title = title
+        this.icon = icon
+        this.cwd = cwd
+        this.active = active
+        this.running = running
+        this.mediaCount = mediaCount
+        this.unread = unread
+        this.cols = cols
+        this.rows = rows
+    }
+}
+
+class DockMediaPreview {
+    id: str
+    tabId: str
+    lineIdx: int
+    kind: str
+    mimeType: str
+    title: str
+    src: str
+    provider: str
+    zoomable: bool
+
+    func init(id: str, tabId: str, lineIdx: int, kind: str, mimeType: str, title: str, src: str, provider: str, zoomable: bool) {
+        this.id = id
+        this.tabId = tabId
+        this.lineIdx = lineIdx
+        this.kind = kind
+        this.mimeType = mimeType
+        this.title = title
+        this.src = src
+        this.provider = provider
+        this.zoomable = zoomable
+    }
+}
+
+class DockShellTab {
+    tabId: str
+    shellId: str
+    title: str
+    icon: str
+    customTitle: bool
+    cwd: str
+    session: TerminalSession
+    unreadOutput: bool
+    lastScannedLineIdx: int
+    lastScannedCurText: str
+    linkPreviewPaths: List<str>
+
+    func init(tabId: str, profile: ShellProfile, cwd: str, cols: int, rows: int, maxScrollback: int) {
+        this.tabId = tabId
+        this.shellId = profile.id
+        this.title = profile.name
+        this.icon = profile.icon
+        this.customTitle = false
+        this.cwd = cwd
+        if this.cwd == "" { this.cwd = os.cwd() }
+        this.session = TerminalSession(tabId, profile, this.cwd, cols, rows, maxScrollback)
+        this.unreadOutput = false
+        this.lastScannedLineIdx = 0
+        this.lastScannedCurText = ""
+        this.linkPreviewPaths = List<str>()
+    }
+}
+
+func adapterEscapeHtml(raw: str) -> str {
+    return raw.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+func adapterParseSize(spec: str) -> List<int> {
+    low = spec.trim().toLower()
+    sep = low.indexOf("x")
+    if sep < 0 { sep = low.indexOf(",") }
+    if sep <= 0 || sep + 1 >= len(low) { return List<int>() }
+    c = low.slice(0, sep).trim().toInt()
+    r = low.slice(sep + 1, len(low)).trim().toInt()
+    if c <= 0 || r <= 0 { return List<int>() }
+    return [c, r]
+}
+
+class UptermPaneModule {
+    desc: UptermModuleDescriptor
+    host: NativeHost
+    shells: ShellProfileManager
+    media: InlineMediaManager
+    tabs: List<DockShellTab>
+    byTabId: Map<str, DockShellTab>
+    activeId: str
+    defaultCwd: str
+    cols: int
+    rows: int
+    maxScrollback: int
+    nextTabSeq: int
+    invocationCount: int
+    dirty: bool
+
+    func init(host: NativeHost, defaultCwd: str, cols: int, rows: int, maxScrollback: int) {
+        this.desc = UptermModuleDescriptor()
+        this.host = host
+        this.shells = ShellProfileManager()
+        this.shells.discover()
+        this.media = InlineMediaManager()
+        this.tabs = List<DockShellTab>()
+        this.byTabId = Map<str, DockShellTab>()
+        this.activeId = ""
+        this.defaultCwd = defaultCwd
+        if this.defaultCwd == "" { this.defaultCwd = os.cwd() }
+        this.cols = max(20, cols)
+        this.rows = max(4, rows)
+        this.maxScrollback = max(100, maxScrollback)
+        this.nextTabSeq = 1
+        this.invocationCount = 0
+        this.dirty = true
+    }
+
+    func descriptor() -> UptermModuleDescriptor {
+        return this.desc
+    }
+
+    func attachHost(host: NativeHost) -> nil {
+        this.host = host
+    }
+
+    func setEnabled(enabled: bool) -> nil {
+        this.desc.enabled = enabled
+    }
+
+    func tabCount() -> int {
+        return len(this.tabs)
+    }
+
+    func activeTabId() -> str {
+        return this.activeId
+    }
+
+    func activeTab() -> DockShellTab? {
+        if this.activeId != "" && this.byTabId.has(this.activeId) {
+            return this.byTabId[this.activeId]
+        }
+        return nil
+    }
+
+    func findTabIndex(tabId: str) -> int {
+        for i in range(len(this.tabs)) {
+            if this.tabs[i].tabId == tabId { return i }
+        }
+        return -1
+    }
+
+    func ensureDefaultTab() -> DockShellTab {
+        cur = this.activeTab()
+        if !isNil(cur) { return expect(cur, "active-tab") }
+        tid = this.openTab("", this.defaultCwd, false)
+        return this.byTabId[tid]
+    }
+
+    func openTab(shellId: str, cwd: str, spawnLive: bool) -> str {
+        prof = this.shells.defaultProfile()
+        if shellId != "" {
+            prof = this.shells.get(shellId)
+        }
+        useCwd = cwd
+        if useCwd == "" { useCwd = this.defaultCwd }
+        tid = "shell-" + str(this.nextTabSeq)
+        this.nextTabSeq += 1
+        tab = DockShellTab(tid, prof, useCwd, this.cols, this.rows, this.maxScrollback)
+        this.tabs.push(tab)
+        this.byTabId[tid] = tab
+        this.activeId = tid
+        if spawnLive {
+            tab.session.start(this.host)
+        }
+        this.dirty = true
+        return tid
+    }
+
+    func selectTab(tabIdOrIdx: str) -> bool {
+        key = tabIdOrIdx.trim()
+        if key == "" { return false }
+        if this.byTabId.has(key) {
+            this.activeId = key
+            this.byTabId[key].unreadOutput = false
+            this.dirty = true
+            return true
+        }
+        idx = key.toInt()
+        if str(idx) == key && idx >= 0 && idx < len(this.tabs) {
+            tab = this.tabs[idx]
+            this.activeId = tab.tabId
+            tab.unreadOutput = false
+            this.dirty = true
+            return true
+        }
+        return false
+    }
+
+    func cycleTab(delta: int) -> str {
+        n = len(this.tabs)
+        if n == 0 { return "" }
+        curIdx = this.findTabIndex(this.activeId)
+        if curIdx < 0 { curIdx = 0 }
+        step = delta % n
+        nextIdx = (curIdx + step + n) % n
+        tab = this.tabs[nextIdx]
+        this.activeId = tab.tabId
+        tab.unreadOutput = false
+        this.dirty = true
+        return tab.tabId
+    }
+
+    func renameTab(tabId: str, newTitle: str) -> bool {
+        tid = tabId
+        if tid == "" { tid = this.activeId }
+        if !this.byTabId.has(tid) { return false }
+        tab = this.byTabId[tid]
+        tr = newTitle.trim()
+        if tr == "" {
+            tab.customTitle = false
+            tab.title = tab.session.profile.name
+        } else {
+            tab.customTitle = true
+            tab.title = tr
+        }
+        this.dirty = true
+        return true
+    }
+
+    func closeTab(tabId: str) -> bool {
+        tid = tabId
+        if tid == "" { tid = this.activeId }
+        idx = this.findTabIndex(tid)
+        if idx < 0 { return false }
+        tab = this.tabs[idx]
+        tab.session.close(this.host)
+        this.media.removeForPane(tid)
+        this.byTabId.delete(tid)
+        this.tabs.remove(idx)
+        if len(this.tabs) == 0 {
+            this.activeId = ""
+        } else if this.activeId == tid {
+            nextIdx = idx
+            if nextIdx >= len(this.tabs) { nextIdx = len(this.tabs) - 1 }
+            this.activeId = this.tabs[nextIdx].tabId
+            this.tabs[nextIdx].unreadOutput = false
+        }
+        this.dirty = true
+        return true
+    }
+
+    func tabSummaries() -> List<DockTabSummary> {
+        out = List<DockTabSummary>()
+        for i in range(len(this.tabs)) {
+            t = this.tabs[i]
+            mCount = len(this.media.itemsForPane(t.tabId))
+            out.push(DockTabSummary(
+                t.tabId,
+                t.shellId,
+                t.title,
+                t.icon,
+                t.session.vt.cwd,
+                t.tabId == this.activeId,
+                t.session.running,
+                mCount,
+                t.unreadOutput,
+                t.session.vt.cols,
+                t.session.vt.rows
+            ))
+        }
+        return out
+    }
+
+    func hasMediaAtLine(tabId: str, lineIdx: int) -> bool {
+        for i in range(len(this.media.items)) {
+            it = this.media.items[i]
+            if it.paneId == tabId && it.lineIdx == lineIdx { return true }
+        }
+        return false
+    }
+
+    func syncTabMediaAndMeta(tab: DockShellTab) -> int {
+        attached = 0
+        # 1. Drain OSC 1337 inline media signals directly from VT100 emulator
+        sigs = tab.session.vt.drainMediaSignals()
+        for i in range(len(sigs)) {
+            this.media.attachFromOsc(tab.tabId, sigs[i])
+            attached += 1
+        }
+        # 2. Incrementally scan newly completed lines + active cursor row for local image previews (O(delta))
+        lines = tab.session.vt.allLines()
+        total = len(lines)
+        curAbsRow = len(tab.session.vt.scrollback) + tab.session.vt.cursorRow
+        if curAbsRow >= total { curAbsRow = total - 1 }
+        if curAbsRow < 0 { curAbsRow = 0 }
+        if tab.lastScannedLineIdx > curAbsRow {
+            tab.lastScannedLineIdx = 0
+            tab.lastScannedCurText = ""
+        }
+        scanIdx = tab.lastScannedLineIdx
+        while scanIdx <= curAbsRow && scanIdx < total {
+            ln = lines[scanIdx].trim()
+            skipCur = (scanIdx == curAbsRow && ln == tab.lastScannedCurText)
+            if ln != "" && !skipCur && !this.hasMediaAtLine(tab.tabId, scanIdx) {
+                res = this.media.ingestOutputLine(tab.tabId, scanIdx, ln)
+                if res.mode == ImagePathDisplayMode.Inline {
+                    attached += len(res.paths)
+                } else if res.mode == ImagePathDisplayMode.LinkPreview {
+                    for p in range(len(res.paths)) {
+                        tab.linkPreviewPaths.push(res.paths[p])
+                    }
+                }
+            }
+            scanIdx += 1
+        }
+        tab.lastScannedLineIdx = curAbsRow
+        if curAbsRow < total {
+            tab.lastScannedCurText = lines[curAbsRow].trim()
+        }
+        # 3. Sync OSC 0/2 title if user did not set a manual custom title
+        if !tab.customTitle && tab.session.vt.title != "" && tab.session.vt.title != "upterm" {
+            tab.title = tab.session.vt.title
+        }
+        if tab.session.vt.cwd != "" {
+            tab.cwd = tab.session.vt.cwd
+        }
+        return attached
+    }
+
+    func spawnLivePty(tabId: str) -> bool {
+        tid = tabId
+        if tid == "" {
+            t = this.ensureDefaultTab()
+            tid = t.tabId
+        }
+        if !this.byTabId.has(tid) { return false }
+        tab = this.byTabId[tid]
+        if tab.session.running { return true }
+        ok = tab.session.start(this.host)
+        if ok { this.dirty = true }
+        return ok
+    }
+
+    func writeInput(data: str, mode: str) -> int {
+        tabOpt = this.activeTab()
+        if isNil(tabOpt) { return -1 }
+        tab = expect(tabOpt, "active-tab")
+        if mode == "paste" {
+            return tab.session.sendPaste(this.host, data)
+        }
+        if mode == "line" || mode == "safe-line" {
+            return tab.session.sendLine(this.host, data)
+        }
+        return tab.session.sendInput(this.host, data)
+    }
+
+    func pollTab(tabId: str) -> str {
+        tid = tabId
+        if tid == "" { tid = this.activeId }
+        if !this.byTabId.has(tid) { return "" }
+        tab = this.byTabId[tid]
+        chunk = tab.session.pollOutput(this.host)
+        if len(chunk) > 0 {
+            this.syncTabMediaAndMeta(tab)
+            if tab.tabId != this.activeId {
+                tab.unreadOutput = true
+            }
+            this.dirty = true
+        }
+        return chunk
+    }
+
+    func pollAllTabs() -> int {
+        bytesRead = 0
+        for i in range(len(this.tabs)) {
+            ch = this.pollTab(this.tabs[i].tabId)
+            bytesRead += len(ch)
+        }
+        return bytesRead
+    }
+
+    func resizeActive(cols: int, rows: int) -> bool {
+        tabOpt = this.activeTab()
+        if isNil(tabOpt) { return false }
+        tab = expect(tabOpt, "active-tab")
+        this.cols = max(20, cols)
+        this.rows = max(4, rows)
+        tab.session.resize(this.host, this.cols, this.rows)
+        this.dirty = true
+        return true
+    }
+
+    func resizeAll(cols: int, rows: int) -> int {
+        this.cols = max(20, cols)
+        this.rows = max(4, rows)
+        for i in range(len(this.tabs)) {
+            this.tabs[i].session.resize(this.host, this.cols, this.rows)
+        }
+        this.dirty = true
+        return len(this.tabs)
+    }
+
+    func feedActiveVt(chunk: str) -> int {
+        tab = this.ensureDefaultTab()
+        if len(chunk) == 0 { return 0 }
+        tab.session.vt.feed(chunk)
+        tab.session.lastOutputAtMs = time.nowMs()
+        mediaAdded = this.syncTabMediaAndMeta(tab)
+        this.dirty = true
+        return mediaAdded
+    }
+
+    func visibleLines(maxRows: int) -> List<str> {
+        out = List<str>()
+        tabOpt = this.activeTab()
+        if isNil(tabOpt) { return out }
+        tab = expect(tabOpt, "active-tab")
+        all = tab.session.vt.allLines()
+        lastNonEmpty = len(all) - 1
+        while lastNonEmpty >= 0 && all[lastNonEmpty].trim() == "" {
+            lastNonEmpty -= 1
+        }
+        if lastNonEmpty < 0 { return out }
+        cap = max(1, maxRows)
+        startIdx = max(0, lastNonEmpty + 1 - cap)
+        for i in range(startIdx, lastNonEmpty + 1) {
+            out.push(all[i])
+        }
+        return out
+    }
+
+    func mediaForTab(tabId: str) -> List<InlineMediaItem> {
+        tid = tabId
+        if tid == "" { tid = this.activeId }
+        if tid == "" { return List<InlineMediaItem>() }
+        return this.media.itemsForPane(tid)
+    }
+
+    func activeMediaPreviews() -> List<DockMediaPreview> {
+        out = List<DockMediaPreview>()
+        items = this.mediaForTab(this.activeId)
+        for i in range(len(items)) {
+            it = items[i]
+            out.push(DockMediaPreview(it.id, it.paneId, it.lineIdx, it.kind, it.mimeType, it.title, it.src, it.provider, it.zoomable))
+        }
+        return out
+    }
+
+    func attachMediaPayload(srcOrPath: str, title: str) -> InlineMediaItem? {
+        tab = this.ensureDefaultTab()
+        linePos = len(tab.session.vt.scrollback) + tab.session.vt.cursorRow
+        tr = srcOrPath.trim()
+        if tr == "" { return nil }
+        if tr.startsWith("data:") {
+            pay = platformClipboardFromDataUri(tr, title)
+            opt = this.media.attachFromClipboard(tab.tabId, linePos, pay)
+            if !isNil(opt) { this.dirty = true }
+            return opt
+        }
+        if file.exists(tr) {
+            opt = this.media.attachFromFile(tab.tabId, linePos, tr)
+            if !isNil(opt) {
+                it = expect(opt, "media-file")
+                if title != "" { it.title = title }
+                this.dirty = true
+                return it
+            }
+        }
+        return nil
+    }
+
+    func consumeDirty() -> bool {
+        was = this.dirty
+        this.dirty = false
+        return was
+    }
+
+    func dockRenderHtmlFragment(themeMode: str, maxRows: int) -> str {
+        mode = "dark"
+        if themeMode == "light" { mode = "light" }
+        sb = StrBuf()
+        sb.append("<section class=\"upterm-dock-pane\" data-module=\"builtin.upterm-pane\" data-theme=\"" + mode + "\" style=\"font-feature-settings:&quot;tnum&quot;\">")
+
+        # Multi-shell tab strip
+        sb.append("<div class=\"upterm-dock-tabs\">")
+        sums = this.tabSummaries()
+        for i in range(len(sums)) {
+            s = sums[i]
+            cls = "upterm-dock-tab"
+            if s.active { cls = "upterm-dock-tab active" }
+            sb.append("<button class=\"" + cls + "\" data-tab-id=\"" + adapterEscapeHtml(s.tabId) + "\">")
+            sb.append("<i class=\"" + adapterEscapeHtml(s.icon) + "\"></i>")
+            sb.append("<span>" + adapterEscapeHtml(s.title) + "</span>")
+            if s.mediaCount > 0 {
+                sb.append("<span class=\"upterm-badge\">" + str(s.mediaCount) + "</span>")
+            }
+            sb.append("</button>")
+        }
+        sb.append("</div>")
+
+        # VT100 visible lines
+        sb.append("<div class=\"upterm-dock-viewport\">")
+        lines = this.visibleLines(maxRows)
+        for i in range(len(lines)) {
+            sb.append("<div class=\"upterm-vt-line\">" + adapterEscapeHtml(lines[i]) + "</div>")
+        }
+        sb.append("</div>")
+
+        # Inline media preview strip for active dock tab
+        previews = this.activeMediaPreviews()
+        if len(previews) > 0 {
+            sb.append("<div class=\"upterm-dock-media\">")
+            for i in range(len(previews)) {
+                m = previews[i]
+                ic = "ri-image-line"
+                if m.kind == MediaKind.Audio { ic = "ri-volume-up-line" }
+                else if m.kind == MediaKind.Video { ic = "ri-film-line" }
+                else if m.kind == MediaKind.Embed { ic = "ri-play-circle-line" }
+                sb.append("<div class=\"upterm-media-card\" data-media-id=\"" + adapterEscapeHtml(m.id) + "\" data-kind=\"" + adapterEscapeHtml(m.kind) + "\">")
+                sb.append("<i class=\"" + ic + "\"></i>")
+                sb.append("<span>" + adapterEscapeHtml(m.title) + "</span>")
+                sb.append("<span class=\"upterm-media-meta\">" + adapterEscapeHtml(m.mimeType) + "</span>")
+                sb.append("</div>")
+            }
+            sb.append("</div>")
+        }
+
+        if this.media.lightbox.open {
+            sb.append("<div class=\"upterm-dock-lightbox\" data-zoom=\"" + str(this.media.lightbox.zoomPct) + "\">")
+            sb.append("<span>" + adapterEscapeHtml(this.media.lightbox.caption) + "</span>")
+            sb.append("<span>" + str(this.media.lightbox.zoomPct) + "%</span>")
+            sb.append("</div>")
+        }
+
+        sb.append("</section>")
+        return sb.str()
+    }
+
+    func invoke(command: str, payload: str, arg: str) -> UptermModuleResponse {
+        t0 = time.nowUs()
+        mid = this.desc.id
+        if !this.desc.enabled {
+            return UptermModuleResponse(false, mid, command, "", "module disabled: " + mid, max(1, time.nowUs() - t0))
+        }
+        this.invocationCount += 1
+
+        if command == "exec" {
+            cmd = payload.trim()
+            if cmd == "" {
+                return UptermModuleResponse(false, mid, command, "", "empty command", max(1, time.nowUs() - t0))
+            }
+            dec = guardrailEvaluate(cmd)
+            if !dec.allowed {
+                return UptermModuleResponse(false, mid, command, "", "blocked by upterm safety guardrail (" + dec.riskLevel + "): " + dec.reason, max(1, time.nowUs() - t0))
+            }
+            tab = this.ensureDefaultTab()
+            out = process.capture(cmd + " 2>&1").trimEnd()
+            tab.session.vt.feed("$ " + cmd + "\r\n")
+            if out != "" {
+                tab.session.vt.feed(out.replace("\n", "\r\n") + "\r\n")
+            }
+            this.syncTabMediaAndMeta(tab)
+            this.dirty = true
+            return UptermModuleResponse(true, mid, command, out, "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "guard" {
+            dec = guardrailEvaluate(payload)
+            st = "allowed=" + str(dec.allowed) + " risk=" + dec.riskLevel + " context=" + dec.flagContext + " reason=" + dec.reason
+            return UptermModuleResponse(dec.allowed, mid, command, st, "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "tab.open" {
+            spawnLive = false
+            cwd = this.defaultCwd
+            a = arg.trim()
+            if a == "live" {
+                spawnLive = true
+            } else if a.startsWith("live:") {
+                spawnLive = true
+                cwd = a.slice(5, len(a)).trim()
+            } else if a.startsWith("virtual:") {
+                cwd = a.slice(8, len(a)).trim()
+            } else if a != "" {
+                cwd = a
+            }
+            tid = this.openTab(payload.trim(), cwd, spawnLive)
+            return UptermModuleResponse(true, mid, command, tid, "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "tab.select" {
+            ok = this.selectTab(payload)
+            if !ok {
+                return UptermModuleResponse(false, mid, command, "", "tab not found: " + payload, max(1, time.nowUs() - t0))
+            }
+            return UptermModuleResponse(true, mid, command, this.activeId, "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "tab.cycle" {
+            delta = 1
+            if payload.trim() == "-1" || payload.trim() == "prev" { delta = -1 }
+            tid = this.cycleTab(delta)
+            if tid == "" {
+                return UptermModuleResponse(false, mid, command, "", "no open tabs", max(1, time.nowUs() - t0))
+            }
+            return UptermModuleResponse(true, mid, command, tid, "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "tab.rename" {
+            ok = this.renameTab(payload.trim(), arg)
+            if !ok {
+                return UptermModuleResponse(false, mid, command, "", "tab not found: " + payload, max(1, time.nowUs() - t0))
+            }
+            return UptermModuleResponse(true, mid, command, "renamed", "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "tab.close" {
+            ok = this.closeTab(payload.trim())
+            if !ok {
+                return UptermModuleResponse(false, mid, command, "", "tab not found: " + payload, max(1, time.nowUs() - t0))
+            }
+            return UptermModuleResponse(true, mid, command, this.activeId, "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "tab.list" {
+            sums = this.tabSummaries()
+            sb = StrBuf()
+            for i in range(len(sums)) {
+                s = sums[i]
+                if i > 0 { sb.append("\n") }
+                sb.append(s.tabId + "|" + s.shellId + "|" + s.title + "|active=" + str(s.active) + "|running=" + str(s.running) + "|media=" + str(s.mediaCount) + "|unread=" + str(s.unread))
+            }
+            return UptermModuleResponse(true, mid, command, sb.str(), "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "pty.spawn" {
+            ok = this.spawnLivePty(payload.trim())
+            if !ok {
+                return UptermModuleResponse(false, mid, command, "", "failed to spawn PTY for tab: " + payload, max(1, time.nowUs() - t0))
+            }
+            return UptermModuleResponse(true, mid, command, this.activeId, "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "pty.write" {
+            mode = arg.trim()
+            if mode == "safe-line" {
+                dec = guardrailEvaluate(payload)
+                if !dec.allowed {
+                    return UptermModuleResponse(false, mid, command, "", "blocked by upterm safety guardrail (" + dec.riskLevel + "): " + dec.reason, max(1, time.nowUs() - t0))
+                }
+            }
+            n = this.writeInput(payload, mode)
+            if n < 0 {
+                return UptermModuleResponse(false, mid, command, "", "no running PTY on active tab", max(1, time.nowUs() - t0))
+            }
+            return UptermModuleResponse(true, mid, command, "written=" + str(n), "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "pty.poll" {
+            if payload.trim() == "all" {
+                total = this.pollAllTabs()
+                return UptermModuleResponse(true, mid, command, "bytes=" + str(total), "", max(1, time.nowUs() - t0))
+            }
+            chunk = this.pollTab(payload.trim())
+            return UptermModuleResponse(true, mid, command, chunk, "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "pty.resize" {
+            dims = adapterParseSize(payload)
+            if len(dims) != 2 {
+                return UptermModuleResponse(false, mid, command, "", "invalid size format (expected COLSxROWS): " + payload, max(1, time.nowUs() - t0))
+            }
+            if arg.trim() == "all" {
+                cnt = this.resizeAll(dims[0], dims[1])
+                return UptermModuleResponse(true, mid, command, "resized=" + str(cnt) + " " + str(this.cols) + "x" + str(this.rows), "", max(1, time.nowUs() - t0))
+            }
+            if !this.resizeActive(dims[0], dims[1]) {
+                return UptermModuleResponse(false, mid, command, "", "no active tab to resize", max(1, time.nowUs() - t0))
+            }
+            return UptermModuleResponse(true, mid, command, str(this.cols) + "x" + str(this.rows), "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "vt.feed" {
+            added = this.feedActiveVt(payload)
+            return UptermModuleResponse(true, mid, command, "mediaAdded=" + str(added), "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "vt.snapshot" {
+            tabOpt = this.activeTab()
+            if isNil(tabOpt) {
+                return UptermModuleResponse(true, mid, command, "", "", max(1, time.nowUs() - t0))
+            }
+            lim = arg.trim().toInt()
+            if lim > 0 {
+                vis = this.visibleLines(lim)
+                return UptermModuleResponse(true, mid, command, vis.join("\n"), "", max(1, time.nowUs() - t0))
+            }
+            tab = expect(tabOpt, "active-tab")
+            return UptermModuleResponse(true, mid, command, tab.session.vt.snapshotText(), "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "vt.search" {
+            tabOpt = this.activeTab()
+            if isNil(tabOpt) {
+                return UptermModuleResponse(true, mid, command, "", "", max(1, time.nowUs() - t0))
+            }
+            tab = expect(tabOpt, "active-tab")
+            hits: List<SearchHit> = tab.session.vt.search(payload, arg.trim() == "case")
+            sb = StrBuf()
+            for i in range(len(hits)) {
+                if i > 0 { sb.append("\n") }
+                sb.append(str(hits[i].lineIdx) + ":" + str(hits[i].colIdx) + ":" + str(hits[i].length))
+            }
+            return UptermModuleResponse(true, mid, command, sb.str(), "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "media.attach" {
+            opt = this.attachMediaPayload(payload, arg)
+            if isNil(opt) {
+                return UptermModuleResponse(false, mid, command, "", "unsupported or missing media payload", max(1, time.nowUs() - t0))
+            }
+            it = expect(opt, "media-attached")
+            return UptermModuleResponse(true, mid, command, it.id + "|" + it.kind + "|" + it.mimeType + "|" + it.title, "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "media.list" {
+            items = this.mediaForTab(payload.trim())
+            sb = StrBuf()
+            for i in range(len(items)) {
+                it = items[i]
+                if i > 0 { sb.append("\n") }
+                sb.append(it.id + "|" + it.kind + "|" + it.mimeType + "|" + it.title + "|" + it.provider + "|line=" + str(it.lineIdx))
+            }
+            return UptermModuleResponse(true, mid, command, sb.str(), "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "media.lightbox" {
+            op = payload.trim()
+            if op.startsWith("open:") {
+                itemId = op.slice(5, len(op)).trim()
+                if !this.media.openLightbox(itemId) {
+                    return UptermModuleResponse(false, mid, command, "", "media item not found: " + itemId, max(1, time.nowUs() - t0))
+                }
+                this.dirty = true
+                return UptermModuleResponse(true, mid, command, "open=" + itemId + " zoom=" + str(this.media.lightbox.zoomPct), "", max(1, time.nowUs() - t0))
+            }
+            if op == "zoomIn" {
+                pct = this.media.lightbox.zoomIn()
+                this.dirty = true
+                return UptermModuleResponse(true, mid, command, "zoom=" + str(pct), "", max(1, time.nowUs() - t0))
+            }
+            if op == "zoomOut" {
+                pct = this.media.lightbox.zoomOut()
+                this.dirty = true
+                return UptermModuleResponse(true, mid, command, "zoom=" + str(pct), "", max(1, time.nowUs() - t0))
+            }
+            if op == "reset" {
+                pct = this.media.lightbox.resetZoom()
+                this.dirty = true
+                return UptermModuleResponse(true, mid, command, "zoom=" + str(pct), "", max(1, time.nowUs() - t0))
+            }
+            if op == "close" {
+                this.media.lightbox.close()
+                this.dirty = true
+                return UptermModuleResponse(true, mid, command, "closed", "", max(1, time.nowUs() - t0))
+            }
+            if op == "state" {
+                lb = this.media.lightbox
+                return UptermModuleResponse(true, mid, command, "open=" + str(lb.open) + " item=" + lb.itemId + " zoom=" + str(lb.zoomPct), "", max(1, time.nowUs() - t0))
+            }
+            return UptermModuleResponse(false, mid, command, "", "unknown lightbox op: " + op, max(1, time.nowUs() - t0))
+        }
+
+        if command == "shells" {
+            avail = this.shells.listAvailable()
+            sb = StrBuf()
+            for i in range(len(avail)) {
+                p = avail[i]
+                if i > 0 { sb.append("\n") }
+                sb.append(p.id + "|" + p.name + "|" + p.command + "|" + p.icon + "|default=" + str(p.id == this.shells.defaultId))
+            }
+            return UptermModuleResponse(true, mid, command, sb.str(), "", max(1, time.nowUs() - t0))
+        }
+
+        if command == "status" {
+            runningCnt = 0
+            for i in range(len(this.tabs)) {
+                if this.tabs[i].session.running { runningCnt += 1 }
+            }
+            st = "module=" + mid + " tabs=" + str(len(this.tabs)) + " active=" + this.activeId + " running=" + str(runningCnt) + " media=" + str(len(this.media.items)) + " invocations=" + str(this.invocationCount) + " dirty=" + str(this.dirty)
+            return UptermModuleResponse(true, mid, command, st, "", max(1, time.nowUs() - t0))
+        }
+
+        return UptermModuleResponse(false, mid, command, "", "unsupported command: " + command, max(1, time.nowUs() - t0))
+    }
+
+    func shutdown() -> nil {
+        for i in range(len(this.tabs)) {
+            t = this.tabs[i]
+            t.session.close(this.host)
+            this.media.removeForPane(t.tabId)
+        }
+        this.tabs.clear()
+        this.byTabId.clear()
+        this.activeId = ""
+        this.dirty = false
+    }
+}
+
+func createUptermPaneModuleWithHost(host: NativeHost, defaultCwd: str, cols: int, rows: int) -> UptermPaneModule {
+    return UptermPaneModule(host, defaultCwd, cols, rows, 1000)
+}
+
+func createUptermPaneModule(defaultCwd: str) -> UptermPaneModule {
+    return UptermPaneModule(NativeHost(""), defaultCwd, 100, 24, 1000)
+}

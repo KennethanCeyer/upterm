@@ -14,6 +14,7 @@ This guide explains how `upterm` connects interactive PTY shells, VT100 emulatio
 - `src/commands/at_commands.up`: `@` special command router (`@config`, `@theme`, `@themes`, `@split`, `@tab`, `@attach`, `@ext`, `@plugin`, `@agent`, `@help`, plugin `@` commands, and `@ <question>` agent fallback).
 - `src/agent/guardrail.up`, `src/agent/session_memory.up`, `src/agent/llm_agent.up`: Opt-in politically neutral local lightweight LLM (`gemma3:1b`, `phi4-mini`, `llama3.2:1b`), ephemeral in-memory session timeline with 5-second `[TIME +MM:SS]` hints and automatic size cutoff, and context-aware safety guardrails.
 - `src/extensions/host.up` and `src/extensions/plugin_manager.up`: Sandboxed `.up` (`upx`) and legacy embedded JS extension host with drop-in third-party plugin manager.
+- `src/module/upstudio_adapter.up`: Zero-overhead `ModuleBus` adapter exposing `upterm`'s PTY, VT100 emulator, multi-shell dock tabs, inline media preview, and safety guardrails to `upstudio` as `builtin.upterm-pane` (see [UpStudio ModuleBus Integration](./UPSTUDIO_MODULE.md)).
 
 ## 2. Themes and `.colortheme` Support
 

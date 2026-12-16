@@ -227,6 +227,8 @@ jobs:
           ./upterm --themes
           ./upterm --guardrail "rm -rf /tmp/x"
           ./upterm --guardrail "tail -f /var/log/app.log"
+          ./upterm --module-info
+          ./upterm --module-invoke status
 
       - name: Build binary and smoke test (Windows)
         if: runner.os == 'Windows'
@@ -246,4 +248,8 @@ jobs:
           & .\upterm.exe --guardrail "rm -rf /tmp/x"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\upterm.exe --guardrail "tail -f /var/log/app.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\upterm.exe --module-info
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\upterm.exe --module-invoke status
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
