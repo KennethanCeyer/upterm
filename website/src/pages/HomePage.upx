@@ -170,7 +170,7 @@ export func HomePage({ navigate, theme }) {
                     <span className="metric-label">Closed tab & pane reopen grace</span>
                 </div>
                 <div className="metric-item">
-                    <span className="metric-value tnum">25–400%</span>
+                    <span className="metric-value tnum">25 to 400%</span>
                     <span className="metric-label">Inline media lightbox zoom</span>
                 </div>
                 <div className="metric-item">

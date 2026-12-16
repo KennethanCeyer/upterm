@@ -9,9 +9,9 @@ export const DOC_CHAPTERS = [
     {
         slug: "quick-start",
         group: "Getting Started",
-        title: "Quick Start & Architecture",
-        subtitle: "Install, launch, and pure up module layout",
-        description: "Launch the native upterm window, verify detected shells and themes, and understand how upterm compiles into a single pure up binary on upkit.",
+        title: "Quick Start",
+        subtitle: "Install, launch, and everyday workflows",
+        description: "Install upterm, launch your default shell, switch themes, and inspect built-in productivity tools.",
         sections: [
             {
                 id: "launch",
@@ -29,17 +29,17 @@ export const DOC_CHAPTERS = [
             },
             {
                 id: "architecture",
-                heading: "Pure up Architecture on upkit",
-                body: "`upterm` depends on `upkit` via `upkg.toml` and builds into a single native executable with zero external C sidecar libraries. On Linux it binds GTK3, Cairo, Pango, GdkPixbuf, and JavaScriptCore dynamically through `up`'s C ABI layer; on Windows it binds Win32, DWM, and ConPTY directly.",
+                heading: "Built-In Capabilities at a Glance",
+                body: "`upterm` compiles into a single native binary for macOS, Linux, and Windows with built-in terminal emulation, split panes, inline media, and command safety checks.",
                 table: {
-                    headers: ["Module", "Responsibility"],
+                    headers: ["Area", "What It Provides"],
                     rows: [
-                        ["src/vt/emulator.up", "Byte-level ANSI, CSI, SGR (16/256/24-bit RGB), alternate screen, bracketed paste, and OSC 0/2/7/8/1337"],
-                        ["src/pty/session.up", "Non-blocking forkpty and ConPTY streams with 5-second suspend support"],
-                        ["src/workspace/manager.up", "Multi-tab state, recursive split tree, zoom, broadcast input, and detach/restore"],
-                        ["src/media/inline_media.up", "Inline image rendering, hover previews, OSC 1337 media, and 25%–400% zoom lightbox"],
-                        ["src/commands/at_commands.up", "Inline @ router for workspace commands, themes, sandboxed plugins, and local LLM fallback"],
-                        ["src/agent/guardrail.up", "Context-aware destructive command guardrail and volatile RAM-only session timeline"]
+                        ["Terminal Emulation", "Byte-level ANSI, CSI, SGR (16/256/24-bit RGB), alternate screen, bracketed paste, and OSC 0/2/7/8/1337"],
+                        ["Shell Sessions", "Non-blocking local shell sessions with 5 second close recovery"],
+                        ["Tabs & Splits", "Multi-tab state, recursive split tree, zoom, broadcast input, and detach/restore"],
+                        ["Inline Media", "Inline image rendering, hover previews, OSC 1337 images, and 25% to 400% zoom lightbox"],
+                        ["Inline @ Commands", "Inline @ router for workspace commands, themes, sandboxed plugins, and local LLM fallback"],
+                        ["Command Guardrails", "Context-aware destructive command guardrail and volatile RAM-only session timeline"]
                     ]
                 }
             }
@@ -55,7 +55,7 @@ export const DOC_CHAPTERS = [
             {
                 id: "auto-discovery",
                 heading: "Automatic Profile Discovery",
-                body: "`src/shell/profiles.up` scans installed interactive shells at startup and populates the titlebar shell menu. Right-click the shell icon beside the `+` button to change your default shell immediately; your choice persists across restarts.",
+                body: "`upterm` automatically detects installed interactive shells at startup and populates the titlebar shell menu. Right-click the shell icon beside the `+` button to change your default shell immediately; your choice persists across restarts.",
                 table: {
                     headers: ["Profile", "Platform", "PTY Backend"],
                     rows: [
@@ -75,7 +75,7 @@ export const DOC_CHAPTERS = [
                 bullets: [
                     "16-color, 256-color indexed, and full 24-bit TrueColor RGB SGR styling.",
                     "Wide CJK and grapheme cell alignment across zoom levels (`10 px` to `28 px`).",
-                    "Non-blocking PTY polling with automatic suspend during the 5-second close grace window."
+                    "Non-blocking PTY polling with automatic suspend during the 5 second close grace window."
                 ]
             }
         ]
@@ -85,11 +85,11 @@ export const DOC_CHAPTERS = [
         group: "Workspace & UI",
         title: "Tabs, Splits & Window Docking",
         subtitle: "Recursive splits, drag-to-split, and 5s recovery",
-        description: "Organize parallel shells with multi-tab workspaces, arbitrary nested splits, inactive-pane dimming, drag-to-split docking, cross-window merging, and Chrome-style 5-second tab recovery.",
+        description: "Organize parallel shells with multi-tab workspaces, arbitrary nested splits, inactive-pane dimming, drag-to-split docking, cross-window merging, and Chrome-style 5 second tab recovery.",
         sections: [
             {
                 id: "multi-tab",
-                heading: "Tabs, Alt+1..9 Badges & 5-Second Recovery",
+                heading: "Tabs, Alt+1..9 Badges & 5 Second Recovery",
                 body: "Open tabs with `Ctrl+T` and cycle with `Ctrl+Tab` / `Ctrl+Shift+Tab`. Holding `Alt` overlays numbered hint badges (`1`–`9`) directly on each tab so you can jump immediately with `Alt+1` through `Alt+9`. Closing any tab or split pane (`Ctrl+W`) suspends its live PTY and scrollback for 5 seconds so `Ctrl+Shift+T` (`Cmd+Shift+T` on macOS) restores it at its exact index or split position.",
                 demo: {
                     dark: "/images/feat_split_dark.webp",
@@ -123,7 +123,7 @@ export const DOC_CHAPTERS = [
                         ["Drag split grip bar to center", "Swaps the two split panes in place"],
                         ["Drag split grip bar to titlebar", "Promotes the split pane back into an independent tab"],
                         ["Drag tab or pane outside window", "Tears off the live PTY into a brand-new native window"],
-                        ["Drag into another upterm window", "Merges tabs or docks splits across windows seamlessly"]
+                        ["Drag into another upterm window", "Merges tabs or docks splits across windows cleanly"]
                     ]
                 }
             }
@@ -212,7 +212,7 @@ export const DOC_CHAPTERS = [
             {
                 id: "volatile-memory",
                 heading: "Volatile RAM-Only Session Memory",
-                body: "Each open pane keeps an ephemeral `SessionContextMemory` ring buffer in RAM recording commands, keybindings, directory transitions, and compact output summaries. Every 5 seconds it inserts a `[TIME +MM:SS]` marker and trims old entries automatically when the byte budget is reached. Once a closed pane passes its 5-second reopen grace window (or on exit), memory is freed immediately with `0 B` written to disk.",
+                body: "Each open pane keeps an ephemeral `SessionContextMemory` ring buffer in RAM recording commands, keybindings, directory transitions, and compact output summaries. Every 5 seconds it inserts a `[TIME +MM:SS]` marker and trims old entries automatically when the byte budget is reached. Once a closed pane passes its 5 second reopen grace window (or on exit), memory is freed immediately with `0 B` written to disk.",
                 note: "Never invoke `@` inside panes showing raw API tokens, SSH keys, or production credentials. Always inspect proposed commands before confirming."
             },
             {
@@ -237,7 +237,7 @@ export const DOC_CHAPTERS = [
         slug: "inline-media-and-clipboard",
         group: "Agent & Media",
         title: "Inline Media & Clipboard History",
-        subtitle: "Inline thumbnails, hover links, 25–400% Lightbox & multi-image paste",
+        subtitle: "Inline thumbnails, hover links, 25 to 400% Lightbox & multi-image paste",
         description: "Display local images directly inside terminal output, hover mixed-text image paths without shifting lines, zoom images up to 400% in the Lightbox, and manage multi-image clipboard history.",
         sections: [
             {
@@ -256,7 +256,7 @@ export const DOC_CHAPTERS = [
             },
             {
                 id: "lightbox-and-clipboard",
-                heading: "25%–400% Lightbox & Multi-Image Clipboard",
+                heading: "25% to 400% Lightbox & Multi-Image Clipboard",
                 body: "Click any inline thumbnail or smart image link to open the native zoomable Lightbox (`25%` to `400%` via scroll wheel or toolbar buttons, `Esc` to close). Terminal selection and clipboard natively understand both text cells and inline images.",
                 bullets: [
                     "`Alt+C`, `Ctrl+Insert`, or right-click copies selected text together with inline images.",
@@ -277,7 +277,7 @@ export const DOC_CHAPTERS = [
             {
                 id: "native-ime",
                 heading: "Native CJK IME Preedit Composition",
-                body: "`upterm` binds directly to OS input method editors so multibyte scripts including Korean, Japanese, and Chinese render inline preedit underlines right on the active terminal cell — never in detached off-screen composition windows.",
+                body: "`upterm` binds directly to OS input method editors so multibyte scripts including Korean, Japanese, and Chinese render inline preedit underlines right on the active terminal cell, never in detached off-screen composition windows.",
                 demo: {
                     dark: "/images/feat_ime_dark.webp",
                     light: "/images/feat_ime_light.webp",
@@ -305,7 +305,7 @@ export const DOC_CHAPTERS = [
         sections: [
             {
                 id: "builtin-extensions",
-                heading: "Four Built-In Sandboxed .up Extensions",
+                heading: "4 Built-In Sandboxed .up Extensions",
                 body: "Every built-in extension is written in pure `up` and executes inside `upx run --sandbox --max-steps 50000`, which blocks privileged host imports (`os`, `file`, `process`, `c`) and stops runaway loops automatically.",
                 table: {
                     headers: ["Extension", "Hooks / Commands", "What It Does"],
@@ -345,14 +345,14 @@ export const DOC_CHAPTERS = [
             {
                 id: "workspace-keys",
                 heading: "Tabs, Split Panes & Window Control",
-                body: "Manage tabs, nested split trees, pane focus, zoom, and 5-second tab recovery from the keyboard.",
+                body: "Manage tabs, nested split trees, pane focus, zoom, and 5 second tab recovery from the keyboard.",
                 table: {
                     headers: ["Shortcut", "Action", "Notes"],
                     rows: [
                         ["Ctrl+T", "New terminal tab", "Opens current default shell profile"],
                         ["Ctrl+W", "Close focused pane or tab", "Suspends live PTY & scrollback for 5 seconds"],
                         ["Ctrl+Shift+T / Cmd+Shift+T", "Reopen closed tab or split", "Restores at original position within 5s grace period"],
-                        ["Alt+1 .. Alt+9", "Jump directly to tab 1–9", "Hold Alt to reveal numbered tab badges"],
+                        ["Alt+1 .. Alt+9", "Jump directly to tabs 1 to 9", "Hold Alt to reveal numbered tab badges"],
                         ["Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab", "Cycles through open tabs"],
                         ["Ctrl+D / Ctrl+Shift+D", "Split right / split down", "Supports arbitrary nested split trees"],
                         ["Alt+Arrow", "Move focus across splits", "Unfocused panes dim automatically"],

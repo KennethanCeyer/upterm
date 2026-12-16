@@ -107,7 +107,7 @@ const TOUR_CHAPTERS = [
             {
                 id: "thumbs",
                 wx: 0.24, wy: 0.27,
-                badge: "25%–400%",
+                badge: "25% to 400%",
                 title: "Inline Thumbnails",
                 desc: "Pure image paths render inline; click any card to inspect in the zoom Lightbox."
             },
