@@ -24,7 +24,6 @@ export func Footer({ navigate }) {
             { label: "Downloads", href: "/downloads" },
             { label: "Docs", href: "/docs" },
             { label: "Preview", href: "/playground" },
-            { label: "Code signing policy", href: "/downloads#code-signing-policy" },
             { label: "GitHub", href: "https://github.com/KennethanCeyer/upterm", external: true }
         ]}
         ecosystemSites={ECOSYSTEM_SITES}

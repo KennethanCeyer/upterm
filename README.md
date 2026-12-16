@@ -155,14 +155,6 @@ Type multibyte [IME](https://en.wikipedia.org/wiki/Input_method) scripts such as
 > [!WARNING]
 > **Review agent commands and third-party plugins before running them.** Local LLM suggestions and heuristic safety guardrails are best-effort and cannot guarantee blocking every destructive command. Avoid invoking `@` on panes containing secrets or credentials, and inspect third-party plugins before installation.
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- **Committers and reviewers**: [@KennethanCeyer](https://github.com/KennethanCeyer)
-- **Approvers**: [@KennethanCeyer](https://github.com/KennethanCeyer)
-- **Privacy policy**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
-
 ## License
 
 Released under the [Apache License 2.0](LICENSE).
