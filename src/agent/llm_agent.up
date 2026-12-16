@@ -1,6 +1,7 @@
 # upterm/src/agent/llm_agent.up - Local lightweight politically neutral LLM consent, installer, and terminal agent controller
 
 import http
+import net
 import json
 import process
 import platformCurrentOs from upkit.platform.platform
