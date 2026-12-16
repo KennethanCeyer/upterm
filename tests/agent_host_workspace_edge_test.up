@@ -1,0 +1,469 @@
+# upterm/tests/agent_host_workspace_edge_test.up - Comprehensive unit & integration tests for agent Ollama loopback, extension host, plugin manager, workspace recovery, VT100, shell profiles, media, and app commands
+
+import os
+import file
+import path
+import json
+import net
+import time
+import Rect, SplitAxis, SplitNode, splitMakeBranch from upkit.core.layout
+import ClipboardKind, ClipboardPayload, platformCurrentOs from upkit.platform.platform
+import guardrailEvaluate, guardrailCheckSegment from src.agent.guardrail
+import AgentConsentStatus, LocalLlmAgent from src.agent.llm_agent
+import sanitizeAutoTitle, baseToken, summarizeTabTask from src.agent.tab_namer
+import AtCommandRegistry from src.commands.at_commands
+import ExtensionHost, parseExtensionManifest from src.extensions.host
+import PluginManager from src.extensions.plugin_manager
+import resolveLocalImagePath from src.media.inline_media
+import TerminalSession from src.pty.session
+import ShellProfile, ShellProfileManager from src.shell.profiles
+import VtEmulator, ansiBasicColor, ansi256ToHex from src.vt.emulator
+import WorkspaceManager, WorkspacePane, splitFirstLeafId, splitFindParentMeta, splitFindLeafDepth from src.workspace.manager
+import UptermApp from src.app.upterm_app
+
+func serveMockOllamaResponses(listenFd: int, joinedBodies: str) -> int {
+    bodies = joinedBodies.split("\n")
+    served = 0
+    for i in range(len(bodies)) {
+        cfd = net.accept(listenFd)
+        if cfd < 0 { break }
+        _ = net.readFd(cfd, 4096)
+        body = bodies[i]
+        resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + str(len(body)) + "\r\nConnection: close\r\n\r\n" + body
+        net.writeAllFd(cfd, resp)
+        net.closeFd(cfd)
+        served += 1
+    }
+    return served
+}
+
+test "LocalLlmAgent: loopback Ollama JSON/text responses, offline planner branches, and empty/unsupported edge cases" {
+    ag = LocalLlmAgent()
+
+    # Empty question prompt
+    emptyResp = ag.requestQuestion("   ")
+    assertEq(emptyResp.status, "empty")
+    assertFalse(emptyResp.requiresApproval)
+
+    # Unsupported action blocked and audited
+    badStep = ag.evaluateAction("delete_all", "/tmp")
+    assertFalse(badStep.allowed)
+    assertEq(badStep.guardReason, "unsupported agent action")
+    assertTrue(len(ag.auditLog) >= 1)
+
+    # Offline planner branches (planFromQuestion wrapper, split down, new tab, files, pwd, default answer)
+    sDown = ag.planFromQuestion("split pane down", false)
+    assertEq(len(sDown), 1)
+    assertEq(sDown[0].action, "keybind")
+    assertEq(sDown[0].target, "pane:splitDown")
+
+    sTab = ag.planFromQuestion("open a new tab please", false)
+    assertEq(len(sTab), 1)
+    assertEq(sTab[0].action, "keybind")
+    assertEq(sTab[0].target, "tab:new")
+
+    sFiles = ag.planFromQuestion("show files here", false)
+    assertEq(len(sFiles), 1)
+    assertEq(sFiles[0].action, "run")
+    assertEq(sFiles[0].target, "ls -la")
+
+    sPwd = ag.planFromQuestion("pwd", false)
+    assertEq(len(sPwd), 1)
+    assertEq(sPwd[0].action, "run")
+    assertEq(sPwd[0].target, "pwd")
+
+    sDef = ag.planFromQuestion("explain pipes", false)
+    assertEq(len(sDef), 1)
+    assertEq(sDef[0].action, "answer")
+    assertTrue(sDef[0].target.contains("explain pipes"))
+
+    # Loopback mock Ollama HTTP server testing live JSON action parsing and plain-text fallback
+    listenFd = net.listenBlocking("127.0.0.1", 0, 16)
+    assertTrue(listenFd >= 0)
+    port = net.port(listenFd)
+
+    b1 = json.object().setStr("response", "{\"action\":\"run\",\"command\":\"ls -la\"}").stringify()
+    b2 = json.object().setStr("response", "{\"action\":\"cd\",\"path\":\"/var/tmp\"}").stringify()
+    b3 = json.object().setStr("response", "{\"action\":\"keybind\",\"name\":\"tab:new\"}").stringify()
+    b4 = json.object().setStr("response", "{\"action\":\"answer\",\"text\":\"All systems nominal\"}").stringify()
+    b5 = json.object().setStr("response", "Plain text explanation from local model").stringify()
+    joinedBodies = [b1, b2, b3, b4, b5].join("\n")
+
+    srv = up serveMockOllamaResponses(listenFd, joinedBodies)
+
+    ag.ollamaHost = "127.0.0.1"
+    ag.ollamaPort = port
+
+    r1 = ag.planFromQuestionWithContext("list files", "[TIME +00:00]\n[input] pwd", true)
+    assertEq(len(r1), 1)
+    assertEq(r1[0].action, "run")
+    assertEq(r1[0].target, "ls -la")
+    assertTrue(r1[0].allowed)
+
+    r2 = ag.planFromQuestionWithContext("go to tmp", "", true)
+    assertEq(len(r2), 1)
+    assertEq(r2[0].action, "cd")
+    assertEq(r2[0].target, "/var/tmp")
+
+    r3 = ag.planFromQuestionWithContext("make tab", "", true)
+    assertEq(len(r3), 1)
+    assertEq(r3[0].action, "keybind")
+    assertEq(r3[0].target, "tab:new")
+
+    r4 = ag.planFromQuestionWithContext("status?", "", true)
+    assertEq(len(r4), 1)
+    assertEq(r4[0].action, "answer")
+    assertEq(r4[0].target, "All systems nominal")
+
+    r5 = ag.planFromQuestionWithContext("what is stdout?", "", true)
+    assertEq(len(r5), 1)
+    assertEq(r5[0].action, "answer")
+    assertEq(r5[0].target, "Plain text explanation from local model")
+
+    served = down srv
+    assertEq(served, 5)
+    net.closeFd(listenFd)
+}
+
+test "ExtensionHost & PluginManager: manifest inference, permissions, V8-Worker fallback, command invocation, and error paths" {
+    # Manifest parsing: explicit js runtime, inferred .up runtime, and hasPermission
+    mJsOpt = parseExtensionManifest("{\"id\":\"m-js\",\"runtime\":\"javascript\",\"entry\":\"main.js\",\"permissions\":[\"render.inline\",\"commands\"]}")
+    assertTrue(isSome(mJsOpt))
+    mJs = expect(mJsOpt, "mJs")
+    assertFalse(mJs.isUpx())
+    assertTrue(mJs.hasPermission("render.inline"))
+    assertFalse(mJs.hasPermission("network"))
+
+    mUpOpt = parseExtensionManifest("{\"id\":\"m-up\",\"entry\":\"plugin.up\"}")
+    assertTrue(isSome(mUpOpt))
+    assertTrue(expect(mUpOpt, "mUp").isUpx())
+
+    # Directory load error paths (invalid JSON manifest & missing entry file)
+    tmpBase = path.join(file.tempDir(), "upterm_ext_edge_" + str(os.pid()))
+    dirBadJson = path.join(tmpBase, "bad-json")
+    dirNoEntry = path.join(tmpBase, "no-entry")
+    dirEmpty = path.join(tmpBase, "empty")
+    file.mkdirAll(dirBadJson)
+    file.mkdirAll(dirNoEntry)
+    file.mkdirAll(dirEmpty)
+    file.writeAll(path.join(dirBadJson, "manifest.json"), "{broken")
+    file.writeAll(path.join(dirNoEntry, "manifest.json"), "{\"id\":\"no-entry\",\"entry\":\"missing.up\"}")
+
+    eh = ExtensionHost("")
+    assertFalse(eh.loadFromDirectory(dirBadJson))
+    assertTrue(eh.lastError.contains("failed to parse"))
+    assertFalse(eh.loadFromDirectory(dirNoEntry))
+    assertTrue(eh.lastError.contains("entry script not found"))
+
+    # Empty .up source & missing upx source error paths
+    upEmptyMan = "{\"id\":\"up-empty\",\"runtime\":\"upx\",\"entry\":\"index.up\",\"hooks\":[\"onOutput\"]}"
+    assertFalse(eh.loadInline(upEmptyMan, "   "))
+    assertTrue(eh.lastError.contains("empty"))
+    assertEq(eh.runUpxSandboxed("unloaded-up", "onOutput(\"x\")"), "")
+    assertTrue(eh.lastError.contains("not loaded"))
+
+    # .up extension command returning empty string & throwing error
+    upBlankMan = "{\"id\":\"up-blank\",\"runtime\":\"upx\",\"entry\":\"index.up\"}"
+    assertTrue(eh.loadInline(upBlankMan, "func onCommand(c: str, a: str) -> str { return \"\" }"))
+    eh.lastError = ""
+    blankRes = eh.invokeCommand("up-blank", "noop", "{}")
+    assertTrue(blankRes.contains("command not found"))
+
+    upErrMan = "{\"id\":\"up-err\",\"runtime\":\"upx\",\"entry\":\"index.up\"}"
+    assertTrue(eh.loadInline(upErrMan, "func onCommand(c: str, a: str) -> str { throw \"up-cmd-boom\" }"))
+    errRes = eh.invokeCommand("up-err", "fail", "{}")
+    assertTrue(errRes.contains("up-cmd-boom"))
+
+    # JS syntax error on in-process JSC path (on Windows V8-worker stores source lazily)
+    badJsMan = "{\"id\":\"bad-js-syn\",\"runtime\":\"js\",\"entry\":\"index.js\"}"
+    badSynOk = eh.loadInline(badJsMan, "function broken( {")
+    if eh.js.useInProcessJsc {
+        assertFalse(badSynOk)
+        assertTrue(len(eh.lastError) > 0)
+    } else {
+        assertTrue(badSynOk)
+    }
+
+    # Simulate V8-Worker / non-JSC fallback path cleanly (destroying JSC context first)
+    eh.js.shutdown()
+    eh.initRuntimeGlobals()
+    assertTrue(eh.bootstrapped)
+
+    jsFallbackMan = "{\"id\":\"js-fb\",\"name\":\"JsFallback\",\"runtime\":\"js\",\"entry\":\"index.js\",\"hooks\":[\"onOutput\"]}"
+    jsFallbackSrc = "upterm.registerExtension('js-fb', { onOutput(p) { return [{ kind: 'badge', title: 'fb:' + p.text }]; } });\nupterm.registerCommand('js-fb', 'greet', 'Greet', function(arg) { return { ok: true, msg: 'hi ' + arg.who }; });\nupterm.registerCommand('js-fb', 'boom', 'Boom', function() { throw new Error('js-cmd-boom'); });"
+    assertTrue(eh.loadInline(jsFallbackMan, jsFallbackSrc))
+
+    fbBlocks = eh.dispatchHook("onOutput", "{\"text\":\"ok\"}")
+    assertEq(len(fbBlocks), 1)
+    assertEq(fbBlocks[0].title, "fb:ok")
+
+    fbCmd = eh.invokeCommand("js-fb", "greet", "{\"who\":\"upterm\"}")
+    assertTrue(fbCmd.contains("hi upterm"))
+    fbBoom = eh.invokeCommand("js-fb", "boom", "{}")
+    assertTrue(fbBoom.contains("js-cmd-boom"))
+    fbMiss = eh.invokeCommand("js-fb", "nope", "{}")
+    assertTrue(fbMiss.contains("command not found"))
+
+    # Missing JS source in worker fallback skips cleanly
+    eh.jsSources.delete("js-fb")
+    assertEq(len(eh.dispatchHook("onOutput", "{\"text\":\"ok\"}")), 0)
+
+    # Engine name & upx unavailable error branches
+    origUpx = eh.upxAvailable
+    origJsName = eh.js.engineName
+    eh.upxAvailable = true
+    eh.js.engineName = ""
+    assertEq(eh.engineName(), "upx-sandbox")
+    eh.js.engineName = origJsName
+    eh.upxAvailable = false
+    assertEq(eh.engineName(), origJsName)
+    assertFalse(eh.loadInline(upEmptyMan, "func onOutput(t: str) -> str { return \"[]\" }"))
+    assertTrue(eh.lastError.contains("not available"))
+    assertEq(eh.runUpxSandboxed("up-blank", "onOutput(\"x\")"), "")
+    eh.upxAvailable = origUpx
+
+    # PluginManager error paths and listIds
+    pm = PluginManager(path.join(tmpBase, "installed"))
+    atCmds = AtCommandRegistry()
+    assertFalse(pm.registerPluginFromDir(dirEmpty, eh, atCmds))
+    assertTrue(pm.lastError.contains("manifest.json missing"))
+    assertFalse(pm.registerPluginFromDir(dirBadJson, eh, atCmds))
+    assertTrue(pm.lastError.contains("invalid plugin manifest"))
+    assertFalse(pm.registerPluginFromDir(dirNoEntry, eh, atCmds))
+    assertTrue(pm.lastError.contains("entry script not found"))
+
+    assertFalse(pm.installFromDir(dirEmpty, eh, atCmds))
+    assertTrue(pm.lastError.contains("no manifest.json"))
+    assertFalse(pm.installFromDir(dirBadJson, eh, atCmds))
+    assertTrue(pm.lastError.contains("invalid manifest.json"))
+    assertFalse(pm.installFromDir(dirNoEntry, eh, atCmds))
+    assertTrue(pm.lastError.contains("entry file missing"))
+    assertEq(len(pm.listIds()), 0)
+
+    eh.shutdown()
+    try { file.remove(path.join(dirBadJson, "manifest.json")) } catch { pass }
+    try { file.remove(path.join(dirNoEntry, "manifest.json")) } catch { pass }
+}
+
+test "WorkspaceManager: split tree helpers, stale-tab detach, and restorePane fallback paths" {
+    # Direct split helper edge cases: empty first child fallback to second, nil children, missing parent meta, missing depth
+    emptyLeft = SplitNode("leaf-empty", "")
+    validRight = SplitNode("leaf-p9", "p9")
+    br = splitMakeBranch("b1", SplitAxis.Horizontal, 0.5, emptyLeft, validRight)
+    assertEq(splitFirstLeafId(br), "p9")
+
+    nilBranch = SplitNode("b-nil", "")
+    nilBranch.isLeaf = false
+    assertEq(splitFirstLeafId(nilBranch), "")
+    assertTrue(isNil(splitFindParentMeta(br, "nonexistent")))
+    assertEq(splitFindLeafDepth(nilBranch, "p9", 0), -1)
+
+    ws = WorkspaceManager()
+    assertTrue(isNil(ws.duplicateTab("missing-tab")))
+
+    # Create tab, split, close ACTIVE pane -> activePaneId falls back to remaining pane
+    t1 = ws.createTab("sh", "One", "ri-terminal-line", "/tmp")
+    p1 = t1.activePaneId
+    p2 = ws.splitActivePane(SplitAxis.Horizontal, "sh", "Two", "/tmp")
+    assertEq(ws.activePaneId(), p2)
+    assertTrue(ws.closePane(p2))
+    assertEq(ws.activePaneId(), p1)
+
+    # Stale pane.tabId during detachPane falls back to splitFindLeafDepth search
+    p3 = ws.splitActivePane(SplitAxis.Vertical, "sh", "Three", "/tmp")
+    ws.panes[p3].tabId = "stale-tab-id"
+    dpOpt = ws.detachPane(p3)
+    assertTrue(isSome(dpOpt))
+    dp = expect(dpOpt, "detached p3")
+    assertEq(dp.tabId, t1.id)
+    assertFalse(dp.wasLastPane)
+
+    # restorePane wrapper + missing tabId fallback to activeTabId + missing sibling fallback to activePaneId + invalid axis normalization
+    assertTrue(ws.restorePane("missing-tab", dp.pane, "missing-sibling", "invalid-axis", 0.4))
+    assertEq(len(ws.paneIdsInActiveTab()), 2)
+
+    # Fallback to tabs[0] when activeTabId is stale, and fallback to splitFirstLeafId when activePaneId is stale
+    ws.activeTabId = "stale-active-tab"
+    t1.activePaneId = "stale-active-pane"
+    extraPane = WorkspacePane("pane-extra", "missing-tab", "Extra", "sh", "/tmp")
+    assertTrue(ws.restorePaneWithOrder("missing-tab", extraPane, "missing-sib", SplitAxis.Vertical, 0.5, true))
+    assertEq(len(ws.paneIdsInActiveTab()), 3)
+
+    # Restore pane when workspace has ZERO tabs -> creates a new tab (both with empty tabId and explicit tabId)
+    assertTrue(ws.closeTab(t1.id))
+    assertEq(len(ws.tabs), 0)
+    orphan1 = WorkspacePane("pane-orphan-1", "", "Orphan", "sh", "/tmp")
+    assertTrue(ws.restorePaneWithOrder("", orphan1, "", SplitAxis.Horizontal, 0.5, false))
+    assertEq(len(ws.tabs), 1)
+    assertEq(ws.activePaneId(), "pane-orphan-1")
+}
+
+test "VT100, ShellProfileManager, TabAutoNamer, Guardrail, InlineMedia, and AtCommands edge cases" {
+    # All 16 ANSI basic colors + out-of-range default
+    for ci in range(16) {
+        c = ansiBasicColor(ci)
+        assertTrue(c.startsWith("#"))
+        assertEq(ansi256ToHex(ci), c)
+    }
+    assertEq(ansiBasicColor(99), "#D4D4D8")
+
+    # VT100: scrollback trim beyond maxScrollback, line wrap, backspace (chr 8), CSI 1K past line end, OSC 7 plain path, ESC unknown char
+    vt = VtEmulator(12, 4, 100)
+    esc = chr(27)
+    bel = chr(7)
+    # Auto-wrap beyond 12 columns
+    vt.feed("0123456789ABCDEF")
+    assertEq(vt.cursorRow, 1)
+    assertEq(vt.cursorCol, 4)
+    # Backspace via chr(8)
+    vt.feed(chr(8) + "Z")
+    assertEq(vt.cursorCol, 4)
+    # CSI 1K when cursorCol >= len(cur)
+    vt.feed(esc + "[3;1Hhi" + esc + "[10C" + esc + "[1K")
+    assertEq(vt.screen[2], "")
+    # OSC 7 plain path without file://
+    vt.feed(esc + "]7;/var/log" + bel)
+    assertEq(vt.cwd, "/var/log")
+    # ESC followed by unknown byte returns to Normal
+    vt.feed(esc + "c\r\nOK")
+    assertTrue(vt.snapshotText().contains("OK"))
+    # Exceed maxScrollback (100) so scrollback trims oldest lines
+    for li in range(110) {
+        vt.feed("line-" + str(li) + "\r\n")
+    }
+    assertEq(len(vt.scrollback), 100)
+
+    # ShellProfileManager defaultProfile fallbacks when empty and when only unavailable profile exists
+    smEmpty = ShellProfileManager()
+    assertEq(smEmpty.defaultProfile().id, "sh")
+    smUnavail = ShellProfileManager()
+    smUnavail.register(ShellProfile("pwsh-off", "PowerShell Off", "pwsh", "powershell", "ri-windows-fill", false))
+    assertEq(smUnavail.defaultProfile().id, "pwsh-off")
+
+    # TabAutoNamer edge cases: truncation > 22 chars, trailing slash in baseToken, single-token command
+    longTitle = sanitizeAutoTitle("architecture implementation verification")
+    assertTrue(len(longTitle) <= 22)
+    assertEq(baseToken("/usr/local/bin/"), "/usr/local/bin/")
+    assertEq(summarizeTabTask("htop", "gemma3:1b"), "htop")
+
+    # Guardrail edge cases: empty string and wrapper-only command
+    dEmpty = guardrailEvaluate("   ")
+    assertTrue(dEmpty.allowed)
+    assertEq(dEmpty.flagContext, "safe-command")
+    dWrap = guardrailEvaluate("sudo env FOO=1")
+    assertTrue(dWrap.allowed)
+    assertEq(dWrap.flagContext, "safe-command")
+    assertEq(guardrailCheckSegment("sudo env FOO=1").reason, "wrapper only")
+
+    # InlineMedia resolveLocalImagePath: file:// prefix and ~/ expansion
+    tmpImg = path.join(file.tempDir(), "upterm_file_uri_test.png")
+    file.writeAll(tmpImg, "PNG")
+    assertEq(resolveLocalImagePath("file://" + tmpImg), tmpImg)
+    assertEq(resolveLocalImagePath("~/__upterm_nonexistent_test_img__.png"), "")
+    file.remove(tmpImg)
+
+    # AtCommandRegistry: plain non-@ input and unknown @token fallback
+    reg = AtCommandRegistry()
+    pPlain = reg.parseInput("echo hello")
+    assertFalse(pPlain.isAtCommand)
+    pUnknown = reg.parseInput("@summarize recent logs")
+    assertTrue(pUnknown.isAtCommand)
+    assertFalse(pUnknown.isKnownCommand)
+    assertTrue(pUnknown.isAgentQuestion)
+    assertEq(pUnknown.args, "summarize recent logs")
+}
+
+test "UptermApp & TerminalSession: @attach, @plugin, @agent status/model/approve, non-@ input, paste ignored, tab:select, zoom render, OSC 1337 poll, and live PTY exit" {
+    curOs = platformCurrentOs()
+    tmpDir = file.tempDir()
+    shId = "sh"
+    if curOs == "windows" { shId = "cmd" }
+
+    app = UptermApp("", "extensions")
+    t1 = app.openNewTab(shId, tmpDir, true)
+    p1 = app.workspace.activePaneId()
+    t2 = app.openNewTab(shId, tmpDir, false)
+    assertTrue(app.dispatchAction("tab:select:" + t1))
+    assertEq(app.workspace.activeTabId, t1)
+
+    # Ignored empty clipboard paste
+    emptyClip = ClipboardPayload(ClipboardKind.Empty, "")
+    assertEq(app.handlePaste(emptyClip), "ignored")
+
+    # Toggle theme dark -> light -> dark
+    assertEq(app.toggleThemeMode(), "mono-light")
+    assertEq(app.toggleThemeMode(), "mono-dark")
+
+    # Non-@ input forwarded to active shell
+    assertEq(app.handleInputLine("echo PLAIN_CMD_OK", true), "sent:echo PLAIN_CMD_OK")
+
+    # @attach with real temp image
+    tmpImg = path.join(tmpDir, "upterm_attach_test.png")
+    file.writeAll(tmpImg, "PNGDATA")
+    attRes = app.handleInputLine("@attach " + tmpImg, true)
+    assertTrue(attRes.startsWith("attach:media-"))
+    file.remove(tmpImg)
+
+    # @plugin list, install valid scaffolded plugin, and install error path
+    pListBefore = app.handleInputLine("@plugin", true)
+    assertTrue(pListBefore.startsWith("plugins:"))
+    tmpPlugBase = path.join(tmpDir, "upterm_app_plug_" + str(os.pid()))
+    srcPlug = path.join(tmpPlugBase, "src-echo")
+    app.plugins.pluginsRoot = path.join(tmpPlugBase, "inst")
+    assertTrue(app.plugins.scaffoldPlugin(srcPlug, "app-echo", "appecho"))
+    instOk = app.handleInputLine("@plugin install " + srcPlug, true)
+    assertTrue(instOk.startsWith("plugin:installed:"))
+    instErr = app.handleInputLine("@plugin install " + path.join(tmpPlugBase, "missing-dir"), true)
+    assertTrue(instErr.startsWith("plugin:error:"))
+
+    # @agent status, @agent model valid/invalid, @agent approve with no pending question
+    agStat = app.handleInputLine("@agent", true)
+    assertTrue(agStat.contains("agent:status="))
+    assertEq(app.handleInputLine("@agent model phi4-mini", true), "agent:model:phi4-mini")
+    assertEq(app.handleInputLine("@agent model no-such-model", true), "agent:unknown-model:no-such-model")
+    assertEq(app.handleInputLine("@agent model gemma3:1b", true), "agent:model:gemma3:1b")
+    app.agent.pendingQuestion = ""
+    approveNoPending = app.handleInputLine("@agent approve", true)
+    assertTrue(approveNoPending.contains("ready"))
+
+    # Execute live agent cd and run steps against running PTY
+    cdRes = app.handleInputLine("@ cd " + tmpDir, true)
+    assertTrue(cdRes.contains("[agent:cd]"))
+    runRes = app.handleInputLine("@ run echo AGENT_LIVE_OK", true)
+    assertTrue(runRes.contains("[agent:run]"))
+
+    # Queue OSC 1337 signal on live session and verify pollAll attaches it when output arrives
+    esc = chr(27)
+    bel = chr(7)
+    app.sessions[p1].vt.feed(esc + "]1337;File=name=live_osc.png;mime=image/png:iVBORw0KGgo=" + bel)
+    app.sessions[p1].sendLine(app.host, "echo POLL_OSC_TRIGGER")
+    gotOsc = false
+    for step in range(80) {
+        app.pollAll()
+        items = app.media.itemsForPane(p1)
+        for mi in range(len(items)) {
+            if items[mi].provider == "osc1337" { gotOsc = true }
+        }
+        if gotOsc { break }
+        time.sleepMs(25)
+    }
+    assertTrue(gotOsc)
+
+    # Render HTML while a pane is zoomed (covers zoomedPaneId != "" UI tree branch)
+    assertTrue(app.dispatchAction("pane:zoom"))
+    htmlZoom = app.renderHtml()
+    assertTrue(htmlZoom.contains("pane-" + p1))
+
+    # Exit live PTY and poll until exitCode is captured (covers TerminalSession exit detection)
+    app.sessions[p1].sendLine(app.host, "exit 0")
+    for step in range(120) {
+        app.sessions[p1].pollOutput(app.host)
+        if !app.sessions[p1].running { break }
+        time.sleepMs(25)
+    }
+    assertFalse(app.sessions[p1].running)
+    assertEq(app.sessions[p1].exitCodeVal, 0)
+
+    assertTrue(len(t2) > 0)
+    app.shutdown()
+}
