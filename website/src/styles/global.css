@@ -1,7 +1,7 @@
 /* upterm.uplang.dev flat monochrome minimalist design system */
 
 :root {
-  --font-sans: "Plus Jakarta Sans", "Pretendard", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-sans: "Gilroy", "Plus Jakarta Sans", "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --space-1: 4px;
@@ -14,9 +14,10 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-pill: 9999px;
 
   --max-width: 1200px;
@@ -25,15 +26,15 @@
   /* Light theme defaults */
   --bg-canvas: #ffffff;
   --bg-subtle: #fafafa;
-  --bg-elevated: #f5f5f6;
-  --bg-active: #eaebed;
+  --bg-elevated: #f4f4f5;
+  --bg-active: #e4e4e7;
   --bg-code: #f6f8fa;
 
   --text-primary: #101216;
   --text-secondary: #52525b;
   --text-tertiary: #71717a;
 
-  --border-subtle: rgba(16, 18, 22, 0.1);
+  --border-subtle: #eaeaea;
   --border-strong: #d4d4d8;
   --border-focus: rgba(16, 18, 22, 0.36);
   --border: rgba(16, 18, 22, 0.1);
@@ -62,17 +63,17 @@
 
 html[data-theme="dark"] {
   --bg-canvas: #000000;
-  --bg-subtle: #0b0b0c;
-  --bg-elevated: #141416;
-  --bg-active: #1d1d20;
+  --bg-subtle: #111111;
+  --bg-elevated: #1a1a1a;
+  --bg-active: #27272a;
   --bg-code: #0f0f10;
 
   --text-primary: #ffffff;
   --text-secondary: #a1a1aa;
   --text-tertiary: #71717a;
 
-  --border-subtle: rgba(255, 255, 255, 0.12);
-  --border-strong: #333333;
+  --border-subtle: #262626;
+  --border-strong: #3f3f46;
   --border-focus: rgba(255, 255, 255, 0.36);
   --border: rgba(255, 255, 255, 0.12);
   --fg: #ffffff;
@@ -1022,7 +1023,7 @@ pre {
 .term-media-card {
   margin-top: 4px;
   padding: 10px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--term-border);
   background-color: var(--term-surface);
   display: inline-flex;
@@ -1178,6 +1179,8 @@ pre {
   inset: 0;
   z-index: 25;
   background-color: var(--term-bg);
+  border-radius: var(--radius-md);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   padding: 14px;
@@ -1675,7 +1678,7 @@ pre {
   border-bottom-color: var(--fg) !important;
 }
 .brand-sub, .pkg-tag, .badge, .pill {
-  border-radius: 4px !important;
+  border-radius: var(--radius-xs) !important;
 }
 
 
@@ -1729,6 +1732,9 @@ pre {
   background-color: var(--bg-canvas);
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-strong);
+  border-bottom-left-radius: var(--radius-lg);
+  border-bottom-right-radius: var(--radius-lg);
+  overflow: hidden;
 }
 
 .docs-mega-inner {
@@ -1840,7 +1846,7 @@ pre {
   position: relative;
   display: flex;
   flex-direction: column;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--ut-border);
   background-color: var(--ut-bg);
   color: var(--ut-ink);
@@ -2800,6 +2806,8 @@ pre {
   display: flex;
   flex-direction: column;
   background-color: var(--ut-bg);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
 .ut-lightbox-bar {
@@ -3388,7 +3396,7 @@ pre {
   }
   .ut-mobile-callout {
     padding: 12px;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
     background-color: var(--bg-canvas);
     display: flex;
@@ -4021,11 +4029,16 @@ pre {
   padding: 0 var(--space-5) var(--space-5) var(--space-5);
   border-top: 1px solid var(--border-subtle);
   background-color: var(--bg-subtle);
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
 }
 
 .dl-table {
   margin-top: var(--space-4);
   background-color: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
 .dl-table-link {
