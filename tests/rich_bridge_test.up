@@ -1,0 +1,89 @@
+# Tests for upterm Clean Architecture Rich Output & Interactive Widget Bridge (OSC 7770 / 7771 / 7772)
+
+import vt.emulator
+import rich.protocol
+import rich.registry
+import rich.bridge
+
+test "VT emulator captures OSC 7770 rich outputs and OSC 7771 widgets and RichBridge renders web-grade HTML and PTY feedback" {
+    vt = VtEmulator(120, 40, 500)
+    plotPayload = "{\"mime\":\"application/vnd.up.plot+json\",\"interactive\":true,\"title\":\"Loss Curve\",\"svg\":\"<svg><polyline points='0,10 10,2'/></svg>\"}"
+    widgetPayload = "{\"widgetId\":\"lr_slider\",\"kind\":\"slider\",\"label\":\"Learning Rate\",\"value\":\"0.01\",\"min\":0.001,\"max\":0.1,\"step\":0.001,\"cellId\":\"c2\"}"
+
+    esc = chr(27)
+    bel = chr(7)
+    vt.feed("Training started\n")
+    vt.feed(esc + "]7770;" + plotPayload + bel)
+    vt.feed(esc + "]7771;" + widgetPayload + bel)
+
+    sigs = vt.drainRichSignals()
+    assertEq(len(sigs), 2)
+    assertEq(sigs[0].code, OSC_RICH_OUTPUT)
+    assertEq(sigs[1].code, OSC_RICH_WIDGET)
+
+    bridge = RichBridge()
+    for i in range(len(sigs)) {
+        if sigs[i].code == OSC_RICH_OUTPUT {
+            _ = bridge.ingestRichOsc("pane_1", sigs[i].lineIdx, sigs[i].payload)
+        } else if sigs[i].code == OSC_RICH_WIDGET {
+            _ = bridge.ingestWidgetOsc("pane_1", sigs[i].lineIdx, sigs[i].payload)
+        }
+    }
+
+    # Also test plain stdout UPNOTE_MIME table & code ingestion
+    tblLine = "UPNOTE_MIME:application/vnd.up.table+json:{\"mime\":\"application/vnd.up.table+json\",\"title\":\"Metrics\",\"columns\":[{\"name\":\"epoch\"},{\"name\":\"loss\"}],\"rows\":[{\"epoch\":1,\"loss\":0.42}]}"
+    assert(bridge.ingestUpnoteLine("pane_1", 4, tblLine))
+    codeLine = "UPNOTE_MIME:application/vnd.up.code+json:{\"mime\":\"application/vnd.up.code+json\",\"title\":\"Kernel Cell\",\"lang\":\"up\",\"code\":\"func train(lr: float) { return lr * 2.0 }\"}"
+    assert(bridge.ingestUpnoteLine("pane_1", 5, codeLine))
+
+    assertEq(bridge.envelopeCount(), 3)
+    assertEq(bridge.widgetCount(), 1)
+
+    # Render web-grade HTML overlay
+    html = bridge.renderPaneOverlayHtml("pane_1")
+    assert(html.contains("upterm-rich-card"))
+    assert(html.contains("Loss Curve"))
+    assert(html.contains("upterm-rich-table"))
+    assert(html.contains("0.42"))
+    assert(html.contains("tok-kw"))
+    assert(html.contains("data-widget-id=\"lr_slider\""))
+
+    # Bidirectional interactive widget event back to child PTY stdin
+    frame = bridge.dispatchWidgetChange("lr_slider", "0.025")
+    assert(frame.contains(esc + "]7772;"))
+    assert(frame.contains("\"targetId\":\"lr_slider\""))
+    assert(frame.contains("\"value\":\"0.025\""))
+    assert(frame.contains("\"cellId\":\"c2\""))
+    drained = bridge.drainPtyFrames()
+    assertEq(len(drained), 1)
+    assertEq(len(bridge.drainPtyFrames()), 0)
+}
+
+test "RichRendererRegistry extensibility and syntax highlighter (ANSI and HTML)" {
+    reg = RichRendererRegistry()
+    assertEq(reg.resolve(MIME_UP_PLOT).name, "up.plot Interactive Vector View")
+    assertEq(reg.resolve(MIME_UP_TENSOR).name, "up.num Tensor & Matrix Inspector")
+    assertEq(reg.resolve(MIME_UP_AUDIO).name, "up.audio Waveform & Player")
+    assertEq(reg.resolve(MIME_UP_IMAGE).name, "up.image Zoomable Raster & Histogram")
+    assertEq(reg.resolve(MIME_UP_ML).name, "up.ml Training Telemetry & Graph")
+
+    # Register a custom high-priority renderer plugin
+    reg.register("application/vnd.custom.molecule+json", "3D Molecule Viewer", 200, true)
+    assertEq(reg.resolve("application/vnd.custom.molecule+json").name, "3D Molecule Viewer")
+
+    # Wildcard fallback
+    reg.register("application/vnd.acme.*", "Acme Wildcard Viewer", 50, false)
+    assertEq(reg.resolve("application/vnd.acme.chart").name, "Acme Wildcard Viewer")
+
+    # Syntax highlighting in ANSI and HTML
+    src = "# compute\nfunc main() { x = 42; print(\"ok\") }"
+    ansiOut = highlightCodeAnsi(src, "up", true)
+    assert(ansiOut.contains("\u001b[1;36mfunc\u001b[0m"))
+    assert(ansiOut.contains("\u001b[32m\"ok\"\u001b[0m"))
+    assert(ansiOut.contains("\u001b[33m42\u001b[0m"))
+
+    htmlOut = highlightCodeHtml(src, "up")
+    assert(htmlOut.contains("<span class=\"tok-kw\">func</span>"))
+    assert(htmlOut.contains("<span class=\"tok-str\">&quot;ok&quot;</span>"))
+    assert(htmlOut.contains("<span class=\"tok-com\"># compute</span>"))
+}

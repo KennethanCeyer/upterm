@@ -1,0 +1,221 @@
+# upterm/src/rich/protocol.up - Clean Architecture Domain Layer for generalized rich output and interactive widget protocols (OSC 7770 / 7771 / 7772)
+
+import json
+
+## OSC code for rich MIME output envelopes (up.plot, up.data, up.num, up.audio, up.image, up.ml, HTML, SVG).
+const OSC_RICH_OUTPUT: str = "7770"
+
+## OSC code for interactive widget declarations rendered inline in upterm.
+const OSC_RICH_WIDGET: str = "7771"
+
+## OSC code sent back from upterm to the child PTY stdin on widget/chart interaction.
+const OSC_RICH_EVENT: str = "7772"
+
+## Standard MIME type for interactive up.plot figures.
+const MIME_UP_PLOT: str = "application/vnd.up.plot+json"
+
+## Standard MIME type for interactive up.data DataFrames.
+const MIME_UP_TABLE: str = "application/vnd.up.table+json"
+
+## Standard MIME type for up.num n-dimensional arrays and matrices.
+const MIME_UP_TENSOR: str = "application/vnd.up.tensor+json"
+
+## Standard MIME type for up.audio waveforms and playable clips.
+const MIME_UP_AUDIO: str = "application/vnd.up.audio+json"
+
+## Standard MIME type for up.image raster previews and histograms.
+const MIME_UP_IMAGE: str = "application/vnd.up.image+json"
+
+## Standard MIME type for up.ml training metrics and model telemetry.
+const MIME_UP_ML: str = "application/vnd.up.ml+json"
+
+## Standard MIME type for syntax-highlighted source code blocks.
+const MIME_UP_CODE: str = "application/vnd.up.code+json"
+
+## Standard MIME type for controllable interactive widgets.
+const MIME_UP_WIDGET: str = "application/vnd.up.widget+json"
+
+## Escape a string for safe JSON serialization.
+##
+## @param s Raw string.
+## @return JSON-escaped inner string.
+func richEscapeJson(s: str) -> str {
+    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+}
+
+## Escape HTML special characters for safe web-grade surface rendering.
+##
+## @param s Raw text.
+## @return HTML-escaped string.
+func richEscapeHtml(s: str) -> str {
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+## Domain entity representing a parsed rich output frame anchored to a terminal pane and line.
+class RichEnvelope {
+    id: str
+    paneId: str
+    lineIdx: int
+    mime: str
+    title: str
+    interactive: bool
+    payloadJson: str
+
+    ## Construct a RichEnvelope.
+    ##
+    ## @param id Stable unique output identifier.
+    ## @param paneId Terminal pane identifier.
+    ## @param lineIdx Scrollback line index where the output was emitted.
+    ## @param mime MIME content type.
+    ## @param title Optional human-readable card title.
+    ## @param interactive True when the payload supports hover, zoom, sort, or click events.
+    ## @param payloadJson Raw JSON payload string.
+    func init(id: str, paneId: str, lineIdx: int, mime: str, title: str, interactive: bool, payloadJson: str) {
+        this.id = id
+        this.paneId = paneId
+        this.lineIdx = lineIdx
+        this.mime = mime
+        this.title = title
+        this.interactive = interactive
+        this.payloadJson = payloadJson
+    }
+}
+
+## Domain entity representing a controllable interactive widget bound to a PTY process.
+class RichWidgetSpec {
+    widgetId: str
+    paneId: str
+    lineIdx: int
+    kind: str
+    label: str
+    value: str
+    minVal: float
+    maxVal: float
+    stepVal: float
+    options: List<str>
+    cellId: str
+
+    ## Construct a RichWidgetSpec.
+    ##
+    ## @param widgetId Unique widget identifier.
+    ## @param paneId Terminal pane identifier.
+    ## @param lineIdx Line anchor inside scrollback.
+    ## @param kind Widget kind ("slider", "range", "select", "checkbox", "toggle", "text", "number", "button", "tabs", or custom).
+    ## @param label Visible control label.
+    ## @param value Current serialized value.
+    ## @param minVal Numeric minimum for slider/number widgets.
+    ## @param maxVal Numeric maximum for slider/number widgets.
+    ## @param stepVal Numeric step increment.
+    ## @param options Allowed choices for select/tabs widgets.
+    ## @param cellId Optional notebook cell identifier for reactive re-execution.
+    func init(widgetId: str, paneId: str, lineIdx: int, kind: str, label: str, value: str, minVal: float, maxVal: float, stepVal: float, options: List<str>, cellId: str) {
+        this.widgetId = widgetId
+        this.paneId = paneId
+        this.lineIdx = lineIdx
+        this.kind = kind
+        this.label = label
+        this.value = value
+        this.minVal = minVal
+        this.maxVal = maxVal
+        this.stepVal = stepVal
+        this.options = options
+        this.cellId = cellId
+    }
+}
+
+## Domain event emitted from the upterm UI back to a running child PTY process (such as upnote).
+class RichInteractionEvent {
+    eventType: str
+    targetId: str
+    value: str
+    cellId: str
+
+    ## Construct a RichInteractionEvent.
+    ##
+    ## @param eventType Event verb ("widget_change", "button_click", "cell_run", "chart_select", "table_sort").
+    ## @param targetId Widget or output identifier.
+    ## @param value Serialized event value.
+    ## @param cellId Optional target notebook cell identifier.
+    func init(eventType: str, targetId: str, value: str, cellId: str) {
+        this.eventType = eventType
+        this.targetId = targetId
+        this.value = value
+        this.cellId = cellId
+    }
+
+    ## Encode this interaction event as an OSC 7772 sequence suitable for writing to child PTY stdin.
+    ##
+    ## @return Framed OSC 7772 escape string terminated by BEL and newline.
+    func toPtyFrame() -> str {
+        body = "{\"type\":\"" + richEscapeJson(this.eventType) + "\",\"targetId\":\"" + richEscapeJson(this.targetId) + "\",\"value\":\"" + richEscapeJson(this.value) + "\",\"cellId\":\"" + richEscapeJson(this.cellId) + "\"}"
+        return chr(27) + "]" + OSC_RICH_EVENT + ";" + body + chr(7) + "\n"
+    }
+}
+
+## Parse an OSC 7770 JSON payload into a RichEnvelope domain object.
+##
+## @param id Assigned output ID.
+## @param paneId Terminal pane ID.
+## @param lineIdx Terminal scrollback line index.
+## @param rawJson Raw JSON body received after "7770;".
+## @return Parsed RichEnvelope.
+func parseRichEnvelope(id: str, paneId: str, lineIdx: int, rawJson: str) -> RichEnvelope {
+    mime = "text/plain"
+    title = ""
+    interactive = false
+    try {
+        obj = json.parse(rawJson)
+        if obj.has("mime") { mime = "" + obj.get("mime").asStr() }
+        if obj.has("title") { title = "" + obj.get("title").asStr() }
+        if obj.has("interactive") { interactive = obj.get("interactive").asBool() }
+    } catch e {
+        mime = "text/plain"
+    }
+    return RichEnvelope(id, paneId, lineIdx, mime, title, interactive, rawJson)
+}
+
+## Parse an OSC 7771 JSON payload into a RichWidgetSpec domain object.
+##
+## @param paneId Terminal pane ID.
+## @param lineIdx Terminal scrollback line index.
+## @param rawJson Raw JSON body received after "7771;".
+## @return Parsed RichWidgetSpec.
+func parseRichWidget(paneId: str, lineIdx: int, rawJson: str) -> RichWidgetSpec {
+    wid = "w_" + str(lineIdx)
+    kind = "text"
+    label = "Control"
+    val = ""
+    minV = 0.0
+    maxV = 100.0
+    stepV = 1.0
+    cellId = ""
+    opts = List<str>()
+    try {
+        obj = json.parse(rawJson)
+        if obj.has("widgetId") { wid = "" + obj.get("widgetId").asStr() }
+        else if obj.has("id") { wid = "" + obj.get("id").asStr() }
+        if obj.has("kind") { kind = "" + obj.get("kind").asStr() }
+        if obj.has("label") { label = "" + obj.get("label").asStr() }
+        if obj.has("value") {
+            v = obj.get("value")
+            vk = v.kind()
+            if vk == "string" { val = "" + v.asStr() }
+            else if vk == "bool" { if v.asBool() { val = "true" } else { val = "false" } }
+            else if vk == "int" { val = str(v.asInt()) }
+            else if vk == "float" || vk == "number" { val = str(v.asFloat()) }
+        }
+        if obj.has("min") { minV = obj.get("min").asFloat() }
+        if obj.has("max") { maxV = obj.get("max").asFloat() }
+        if obj.has("step") { stepV = obj.get("step").asFloat() }
+        if obj.has("cellId") { cellId = "" + obj.get("cellId").asStr() }
+        if obj.has("options") {
+            arr = obj.get("options")
+            for i in range(arr.len()) {
+                opts.push("" + arr.at(i).asStr())
+            }
+        }
+    } catch e {
+        kind = "text"
+    }
+    return RichWidgetSpec(wid, paneId, lineIdx, kind, label, val, minV, maxV, stepV, opts, cellId)
+}

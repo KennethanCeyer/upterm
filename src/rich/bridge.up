@@ -1,0 +1,157 @@
+# upterm/src/rich/bridge.up - Interface Adapter Layer coordinating VT OSC signals, UPNOTE_MIME streams, widget state, and PTY feedback
+
+import rich.protocol
+import rich.registry
+
+## Stateful Clean Architecture adapter bridging PTY rich streams, renderer registry, and interactive widget feedback.
+class RichBridge {
+    registry: RichRendererRegistry
+    envelopes: List<RichEnvelope>
+    widgets: List<RichWidgetSpec>
+    widgetIndex: Map<str, int>
+    pendingPtyFrames: List<str>
+    nextSeq: int
+
+    ## Construct a RichBridge with the default built-in renderer registry.
+    func init() {
+        this.registry = RichRendererRegistry()
+        this.envelopes = List<RichEnvelope>()
+        this.widgets = List<RichWidgetSpec>()
+        this.widgetIndex = Map<str, int>()
+        this.pendingPtyFrames = List<str>()
+        this.nextSeq = 1
+    }
+
+    ## Register an external MIME renderer plugin on the underlying registry.
+    ##
+    ## @param mime MIME type or prefix wildcard.
+    ## @param name Renderer display name.
+    ## @param priority Priority integer (higher overrides lower).
+    ## @param supportsInteractive True when interactive.
+    func registerRenderer(mime: str, name: str, priority: int, supportsInteractive: bool) -> nil {
+        this.registry.register(mime, name, priority, supportsInteractive)
+    }
+
+    ## Ingest an OSC 7770 rich output payload from a terminal pane.
+    ##
+    ## @param paneId Terminal pane identifier.
+    ## @param lineIdx Scrollback line anchor.
+    ## @param rawJson JSON payload string.
+    ## @return Parsed and stored RichEnvelope.
+    func ingestRichOsc(paneId: str, lineIdx: int, rawJson: str) -> RichEnvelope {
+        id = "rich_" + str(this.nextSeq)
+        this.nextSeq += 1
+        env = parseRichEnvelope(id, paneId, lineIdx, rawJson)
+        this.envelopes.push(env)
+        return env
+    }
+
+    ## Ingest an OSC 7771 widget declaration payload and index it by widgetId.
+    ##
+    ## @param paneId Terminal pane identifier.
+    ## @param lineIdx Scrollback line anchor.
+    ## @param rawJson JSON widget declaration.
+    ## @return Parsed and stored RichWidgetSpec.
+    func ingestWidgetOsc(paneId: str, lineIdx: int, rawJson: str) -> RichWidgetSpec {
+        spec = parseRichWidget(paneId, lineIdx, rawJson)
+        if this.widgetIndex.has(spec.widgetId) {
+            idx = this.widgetIndex.get(spec.widgetId)
+            this.widgets[idx] = spec
+        } else {
+            this.widgetIndex.set(spec.widgetId, len(this.widgets))
+            this.widgets.push(spec)
+        }
+        return spec
+    }
+
+    ## Detect and ingest a plain stdout UPNOTE_MIME:<mime>:<payload> line for seamless upnote compatibility.
+    ##
+    ## @param paneId Terminal pane identifier.
+    ## @param lineIdx Line anchor.
+    ## @param line Raw stdout line.
+    ## @return True if the line was recognized and ingested as a rich output or widget.
+    func ingestUpnoteLine(paneId: str, lineIdx: int, line: str) -> bool {
+        if !line.startsWith("UPNOTE_MIME:") { return false }
+        rest = line.slice(12, len(line))
+        sep = rest.indexOf(":")
+        if sep <= 0 { return false }
+        mime = rest.slice(0, sep).trim()
+        payload = rest.slice(sep + 1, len(rest)).trim()
+        if mime == MIME_UP_WIDGET {
+            _ = this.ingestWidgetOsc(paneId, lineIdx, payload)
+            return true
+        }
+        if payload.startsWith("{") {
+            _ = this.ingestRichOsc(paneId, lineIdx, payload)
+            return true
+        }
+        wrapped = "{\"mime\":\"" + richEscapeJson(mime) + "\",\"data\":\"" + richEscapeJson(payload) + "\"}"
+        _ = this.ingestRichOsc(paneId, lineIdx, wrapped)
+        return true
+    }
+
+    ## Update a widget value in response to UI interaction and queue an OSC 7772 frame for child PTY stdin.
+    ##
+    ## @param widgetId Target widget identifier.
+    ## @param newValue New serialized widget value.
+    ## @return Queued OSC 7772 PTY stdin frame string (empty when widgetId is unknown).
+    func dispatchWidgetChange(widgetId: str, newValue: str) -> str {
+        if !this.widgetIndex.has(widgetId) { return "" }
+        idx = this.widgetIndex.get(widgetId)
+        w = this.widgets[idx]
+        w.value = newValue
+        ev = RichInteractionEvent("widget_change", widgetId, newValue, w.cellId)
+        frame = ev.toPtyFrame()
+        this.pendingPtyFrames.push(frame)
+        return frame
+    }
+
+    ## Drain all queued OSC 7772 PTY stdin frames ready to be written to the child process.
+    ##
+    ## @return Ordered list of framed escape sequences.
+    func drainPtyFrames() -> List<str> {
+        out = List<str>()
+        for i in range(len(this.pendingPtyFrames)) {
+            out.push(this.pendingPtyFrames[i])
+        }
+        this.pendingPtyFrames.clear()
+        return out
+    }
+
+    ## Render all active rich outputs and interactive widgets for a pane into a combined HTML overlay fragment.
+    ##
+    ## @param paneId Target pane identifier (empty string renders all panes).
+    ## @return Combined HTML markup string.
+    func renderPaneOverlayHtml(paneId: str) -> str {
+        sb = StrBuf()
+        sb.append("<div class=\"upterm-rich-layer\">")
+        for i in range(len(this.widgets)) {
+            w = this.widgets[i]
+            if len(paneId) == 0 || w.paneId == paneId {
+                sb.append(this.registry.renderWidgetHtml(w))
+            }
+        }
+        for i in range(len(this.envelopes)) {
+            e = this.envelopes[i]
+            if len(paneId) == 0 || e.paneId == paneId {
+                sb.append(this.registry.renderHtml(e))
+            }
+        }
+        sb.append("</div>")
+        return sb.str()
+    }
+
+    ## Return total count of captured rich envelopes.
+    ##
+    ## @return Number of stored RichEnvelopes.
+    func envelopeCount() -> int {
+        return len(this.envelopes)
+    }
+
+    ## Return total count of active interactive widgets.
+    ##
+    ## @return Number of stored RichWidgetSpecs.
+    func widgetCount() -> int {
+        return len(this.widgets)
+    }
+}

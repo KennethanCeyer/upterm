@@ -67,6 +67,18 @@ class OscMediaSignal {
     }
 }
 
+class OscRichSignal {
+    code: str
+    payload: str
+    lineIdx: int
+
+    func init(code: str, payload: str, lineIdx: int) {
+        this.code = code
+        this.payload = payload
+        this.lineIdx = lineIdx
+    }
+}
+
 func ansiBasicColor(idx: int) -> str {
     match idx {
         0 => return "#18181B"
@@ -126,6 +138,7 @@ class VtEmulator {
     altBackup: List<str>
     scrollback: List<str>
     mediaSignals: List<OscMediaSignal>
+    richSignals: List<OscRichSignal>
 
     func init(cols: int, rows: int, maxScrollback: int) {
         this.cols = max(10, cols)
@@ -150,6 +163,7 @@ class VtEmulator {
         this.altBackup = List<str>()
         this.scrollback = List<str>()
         this.mediaSignals = List<OscMediaSignal>()
+        this.richSignals = List<OscRichSignal>()
         for r in range(this.rows) {
             this.screen.push("")
         }
@@ -394,6 +408,9 @@ class VtEmulator {
                 linePos = len(this.scrollback) + this.cursorRow
                 this.mediaSignals.push(OscMediaSignal(name, mime, b64, linePos))
             }
+        } else if code == "7770" || code == "7771" {
+            linePos = len(this.scrollback) + this.cursorRow
+            this.richSignals.push(OscRichSignal(code, rest, linePos))
         }
     }
 
@@ -505,6 +522,16 @@ class VtEmulator {
             out.push(OscMediaSignal(s.name, s.mimeType, s.base64Data, s.lineIdx))
         }
         this.mediaSignals.clear()
+        return out
+    }
+
+    func drainRichSignals() -> List<OscRichSignal> {
+        out = List<OscRichSignal>()
+        for i in range(len(this.richSignals)) {
+            s = this.richSignals[i]
+            out.push(OscRichSignal(s.code, s.payload, s.lineIdx))
+        }
+        this.richSignals.clear()
         return out
     }
 }

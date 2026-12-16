@@ -1,0 +1,377 @@
+# upterm/src/rich/registry.up - Extensible MIME renderer registry, syntax highlighter, and dual HTML/ANSI output adapters
+
+import json
+import rich.protocol
+
+## Metadata descriptor for a registered MIME or custom widget renderer plugin.
+class RendererDescriptor {
+    mime: str
+    name: str
+    priority: int
+    supportsInteractive: bool
+
+    ## Construct a RendererDescriptor.
+    ##
+    ## @param mime Handled MIME type or wildcard prefix (for example "image/*").
+    ## @param name Human-readable renderer name.
+    ## @param priority Resolution priority (higher wins).
+    ## @param supportsInteractive True when the renderer emits interactive controls or hover views.
+    func init(mime: str, name: str, priority: int, supportsInteractive: bool) {
+        this.mime = mime
+        this.name = name
+        this.priority = priority
+        this.supportsInteractive = supportsInteractive
+    }
+}
+
+## Check whether an identifier token is a keyword in the given programming language.
+##
+## @param tok Candidate identifier token.
+## @param lang Normalized lowercase language name ("up", "upx", "python", "rust", "js", "ts", "sql").
+## @return True if tok is a reserved keyword.
+func isSyntaxKeyword(tok: str, lang: str) -> bool {
+    if lang == "up" || lang == "upx" {
+        return tok == "func" || tok == "class" || tok == "import" || tok == "return" || tok == "if" || tok == "else" || tok == "for" || tok == "while" || tok == "in" || tok == "const" || tok == "let" || tok == "true" || tok == "false" || tok == "try" || tok == "catch" || tok == "throw" || tok == "up" || tok == "down" || tok == "test" || tok == "export"
+    }
+    if lang == "python" || lang == "py" {
+        return tok == "def" || tok == "class" || tok == "import" || tok == "from" || tok == "return" || tok == "if" || tok == "elif" || tok == "else" || tok == "for" || tok == "while" || tok == "in" || tok == "with" || tok == "as" || tok == "True" || tok == "False" || tok == "None" || tok == "async" || tok == "await"
+    }
+    if lang == "sql" {
+        low = tok.toLower()
+        return low == "select" || low == "from" || low == "where" || low == "group" || low == "by" || low == "order" || low == "join" || low == "as" || low == "limit" || low == "create" || low == "table"
+    }
+    return tok == "fn" || tok == "func" || tok == "function" || tok == "const" || tok == "let" || tok == "var" || tok == "return" || tok == "if" || tok == "else" || tok == "for" || tok == "while" || tok == "import" || tok == "export" || tok == "struct" || tok == "class" || tok == "pub" || tok == "true" || tok == "false"
+}
+
+## Check whether a byte is an ASCII identifier character (letter, digit, or underscore).
+##
+## @param b ASCII byte value.
+## @return True when part of an identifier.
+func isIdentChar(b: int) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+}
+
+## Highlight source code with semantic ANSI color escapes respecting Light/Dark legibility.
+##
+## @param code Source code text.
+## @param lang Language identifier (for example "up", "python", "sql", "json").
+## @param ansi Enable ANSI escape codes when true, return plain text when false.
+## @return Highlighted terminal string.
+func highlightCodeAnsi(code: str, lang: str, ansi: bool) -> str {
+    if !ansi { return code }
+    lowLang = lang.toLower()
+    lines = code.split("\n")
+    out = StrBuf()
+    for li in range(len(lines)) {
+        if li > 0 { out.append("\n") }
+        ln = lines[li]
+        n = len(ln)
+        i = 0
+        while i < n {
+            b = ln.byteAt(i)
+            # Comment (# or //)
+            if b == 35 || (b == 47 && i + 1 < n && ln.byteAt(i + 1) == 47) {
+                out.append("\u001b[90m")
+                out.append(ln.readN(i, n - i))
+                out.append("\u001b[0m")
+                break
+            }
+            # String literal
+            if b == 34 || b == 39 {
+                q = b
+                start = i
+                i += 1
+                while i < n {
+                    c = ln.byteAt(i)
+                    if c == 92 && i + 1 < n { i += 2; continue }
+                    i += 1
+                    if c == q { break }
+                }
+                out.append("\u001b[32m")
+                out.append(ln.readN(start, i - start))
+                out.append("\u001b[0m")
+                continue
+            }
+            # Number literal
+            if b >= 48 && b <= 57 {
+                start = i
+                while i < n && ((ln.byteAt(i) >= 48 && ln.byteAt(i) <= 57) || ln.byteAt(i) == 46) { i += 1 }
+                out.append("\u001b[33m")
+                out.append(ln.readN(start, i - start))
+                out.append("\u001b[0m")
+                continue
+            }
+            # Identifier / keyword
+            if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 {
+                start = i
+                while i < n && isIdentChar(ln.byteAt(i)) { i += 1 }
+                tokBuf = StrBuf()
+                tokBuf.append(ln.readN(start, i - start))
+                tok = tokBuf.str()
+                if isSyntaxKeyword(tok, lowLang) {
+                    out.append("\u001b[1;36m" + tok + "\u001b[0m")
+                } else if i < n && ln.byteAt(i) == 40 {
+                    out.append("\u001b[34m" + tok + "\u001b[0m")
+                } else {
+                    out.append(tok)
+                }
+                continue
+            }
+            out.append(ln.readN(i, 1))
+            i += 1
+        }
+    }
+    return out.str()
+}
+
+## Highlight source code as semantic HTML spans compatible with the uplang.dev Light/Dark theme tokens.
+##
+## @param code Source code string.
+## @param lang Language identifier.
+## @return HTML markup string with syntax-token classes.
+func highlightCodeHtml(code: str, lang: str) -> str {
+    lowLang = lang.toLower()
+    lines = code.split("\n")
+    out = StrBuf()
+    for li in range(len(lines)) {
+        if li > 0 { out.append("\n") }
+        ln = lines[li]
+        n = len(ln)
+        i = 0
+        while i < n {
+            b = ln.byteAt(i)
+            if b == 35 || (b == 47 && i + 1 < n && ln.byteAt(i + 1) == 47) {
+                seg = StrBuf()
+                seg.append(ln.readN(i, n - i))
+                out.append("<span class=\"tok-com\">" + richEscapeHtml(seg.str()) + "</span>")
+                break
+            }
+            if b == 34 || b == 39 {
+                q = b
+                start = i
+                i += 1
+                while i < n {
+                    c = ln.byteAt(i)
+                    if c == 92 && i + 1 < n { i += 2; continue }
+                    i += 1
+                    if c == q { break }
+                }
+                seg = StrBuf()
+                seg.append(ln.readN(start, i - start))
+                out.append("<span class=\"tok-str\">" + richEscapeHtml(seg.str()) + "</span>")
+                continue
+            }
+            if b >= 48 && b <= 57 {
+                start = i
+                while i < n && ((ln.byteAt(i) >= 48 && ln.byteAt(i) <= 57) || ln.byteAt(i) == 46) { i += 1 }
+                seg = StrBuf()
+                seg.append(ln.readN(start, i - start))
+                out.append("<span class=\"tok-num\">" + richEscapeHtml(seg.str()) + "</span>")
+                continue
+            }
+            if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 {
+                start = i
+                while i < n && isIdentChar(ln.byteAt(i)) { i += 1 }
+                seg = StrBuf()
+                seg.append(ln.readN(start, i - start))
+                tok = seg.str()
+                if isSyntaxKeyword(tok, lowLang) {
+                    out.append("<span class=\"tok-kw\">" + richEscapeHtml(tok) + "</span>")
+                } else if i < n && ln.byteAt(i) == 40 {
+                    out.append("<span class=\"tok-fn\">" + richEscapeHtml(tok) + "</span>")
+                } else {
+                    out.append(richEscapeHtml(tok))
+                }
+                continue
+            }
+            seg = StrBuf()
+            seg.append(ln.readN(i, 1))
+            out.append(richEscapeHtml(seg.str()))
+            i += 1
+        }
+    }
+    return out.str()
+}
+
+## Extensible Clean Architecture registry mapping MIME types and widget kinds to renderers.
+class RichRendererRegistry {
+    renderers: List<RendererDescriptor>
+
+    ## Initialize the registry with built-in ecosystem renderers for up.plot, up.data, up.num, up.audio, up.image, up.ml, code, and widgets.
+    func init() {
+        this.renderers = List<RendererDescriptor>()
+        this.register(MIME_UP_PLOT, "up.plot Interactive Vector View", 100, true)
+        this.register(MIME_UP_TABLE, "up.data Interactive Table", 100, true)
+        this.register(MIME_UP_TENSOR, "up.num Tensor & Matrix Inspector", 100, true)
+        this.register(MIME_UP_AUDIO, "up.audio Waveform & Player", 100, true)
+        this.register(MIME_UP_IMAGE, "up.image Zoomable Raster & Histogram", 100, true)
+        this.register(MIME_UP_ML, "up.ml Training Telemetry & Graph", 100, true)
+        this.register(MIME_UP_CODE, "Syntax-Highlighted Code Card", 90, false)
+        this.register(MIME_UP_WIDGET, "Interactive Control Widget", 100, true)
+        this.register("image/svg+xml", "Inline SVG Vector", 80, false)
+        this.register("image/png", "Inline Raster Image", 80, false)
+        this.register("text/html", "Sanitized HTML Surface", 70, true)
+    }
+
+    ## Register a new MIME renderer plugin or override an existing one with higher priority.
+    ##
+    ## @param mime Exact MIME type or prefix wildcard (for example "application/vnd.custom+json" or "image/*").
+    ## @param name Display name of the renderer.
+    ## @param priority Priority integer (higher overrides lower).
+    ## @param supportsInteractive True when the renderer handles pointer or keyboard interaction.
+    func register(mime: str, name: str, priority: int, supportsInteractive: bool) -> nil {
+        this.renderers.push(RendererDescriptor(mime, name, priority, supportsInteractive))
+    }
+
+    ## Resolve the highest-priority registered renderer matching a MIME type.
+    ##
+    ## @param mime Target MIME type string.
+    ## @return Matching RendererDescriptor (falls back to a generic text descriptor).
+    func resolve(mime: str) -> RendererDescriptor {
+        best = RendererDescriptor("text/plain", "Plain Text Fallback", 0, false)
+        for i in range(len(this.renderers)) {
+            r = this.renderers[i]
+            matched = r.mime == mime
+            if !matched && r.mime.endsWith("*") {
+                prefBuf = StrBuf()
+                prefBuf.append(r.mime.readN(0, len(r.mime) - 1))
+                matched = mime.startsWith(prefBuf.str())
+            }
+            if matched && r.priority >= best.priority {
+                best = r
+            }
+        }
+        return best
+    }
+
+    ## Render a RichEnvelope into a web-grade HTML card for upterm's interactive overlay surface.
+    ##
+    ## @param env RichEnvelope to render.
+    ## @return Self-contained HTML fragment string.
+    func renderHtml(env: RichEnvelope) -> str {
+        desc = this.resolve(env.mime)
+        hdr = env.title
+        if len(hdr) == 0 { hdr = desc.name }
+        sb = StrBuf()
+        sb.append("<section class=\"upterm-rich-card\" data-id=\"" + richEscapeHtml(env.id) + "\" data-mime=\"" + richEscapeHtml(env.mime) + "\">")
+        sb.append("<header class=\"upterm-rich-hdr\"><span>" + richEscapeHtml(hdr) + "</span><span class=\"upterm-rich-tag\">" + richEscapeHtml(env.mime) + "</span></header>")
+        try {
+            obj = json.parse(env.payloadJson)
+            if env.mime == MIME_UP_PLOT && obj.has("svg") {
+                sb.append("<div class=\"upterm-rich-plot\">" + obj.get("svg").asStr() + "</div>")
+            } else if env.mime == MIME_UP_TABLE && obj.has("columns") {
+                sb.append("<div class=\"upterm-rich-table-wrap\"><table class=\"upterm-rich-table\"><thead><tr>")
+                cols = obj.get("columns")
+                for c in range(cols.len()) {
+                    co = cols.at(c)
+                    sb.append("<th>" + richEscapeHtml(co.get("name").asStr()) + "</th>")
+                }
+                sb.append("</tr></thead><tbody>")
+                if obj.has("rows") {
+                    rows = obj.get("rows")
+                    maxR = min(20, rows.len())
+                    for r in range(maxR) {
+                        row = rows.at(r)
+                        sb.append("<tr>")
+                        for c in range(cols.len()) {
+                            cn = "" + cols.at(c).get("name").asStr()
+                            cell = ""
+                            if row.has(cn) {
+                                v = row.get(cn)
+                                vk = v.kind()
+                                if vk == "string" { cell = "" + v.asStr() }
+                                else if vk == "int" { cell = str(v.asInt()) }
+                                else if vk == "float" || vk == "number" { cell = str(v.asFloat()) }
+                                else if vk == "bool" { if v.asBool() { cell = "true" } else { cell = "false" } }
+                            }
+                            sb.append("<td>" + richEscapeHtml(cell) + "</td>")
+                        }
+                        sb.append("</tr>")
+                    }
+                }
+                sb.append("</tbody></table></div>")
+            } else if env.mime == MIME_UP_CODE && obj.has("code") {
+                lang = "up"
+                if obj.has("lang") { lang = "" + obj.get("lang").asStr() }
+                sb.append("<pre class=\"upterm-rich-code\"><code>" + highlightCodeHtml("" + obj.get("code").asStr(), lang) + "</code></pre>")
+            } else if env.mime == MIME_UP_TENSOR || env.mime == MIME_UP_AUDIO || env.mime == MIME_UP_IMAGE || env.mime == MIME_UP_ML {
+                if obj.has("svg") {
+                    sb.append("<div class=\"upterm-rich-media\">" + obj.get("svg").asStr() + "</div>")
+                } else if obj.has("summary") {
+                    sb.append("<div class=\"upterm-rich-summary\">" + richEscapeHtml("" + obj.get("summary").asStr()) + "</div>")
+                } else {
+                    sb.append("<pre class=\"upterm-rich-json\">" + richEscapeHtml(env.payloadJson) + "</pre>")
+                }
+            } else {
+                sb.append("<pre class=\"upterm-rich-json\">" + richEscapeHtml(env.payloadJson) + "</pre>")
+            }
+        } catch e {
+            sb.append("<pre class=\"upterm-rich-json\">" + richEscapeHtml(env.payloadJson) + "</pre>")
+        }
+        sb.append("</section>")
+        return sb.str()
+    }
+
+    ## Render a RichWidgetSpec into an interactive HTML control bound to upterm's PTY event channel.
+    ##
+    ## @param w RichWidgetSpec to render.
+    ## @return HTML control markup string.
+    func renderWidgetHtml(w: RichWidgetSpec) -> str {
+        sb = StrBuf()
+        sb.append("<div class=\"upterm-widget\" data-widget-id=\"" + richEscapeHtml(w.widgetId) + "\" data-cell-id=\"" + richEscapeHtml(w.cellId) + "\">")
+        sb.append("<label>" + richEscapeHtml(w.label) + "</label>")
+        if w.kind == "slider" {
+            sb.append("<input type=\"range\" min=\"" + str(w.minVal) + "\" max=\"" + str(w.maxVal) + "\" step=\"" + str(w.stepVal) + "\" value=\"" + richEscapeHtml(w.value) + "\" />")
+            sb.append("<span class=\"upterm-widget-val\">" + richEscapeHtml(w.value) + "</span>")
+        } else if w.kind == "select" || w.kind == "tabs" {
+            sb.append("<select>")
+            for i in range(len(w.options)) {
+                opt = w.options[i]
+                sel = ""
+                if opt == w.value { sel = " selected" }
+                sb.append("<option value=\"" + richEscapeHtml(opt) + "\"" + sel + ">" + richEscapeHtml(opt) + "</option>")
+            }
+            sb.append("</select>")
+        } else if w.kind == "checkbox" || w.kind == "toggle" {
+            chk = ""
+            if w.value == "true" { chk = " checked" }
+            sb.append("<input type=\"checkbox\"" + chk + " />")
+        } else if w.kind == "button" {
+            sb.append("<button type=\"button\">" + richEscapeHtml(w.label) + "</button>")
+        } else {
+            sb.append("<input type=\"text\" value=\"" + richEscapeHtml(w.value) + "\" />")
+        }
+        sb.append("</div>")
+        return sb.str()
+    }
+
+    ## Render a RichEnvelope into a crisp ANSI terminal summary for plain terminal fallback.
+    ##
+    ## @param env RichEnvelope to render.
+    ## @param ansi Enable ANSI color highlighting when true.
+    ## @return Formatted multi-line terminal text.
+    func renderAnsi(env: RichEnvelope, ansi: bool) -> str {
+        desc = this.resolve(env.mime)
+        hdr = env.title
+        if len(hdr) == 0 { hdr = desc.name }
+        sb = StrBuf()
+        if ansi {
+            sb.append("\u001b[1;36m" + hdr + "\u001b[0m  \u001b[90m[" + env.mime + "]\u001b[0m\n")
+        } else {
+            sb.append(hdr + " [" + env.mime + "]\n")
+        }
+        if env.mime == MIME_UP_CODE {
+            try {
+                obj = json.parse(env.payloadJson)
+                if obj.has("code") {
+                    lang = "up"
+                    if obj.has("lang") { lang = "" + obj.get("lang").asStr() }
+                    sb.append(highlightCodeAnsi("" + obj.get("code").asStr(), lang, ansi) + "\n")
+                    return sb.str()
+                }
+            } catch e {}
+        }
+        sb.append("────────────────────────────────────────\n")
+        return sb.str()
+    }
+}
