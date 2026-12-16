@@ -120,7 +120,7 @@ class UptermSettings {
 
     func saveToFile(filePath: str) -> bool {
         dir = path.dir(filePath)
-        if dir != "" && !file.exists(dir) { file.mkdir(dir) }
+        if dir != "" && !file.exists(dir) { file.mkdirAll(dir) }
         return file.writeAll(filePath, this.toJsonString()) >= 0
     }
 

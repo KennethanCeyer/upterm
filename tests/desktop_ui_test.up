@@ -24,6 +24,8 @@ test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" 
     assertTrue(doc.contains("purgeAllSuspended"))
     assertTrue(doc.contains("beforeunload"))
     assertTrue(doc.contains("Reopen Closed") && doc.contains("Ctrl+Shift+T"))
+    assertTrue(doc.contains("'Roboto Mono'"))
+    assertTrue(doc.contains("e.ctrlKey || e.metaKey"))
 
     # Zero clutter, zero PTY #1 header, zero verbose statusbar, zero shadows
     assertFalse(doc.contains("PTY #"))

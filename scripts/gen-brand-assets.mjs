@@ -237,11 +237,39 @@ async function loadPlaywright() {
   );
 }
 
-async function renderPng(browser, html, width, height, outPath) {
+function buildAppIconHtml(size) {
+  const c = PALETTE.dark;
+  // macOS HIG icon canvas: ~10% transparent safe margin around a rounded squircle tile
+  const pad = Math.round(size * 0.097);
+  const tile = size - pad * 2;
+  const rx = Math.round(tile * 0.2237);
+  const target = tile * 0.72;
+  const scale = Number((target / EMBLEM.size).toFixed(5));
+  const offset = Number(((size - EMBLEM.size * scale) / 2).toFixed(2));
+  const emblemGroup = renderEmblemGroup(c.primary, c.secondary, `translate(${offset} ${offset}) scale(${scale})`);
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: ${size}px; height: ${size}px; background: transparent; overflow: hidden; }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" fill="none">
+  <rect x="${pad}" y="${pad}" width="${tile}" height="${tile}" rx="${rx}" fill="${c.bg}" />
+  ${emblemGroup}
+</svg>
+</body>
+</html>`;
+}
+
+async function renderPng(browser, html, width, height, outPath, omitBackground = false) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   await page.setContent(html, { waitUntil: "networkidle" });
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: outPath, type: "png" });
+  await page.screenshot({ path: outPath, type: "png", omitBackground });
   await page.close();
 }
 
@@ -258,6 +286,7 @@ async function main() {
     favicon32: path.join(repoRoot, "website", "public", "favicon-32x32.png"),
     appleTouchIcon: path.join(repoRoot, "website", "public", "apple-touch-icon.png"),
     ogImage: path.join(repoRoot, "website", "public", "og-image.png"),
+    appIconPng: path.join(repoRoot, "docs", "assets", "upterm.png"),
   };
 
   for (const filePath of Object.values(outputs)) {
@@ -281,6 +310,7 @@ async function main() {
     await renderPng(browser, buildSquareIconHtml(32), 32, 32, outputs.favicon32);
     await renderPng(browser, buildSquareIconHtml(180), 180, 180, outputs.appleTouchIcon);
     await renderPng(browser, buildOgImageHtml(), 1200, 630, outputs.ogImage);
+    await renderPng(browser, buildAppIconHtml(1024), 1024, 1024, outputs.appIconPng, true);
   } finally {
     await browser.close();
   }
@@ -289,6 +319,7 @@ async function main() {
   console.log("  -", path.relative(repoRoot, outputs.favicon32));
   console.log("  -", path.relative(repoRoot, outputs.appleTouchIcon));
   console.log("  -", path.relative(repoRoot, outputs.ogImage));
+  console.log("  -", path.relative(repoRoot, outputs.appIconPng));
 }
 
 main().catch((err) => {

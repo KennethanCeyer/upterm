@@ -106,7 +106,7 @@ func saveNativePrefsToSettings(app: UptermApp, cfgPath: str) -> nil {
 func printUptermHelp() -> nil {
     print("upterm - Universal Platform Terminal (powered by upkit)")
     print("Usage:")
-    print("  upterm                                  Launch native desktop terminal window (Win32+DWM / GTK3+Cairo)")
+    print("  upterm                                  Launch native desktop terminal window (Win32+DWM / GTK3+Cairo / Cocoa+CoreText)")
     print("  upterm --no-gui                         Print status and exit without opening a window")
     print("  upterm --native-test                    Verify native frameless window, WM_NCHITTEST, and direct PTY I/O")
     print("  upterm --profiles                       List discovered shells (zsh, bash, PowerShell, CMD, WSL)")

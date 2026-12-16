@@ -57,7 +57,7 @@ func buildDesktopHtml(themes: ThemeRegistry, shells: ShellProfileManager, defaul
 <style>
 :root {
   --font-sans: 'Gilroy', 'Plus Jakarta Sans', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'Menlo', 'Meslo LG M', 'DejaVu Sans Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-mono: 'Roboto Mono', 'Menlo', 'Meslo LG M', 'DejaVu Sans Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
   --bg-canvas: #0B0B0C; --bg-subtle: #141416; --bg-elevated: #1D1D20; --bg-active: #27272B;
   --text-primary: #F4F4F5; --text-secondary: #A1A1AA; --text-tertiary: #6E6E77;
   --border-subtle: rgba(244, 244, 245, 0.08); --border-focus: rgba(244, 244, 245, 0.24);

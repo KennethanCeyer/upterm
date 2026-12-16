@@ -134,4 +134,11 @@ test "settings JSON persistence, normalization clamping, and extension flags" {
     assertFalse(loaded.loadFromFile(path.join(file.tempDir(), "does_not_exist_upterm.json"), themes))
     assertTrue(defaultSettingsPath().contains("config.json"))
     file.remove(tmpCfg)
+
+    # Nested non-existent parent directories (e.g. fresh ~/Library/Application Support/upterm)
+    nestedDir = path.join(path.join(file.tempDir(), "upterm_nested_cfg_test"), "sub")
+    nestedCfg = path.join(nestedDir, "config.json")
+    assertTrue(st.saveToFile(nestedCfg))
+    assertTrue(file.exists(nestedCfg))
+    file.remove(nestedCfg)
 }
