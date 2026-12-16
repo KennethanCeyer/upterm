@@ -90,7 +90,7 @@ export const DOC_CHAPTERS = [
             {
                 id: "multi-tab",
                 heading: "Tabs, Alt+1..9 Badges & 5 Second Recovery",
-                body: "Open tabs with `Ctrl+T` and cycle with `Ctrl+Tab` / `Ctrl+Shift+Tab`. Holding `Alt` overlays numbered hint badges (`1`–`9`) directly on each tab so you can jump immediately with `Alt+1` through `Alt+9`. Closing any tab or split pane (`Ctrl+W`) suspends its live PTY and scrollback for 5 seconds so `Ctrl+Shift+T` (`Cmd+Shift+T` on macOS) restores it at its exact index or split position.",
+                body: "Open tabs with `Ctrl+T` and cycle with `Ctrl+Tab` / `Ctrl+Shift+Tab`. Holding `Alt` overlays numbered hint badges (`1` to `9`) directly on each tab so you can jump immediately with `Alt+1` through `Alt+9`. Closing any tab or split pane (`Ctrl+W`) suspends its live PTY and scrollback for 5 seconds so `Ctrl+Shift+T` (`Cmd+Shift+T` on macOS) restores it at its exact index or split position.",
                 demo: {
                     dark: "/images/feat_split_dark.webp",
                     light: "/images/feat_split_light.webp",
@@ -376,7 +376,7 @@ export const DOC_CHAPTERS = [
                         ["Type @", "Inline @ IntelliSense", "Tab/Right accepts, Enter runs, Esc cancels"],
                         ["Ctrl+Click", "Open URL or local path", "Launches browser or OS file handler"],
                         ["Ctrl+, / Ctrl+Shift+L", "Settings drawer / Light & Dark", "Live 88-theme switcher and monochrome toggle"],
-                        ["Ctrl+= / Ctrl+- / Ctrl+0", "Font zoom / reset", "Scales 10 px – 28 px (default 13 px)"],
+                        ["Ctrl+= / Ctrl+- / Ctrl+0", "Font zoom / reset", "Scales 10 px to 28 px (default 13 px)"],
                         ["Ctrl+L / Esc", "Clear screen / close overlay", "Dismisses @, search, fzf, Settings, or Lightbox"]
                     ]
                 }
