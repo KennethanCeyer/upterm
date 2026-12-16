@@ -207,15 +207,16 @@ pre {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background-color: var(--accent);
-  color: var(--accent-contrast);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
+  width: 26px;
+  height: 26px;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.brand-mark svg {
+  display: block;
+  width: 26px;
+  height: 26px;
 }
 
 .brand-sub {
@@ -1721,7 +1722,6 @@ pre {
   background-color: var(--bg-canvas);
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-strong);
-  box-shadow: var(--win-shadow-float);
 }
 
 .docs-mega-inner {
@@ -1838,8 +1838,7 @@ pre {
   background-color: var(--ut-bg);
   color: var(--ut-ink);
   overflow: hidden;
-  box-shadow: var(--win-shadow);
-  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .ut-window.ut-theme-mono-light {
@@ -1992,7 +1991,6 @@ pre {
   pointer-events: none;
   z-index: 30;
   border: 2px solid rgba(59, 130, 246, 0.68);
-  box-shadow: inset 0 0 22px rgba(59, 130, 246, 0.42);
   animation: ut-aura-pulse 1.8s ease-in-out infinite;
 }
 
@@ -2004,7 +2002,6 @@ pre {
   pointer-events: none;
   z-index: 30;
   border: 2px solid rgba(239, 68, 68, 0.62);
-  box-shadow: inset 0 0 20px rgba(239, 68, 68, 0.34);
 }
 
 .ut-titlebar {
@@ -2170,7 +2167,6 @@ pre {
   border-radius: 7px;
   border: 1px solid var(--ut-border);
   background-color: var(--ut-surface);
-  box-shadow: var(--win-shadow-float);
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -2421,7 +2417,6 @@ pre {
   border-radius: 7px;
   border: 1px solid var(--ut-border);
   background-color: var(--ut-surface);
-  box-shadow: var(--win-shadow-float);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2568,7 +2563,6 @@ pre {
   border-radius: 6px;
   border: 1px solid var(--ut-border);
   background-color: var(--ut-surface);
-  box-shadow: var(--win-shadow-float);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -2647,7 +2641,6 @@ pre {
   border-radius: 6px;
   border: 1px solid rgba(59, 130, 246, 0.72);
   background-color: var(--ut-bg);
-  box-shadow: var(--win-shadow-float);
   font-family: var(--font-mono);
   font-size: 11.5px;
   overflow: hidden;
@@ -2783,7 +2776,6 @@ pre {
   background-color: var(--ut-surface);
   font-size: 11.5px;
   color: var(--ut-muted);
-  box-shadow: var(--win-shadow-float);
 }
 
 .ut-reopen-toast button {
@@ -3005,7 +2997,7 @@ pre {
 .ut-tour-win {
   width: 600px;
   max-width: 100%;
-  will-change: transform, box-shadow;
+  will-change: transform;
   transform-style: preserve-3d;
   transition: border-color 0.25s ease, background-color 0.35s ease;
 }
@@ -3291,7 +3283,6 @@ pre {
   border: 1px solid var(--border-subtle);
   overflow: hidden;
   background-color: var(--bg-code);
-  box-shadow: var(--win-shadow-float);
 }
 
 .docs-demo-img {
@@ -3419,7 +3410,6 @@ pre {
     right: 0;
     bottom: 0;
     z-index: 32;
-    box-shadow: var(--win-shadow-float);
   }
   .ut-mobile-callouts {
     grid-template-columns: minmax(0, 1fr);

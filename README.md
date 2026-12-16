@@ -1,9 +1,7 @@
 <p align="center">
-  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="64" alt="upterm icon" />
-  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="64" alt="upterm icon" />
+  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="440" alt="upterm logo" />
+  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="440" alt="upterm logo" />
 </p>
-
-<h1 align="center">upterm</h1>
 
 <p align="center">
   A minimalist cross-platform terminal with nested splits, 88 live themes, inline media, a local LLM agent, and native IME support.
