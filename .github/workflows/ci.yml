@@ -197,16 +197,13 @@ jobs:
           & up.exe lint src/ tests/
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run test suite (Unix)
+      - name: Run test suite with >=95% coverage gate (Unix)
         if: runner.os != 'Windows'
         working-directory: upterm
         shell: bash
         run: |
           set -euo pipefail
-          for f in tests/*_test.up; do
-            echo "=== Running $f ==="
-            up test "$f"
-          done
+          up test --coverage --min-coverage 95 --no-cache tests/
 
       - name: Run test suite (Windows)
         if: runner.os == 'Windows'
@@ -214,11 +211,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Get-ChildItem -Path "tests\*_test.up" | Sort-Object Name | ForEach-Object {
-            Write-Host "=== Running $($_.Name) ==="
-            & up.exe test $_.FullName
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          & up.exe test --coverage --no-cache tests/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build binary and smoke test (Unix)
         if: runner.os != 'Windows'
