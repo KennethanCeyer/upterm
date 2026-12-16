@@ -14,7 +14,7 @@ const OS_TABS = [
     { id: "linux", label: "Linux", icon: "ri-ubuntu-line" }
 ]
 
-const SOURCE_CMD = "git clone https://github.com/KennethanCeyer/upkit.git\ngit clone https://github.com/KennethanCeyer/upterm.git\ncd upterm\nup test tests/\nup lint src/ tests/\nup build -O2 -o upterm src/main.up"
+const SOURCE_CMD = "git clone https://github.com/KennethanCeyer/upkit.git\ngit clone https://github.com/KennethanCeyer/upterm.git\ncd upterm\nup build -O2 -o upterm src/main.up"
 
 const INSTALL_GUIDES = {
     macos: {

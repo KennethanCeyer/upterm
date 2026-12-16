@@ -52,14 +52,12 @@ Pin a release or choose another directory:
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | UPTERM_VERSION=v0.1.0 UPTERM_INSTALL_DIR=~/.local/bin sh
 ```
 
-Build manually from source alongside [`upkit`](https://github.com/KennethanCeyer/upkit) (requires [`up`](https://github.com/KennethanCeyer/up), [Zig](https://github.com/ziglang/zig), and `git`):
+Build manually from source alongside [`upkit`](https://github.com/KennethanCeyer/upkit) (requires [`up`](https://uplang.dev/install) and `git`):
 
 ```bash
 git clone https://github.com/KennethanCeyer/upkit.git
 git clone https://github.com/KennethanCeyer/upterm.git
 cd upterm
-up test tests/
-up lint src/ tests/
 up build -O2 -o upterm src/main.up
 ```
 
