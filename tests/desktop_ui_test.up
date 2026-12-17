@@ -1,6 +1,7 @@
 # upterm/tests/desktop_ui_test.up - Minimal native desktop UI, App Icon setting, and live server bridge tests
 
 import file
+import os
 import time
 import platformCurrentOs from upkit.platform.platform
 import UptermApp from src.app.upterm_app
@@ -92,5 +93,19 @@ test "native in-process GUI runtime initializes themes, shells, icon, and direct
     assertTrue(app.host.appAddShell(shellSpec) >= 1)
     assertEq(app.host.appSetAppIcon(1, ""), 0)
     assertEq(app.host.appSmokeTest(), 0)
+    app.shutdown()
+}
+
+test "agent bottom split uses frameless icon-only send button and wires enter/click submit" {
+    app = UptermApp("", "extensions")
+    html = buildDesktopHtml(app.themes, app.shells, "mono-dark", "upx-sandbox")
+    assertTrue(html.contains("class=\"icon-send-btn\""))
+    assertTrue(html.contains("ri-send-plane-2-line"))
+    assertFalse(html.contains("id=\"btnAgentSend\">Send</button>"))
+    assertTrue(html.contains("submitAgentUi"))
+    assertTrue(app.agent.selectModel("qwen2.5:3b"))
+    hRes = app.agent.runHarness("echo UPTERM_DIRECT_AGENT_OK", os.cwd(), "", true)
+    assertTrue(hRes.ok)
+    assertTrue(hRes.finalAnswer.contains("UPTERM_DIRECT_AGENT_OK"))
     app.shutdown()
 }

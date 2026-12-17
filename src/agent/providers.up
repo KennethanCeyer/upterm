@@ -166,6 +166,7 @@ func agentAllModels() -> List<ModelSpec> {
         ModelSpec("phi4-mini", "Phi-4 Mini", AgentProviderKind.Ollama, "Microsoft", 2400, "MIT", "MIT-licensed compact reasoning model suited for shell command planning.", false, "", 131072, true),
         ModelSpec("llama3.2:1b", "Llama 3.2 1B", AgentProviderKind.Ollama, "Meta", 1300, "Llama 3.2 Community", "Compact 1B multilingual model with wide Ollama and llama.cpp support.", false, "", 131072, true),
         ModelSpec("llama3.2:3b", "Llama 3.2 3B", AgentProviderKind.Ollama, "Meta", 2000, "Llama 3.2 Community", "3B multilingual model for shell automation and Korean/English prompts.", false, "", 131072, true),
+        ModelSpec("qwen2.5:3b", "Qwen 2.5 3B", AgentProviderKind.Ollama, "Alibaba", 1900, "Apache-2.0", "Fast 3B multilingual local model for Korean/English terminal agent tasks.", false, "", 32768, true),
         ModelSpec("qwen2.5-coder:7b", "Qwen 2.5 Coder 7B", AgentProviderKind.Ollama, "Alibaba", 4700, "Apache-2.0", "Coding-focused local model with strong tool JSON adherence.", false, "", 32768, true),
 
         # OpenAI models
@@ -251,6 +252,11 @@ func isRecognizedModelId(modelId: str) -> bool {
     catalog = agentAllModels()
     for i in range(len(catalog)) {
         if catalog[i].id.toLower() == low { return true }
+    }
+    # Allow any user-installed Ollama model tag like "qwen2.5:3b", "mistral:7b", "deepseek-r1:8b"
+    colIdx = low.indexOf(":")
+    if colIdx > 0 && colIdx + 1 < len(low) && !low.contains(" ") {
+        return true
     }
     return false
 }

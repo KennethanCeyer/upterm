@@ -589,8 +589,8 @@ printf 'upterm --agent-verify\n'
 upterm --agent-verify
 printf '\n'
 p10k_prompt
-printf 'upterm layout agent open --no-persist\n'
-upterm layout agent open --no-persist
+printf 'upterm layout agent open "git status" --no-persist\n'
+upterm layout agent open "git status" --no-persist
 EOF
 )
 

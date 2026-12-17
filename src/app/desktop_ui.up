@@ -130,6 +130,8 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
 .agent-split-log { flex: 1; overflow-y: auto; padding: 10px 14px; font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
 .agent-split-input-row { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: var(--term-bg); border-top: 1px solid var(--border-subtle); }
 .agent-split-input-row input { flex: 1; background: transparent; border: none; color: var(--term-fg); font-family: var(--font-sans); font-size: 12px; outline: none; caret-color: var(--term-fg); }
+.icon-send-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: none; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 16px; transition: color 0.14s ease; }
+.icon-send-btn:hover, .icon-send-btn.ready { color: var(--text-primary); }
 .statusbar { display: flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 10px; background: var(--bg-subtle); border-top: 1px solid var(--border-subtle); font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); user-select: none; gap: 10px; }
 .statusbar.hidden { display: none; }
 .sb-left, .sb-right { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
@@ -194,7 +196,7 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
     <div class="agent-split-input-row">
       <span class="pane-prompt">❯</span>
       <input type="text" id="agentPromptInput" placeholder="Ask Agent or run guarded shell requests (Enter to send)..." />
-      <button class="btn" id="btnAgentSend">Send</button>
+      <button class="icon-send-btn" id="btnAgentSend" title="Send (Enter)" aria-label="Send"><i class="ri-send-plane-2-line"></i></button>
     </div>
   </div>
   <div class="statusbar" id="statusBar" role="status" aria-label="Telemetry Status Bar">
@@ -1101,6 +1103,35 @@ async function pollPanes() {
     if (el.classList.contains('open')) document.getElementById('agentPromptInput').focus();
   };
   document.getElementById('btnCloseAgent').onclick = () => document.getElementById('agentSplit').classList.remove('open');
+  const agIn = document.getElementById('agentPromptInput');
+  const agBtn = document.getElementById('btnAgentSend');
+  const agLog = document.getElementById('agentSplitLog');
+  const appendAgentLog = (txt) => {
+    if (!agLog) return;
+    const d = document.createElement('div');
+    d.textContent = txt;
+    agLog.appendChild(d);
+    agLog.scrollTop = agLog.scrollHeight;
+  };
+  const submitAgentUi = async () => {
+    if (!agIn) return;
+    const q = agIn.value.trim();
+    if (!q) return;
+    agIn.value = '';
+    if (agBtn) agBtn.classList.remove('ready');
+    appendAgentLog('you: ' + q);
+    const pane = getActivePane();
+    if (pane) {
+      agentReady = true;
+      await handleAgentQuestion(pane, q);
+      appendAgentLog('agent: Dispatched "' + q + '"');
+    }
+  };
+  if (agIn) {
+    agIn.oninput = () => { if (agBtn) agBtn.classList.toggle('ready', agIn.value.trim().length > 0); };
+    agIn.onkeydown = async (e) => { if (e.key === 'Enter') { e.preventDefault(); await submitAgentUi(); } };
+  }
+  if (agBtn) agBtn.onclick = submitAgentUi;
   document.getElementById('btnCloseSearch').onclick = () => document.getElementById('searchBar').classList.remove('open');
 
   document.querySelectorAll('#appIconGrid .icon-opt').forEach(btn => {

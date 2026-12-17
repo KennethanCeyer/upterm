@@ -950,7 +950,13 @@ class UptermApp {
         val2 = ""
         if len(toks) >= 1 { act = toks[0].trim().toLower() }
         if len(toks) >= 2 { val = toks[1].trim() }
-        if len(toks) >= 3 { val2 = toks[2].trim() }
+        if len(toks) >= 3 {
+            rest = List<str>()
+            for ti in range(2, len(toks)) {
+                rest.push(toks[ti])
+            }
+            val2 = rest.join(" ").trim()
+        }
 
         if dom == "color" {
             if act == "theme" && val != "" {
@@ -1081,6 +1087,7 @@ class UptermApp {
                 if val == "open" { this.agentSplitOpen = true }
                 else if val == "close" { this.agentSplitOpen = false }
                 else { this.agentSplitOpen = !this.agentSplitOpen }
+                if val2 != "" { return "osc:layout;agent;" + val + ";" + val2 }
                 return "osc:layout;agent;" + val
             }
             return "error:layout-usage"

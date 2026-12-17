@@ -514,6 +514,55 @@ class AgentHarness {
             return res
         }
 
+        # 10. Direct safe read-only shell commands without explicit "run " prefix
+        if ql == "ls" || ql.startsWith("ls ") || ql.startsWith("echo ") || ql == "date" || ql.startsWith("date ") || ql == "uname" || ql.startsWith("uname ") || ql == "whoami" || ql == "uptime" || ql == "df" || ql.startsWith("df ") || ql.startsWith("du ") || ql.startsWith("which ") || ql.startsWith("head ") || ql.startsWith("tail ") || ql.startsWith("wc ") || ql.startsWith("ps ") || ql.startsWith("find ") {
+            tr = this.executeTool("run", q, "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            if !tr.allowed {
+                res.blockedSteps += 1
+                res.ok = false
+                res.trace.push("step 1 [BLOCKED] run: " + q + " -> " + tr.guardReason)
+                res.finalAnswer = "[GUARDRAIL BLOCKED] " + tr.guardReason + ": " + q
+            } else {
+                res.trace.push("step 1 [OK rc=" + str(tr.exitCode) + "] run: " + q)
+                res.ok = tr.ok
+                res.finalAnswer = tr.output
+                if res.finalAnswer == "" { res.finalAnswer = "(exit " + str(tr.exitCode) + ")" }
+            }
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 11. System / date / disk / workspace quick queries (Korean & English)
+        if ql.contains("시간") || ql.contains("날짜") || ql.contains("what time") || ql.contains("current date") {
+            tr = this.executeTool("run", "date", "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] run: date")
+            res.finalAnswer = tr.output
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+        if ql.contains("디스크") || ql.contains("disk") || ql.contains("용량") {
+            tr = this.executeTool("run", "df -h .", "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] run: df -h .")
+            res.finalAnswer = tr.output
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+        if ql.contains("시스템") || ql.contains("os") || ql.contains("system info") || ql.contains("커널") {
+            tr = this.executeTool("run", "uname -a", "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] run: uname -a")
+            res.finalAnswer = tr.output
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
         # Default: observe cwd and answer concisely
         res.completedSteps += 1
         res.trace.push("step 1 [OK] answer: standalone-harness")
@@ -552,6 +601,9 @@ class AgentHarness {
                     fb.mode = "harness-fallback(" + prov + ")"
                     fb.error = call.error
                     fb.trace.push("fallback-reason: " + call.error)
+                    if fb.finalAnswer.startsWith("Harness ready in ") {
+                        fb.finalAnswer = "[" + prov + "/" + modelId + " offline: " + call.error + "] Local harness active in " + workDir + " — run commands (e.g. `ls`, `git status`, `read README.md`, `run <cmd>`) or start Ollama / set API key for free-form chat."
+                    }
                     return fb
                 }
                 res.ok = false

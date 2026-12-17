@@ -358,14 +358,25 @@ func main() {
             if rep.contains("[FAIL]") { os.exit(1) }
             return
         }
-        if cmd == "--agent-run" && len(args) >= 3 {
+        if (cmd == "--agent-run" || cmd == "--agent-run-file") && len(args) >= 3 {
             prompt = args[2]
+            if cmd == "--agent-run-file" {
+                if !file.exists(args[2]) {
+                    print("Prompt file not found:", args[2])
+                    app.shutdown()
+                    os.exit(1)
+                }
+                prompt = file.readAll(args[2]).trim()
+            }
             harnessOnly = false
+            plainOut = false
             workDir = os.cwd()
             i = 3
             while i < len(args) {
                 if args[i] == "--harness-only" {
                     harnessOnly = true
+                } else if args[i] == "--plain" {
+                    plainOut = true
                 } else if args[i] == "--model" && i + 1 < len(args) {
                     i += 1
                     if !app.agent.selectModel(args[i]) {
@@ -380,7 +391,17 @@ func main() {
                 i += 1
             }
             hRes = app.agent.runHarness(prompt, workDir, "", harnessOnly)
-            print(hRes.formatSummary())
+            if plainOut {
+                if hRes.finalAnswer != "" {
+                    print(hRes.finalAnswer)
+                } else if hRes.error != "" {
+                    print("error: " + hRes.error)
+                } else {
+                    print(hRes.formatSummary())
+                }
+            } else {
+                print(hRes.formatSummary())
+            }
             app.shutdown()
             if !hRes.ok { os.exit(1) }
             return
