@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" width="820" alt="upterm real-time macOS live demo (3D rounded mockup, dark)" />
-  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" width="820" alt="upterm real-time macOS live demo (3D rounded mockup, light)" />
+  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" width="840" alt="upterm 3D live feature tour: nested splits, 88+ live themes, local agent guardrail, inline lightbox, and fuzzy search (dark)" />
+  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" width="840" alt="upterm 3D live feature tour: nested splits, 88+ live themes, local agent guardrail, inline lightbox, and fuzzy search (light)" />
 </p>
 
 ## Install

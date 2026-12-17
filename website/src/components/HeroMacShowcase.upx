@@ -6,7 +6,7 @@ export func HeroMacShowcase({ scenes, activeScene, onSelectScene, theme }) {
     const stageRef = useRef(null)
     const [hovering, setHovering] = useState(false)
     const [manualPinned, setManualPinned] = useState(false)
-    const [tilt, setTilt] = useState({ rx: 4.2, ry: -8.5, gx: 30, gy: 22 })
+    const [tilt, setTilt] = useState({ rx: 4.4, ry: -6.5, gx: 26, gy: 16, shx: 10, shy: 26 })
 
     useEffect(() => {
         if typeof window === "undefined" || hovering || manualPinned { return }
@@ -33,16 +33,18 @@ export func HeroMacShowcase({ scenes, activeScene, onSelectScene, theme }) {
         if rect.width <= 0 || rect.height <= 0 { return }
         const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1))
         const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1))
-        const ry = Math.round((-3 + nx * 10) * 10) / 10
-        const rx = Math.round((2 - ny * 7) * 10) / 10
-        const gx = Math.round(50 + nx * 36)
-        const gy = Math.round(50 + ny * 36)
-        setTilt({ rx, ry, gx, gy })
+        const ry = Math.round((-2 + nx * 8.5) * 10) / 10
+        const rx = Math.round((3.2 - ny * 6) * 10) / 10
+        const gx = Math.round(50 + nx * 32)
+        const gy = Math.round(50 + ny * 32)
+        const shx = Math.round(6 - ry * 1.35)
+        const shy = Math.round(22 + rx * 1.45)
+        setTilt({ rx, ry, gx, gy, shx, shy })
     }
 
     const handlePointerLeave = () => {
         setHovering(false)
-        setTilt({ rx: 4.2, ry: -8.5, gx: 30, gy: 22 })
+        setTilt({ rx: 4.4, ry: -6.5, gx: 26, gy: 16, shx: 10, shy: 26 })
     }
 
     const handleSelect = (idx) => {
@@ -54,10 +56,14 @@ export func HeroMacShowcase({ scenes, activeScene, onSelectScene, theme }) {
     const dynamicStyle = hovering ? {
         transform: "rotateY(" + tilt.ry + "deg) rotateX(" + tilt.rx + "deg) translateY(-4px)",
         "--glare-x": tilt.gx + "%",
-        "--glare-y": tilt.gy + "%"
+        "--glare-y": tilt.gy + "%",
+        "--sh-x": tilt.shx + "px",
+        "--sh-y": tilt.shy + "px"
     } : {
-        "--glare-x": "28%",
-        "--glare-y": "18%"
+        "--glare-x": "26%",
+        "--glare-y": "16%",
+        "--sh-x": "10px",
+        "--sh-y": "26px"
     }
 
     return <div className="hero-mac-col">

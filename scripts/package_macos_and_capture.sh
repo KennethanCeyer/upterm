@@ -298,11 +298,11 @@ run_upterm_capture() {
   local duration_sec="$5"
   local post_cmd_keys="${6:-}"
 
+  local active_theme="uplight-dark"
   if [ "$mode" = "light" ]; then
-    write_settings "uplight-light"
-  else
-    write_settings "uplight-dark"
+    active_theme="uplight-light"
   fi
+  write_settings "$active_theme"
 
   local zdir="/tmp/upterm_zdot_${mode}_${kind}_$"
   mkdir -p "$zdir"
@@ -330,7 +330,7 @@ clear
 ZSH_HEAD
   printf '%s\n' "$script_body" >> "$zdir/.zshrc"
 
-  UPTERM_NO_UPDATE_CHECK=1 ZDOTDIR="$zdir" /Applications/upterm.app/Contents/MacOS/upterm --cwd "$ROOT_DIR" >/dev/null 2>&1 &
+  UPTERM_NO_UPDATE_CHECK=1 ZDOTDIR="$zdir" /Applications/upterm.app/Contents/MacOS/upterm --theme "$active_theme" --cwd "$ROOT_DIR" >/dev/null 2>&1 &
   local pid=$!
 
   local wid=""

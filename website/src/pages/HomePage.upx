@@ -38,8 +38,9 @@ const HERO_MAC_SCENES = [
         label: "Agent",
         icon: "ri-sparkling-line",
         badge: "Local @agent",
-        src: "/images/hero_mac_agent_dark.webp",
-        alt: "upterm standalone @agent harness and safety guardrail on macOS"
+        srcDark: "/images/feat_agent_dark.webp",
+        srcLight: "/images/feat_agent_light.webp",
+        alt: "upterm standalone @agent harness and safety guardrail"
     },
     {
         id: "light",
