@@ -276,28 +276,6 @@ pre {
   gap: var(--space-1);
 }
 
-.nav-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-
-.nav-link:hover {
-  color: var(--text-primary);
-  background-color: var(--bg-subtle);
-}
-
-.nav-link.is-active {
-  color: var(--accent);
-  background-color: var(--accent-soft);
-}
-
 .header-actions {
   display: flex;
   align-items: center;
@@ -342,24 +320,6 @@ pre {
   justify-content: space-between;
   padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
-}
-
-.mobile-drawer-link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  min-height: 44px;
-  border-radius: var(--radius-sm);
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.mobile-drawer-link.is-active,
-.mobile-drawer-link:hover {
-  color: var(--text-primary);
-  background-color: var(--bg-elevated);
 }
 
 /* Layout Containers */
@@ -1468,10 +1428,6 @@ pre {
   font-weight: 600;
 }
 
-
-
-
-
 /* Install notes grid */
 .platform-grid {
   display: grid;
@@ -1536,11 +1492,6 @@ pre {
 }
 
 .footer-links a:hover,
-
-
-
-
-
 
 .scroll-top-btn {
   position: fixed;
@@ -1618,7 +1569,6 @@ pre {
 .install-cmd { scrollbar-width: none; -ms-overflow-style: none; }
 .install-cmd::-webkit-scrollbar { display: none; }
 
-
 /* Flat underline Tab View (zero rounded pill capsules) */
 .tab-strip, .tabs-bar {
   display: inline-flex;
@@ -1662,7 +1612,6 @@ pre {
   border-radius: var(--radius-xs) !important;
 }
 
-
 .code-pre { scrollbar-width: none; -ms-overflow-style: none; }
 .code-pre::-webkit-scrollbar { display: none; }
 .install-tabs {
@@ -1689,7 +1638,6 @@ pre {
   border-bottom-color: var(--fg) !important;
 }
 
-
 /* ==========================================================================
    Docs Hover Mega Panel (modeled on uplang.dev)
    ========================================================================== */
@@ -1703,15 +1651,6 @@ pre {
   font-size: 16px;
   opacity: 0.7;
 }
-
-
-
-
-
-
-
-
-
 
 .mobile-docs-sub {
   display: flex;
@@ -3574,7 +3513,6 @@ pre {
 
 .docs-contrib-link:hover,
 
-
 .docs-mobile-bar {
   display: none;
 }
@@ -3793,7 +3731,6 @@ pre {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-
 
 /* Interactive termrec .cast player */
 .cast-player-wrap {
