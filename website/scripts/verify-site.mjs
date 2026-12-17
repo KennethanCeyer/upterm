@@ -114,6 +114,13 @@ function verifyDistAssets() {
     if (html.includes('class="code-actions"') && html.includes("</button></span>")) {
       fail(`Malformed JSX closing tag in CodeBlock output (${path.relative(websiteDir, htmlFile)})`);
     }
+
+    // Verify zero double-escaped HTML entities (e.g. &amp;amp;, &amp;lt;, &amp;gt;, &amp;rarr;)
+    const dblEntRe = /&amp;(?:amp|lt|gt|quot|apos|nbsp|mdash|ndash|middot|copy|rarr|larr|uarr|darr|times|bull|hellip|#x?[0-9a-fA-F]+);/g;
+    const dblHits = html.match(dblEntRe);
+    if (dblHits && dblHits.length > 0) {
+      fail(`Double-escaped HTML entity ${dblHits[0]} in ${path.relative(websiteDir, htmlFile)} (${dblHits.length} hit(s))`);
+    }
   }
 }
 
