@@ -673,12 +673,140 @@ def blend_rgba(img_a, img_b, t):
     return Image.blend(img_a, img_b, clamp01(t))
 
 
-def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
-    """Build a silky 12.4s seamless-looping 3D feature tour from unified 1120x720 real macOS Retina captures.
+class FlatStudioComposer:
+    """Crisp, calm, zero-crop, zero-zoom elevated macOS window studio renderer for README heroes.
 
-    Every chapter uses exact 14:9 (1120x720) macOS Cocoa Retina captures in matching theme colors
-    (mono-dark for dark mode, mono-light for light mode) with zero awkward cropping and zero
-    dark-theme flashes in light mode.
+    Renders the full 14:9 native macOS Retina capture 1:1 (no perspective blur, no inner zoom,
+    no cropping, no camera wobble) on a transparent canvas with a soft multi-layer studio
+    drop shadow, 1px specular border rim, and a minimal chapter pill sitting cleanly above
+    the window chrome without overlapping any terminal content.
+    """
+
+    def __init__(self, canvas_w=1200, canvas_h=796, screen_w=1080, screen_h=694, radius=18, mode="dark"):
+        self.canvas_w = canvas_w
+        self.canvas_h = canvas_h
+        self.screen_w = screen_w
+        self.screen_h = screen_h
+        self.radius = radius
+        self.mode = mode
+        self.ox = (canvas_w - screen_w) // 2
+        self.oy = 46
+
+        self.screen_mask = make_rounded_mask(screen_w, screen_h, radius, supersample=4)
+        self.front_rim = self._build_front_rim()
+        self.base_shadow = self._build_base_shadow()
+        self.font_badge_num = load_font(12, bold=True)
+        self.font_badge_txt = load_font(13, bold=True)
+
+    def _build_front_rim(self):
+        w, h, r = self.screen_w, self.screen_h, self.radius
+        sw, sh, sr = w * 2, h * 2, r * 2
+        rim_hi = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        d = ImageDraw.Draw(rim_hi)
+        col = (255, 255, 255, 44) if self.mode == "dark" else (15, 23, 42, 30)
+        d.rounded_rectangle([0, 0, sw - 1, sh - 1], radius=sr, outline=col, width=2)
+        return rim_hi.resize((w, h), Image.Resampling.LANCZOS)
+
+    def _build_base_shadow(self):
+        base = Image.new("RGBA", (self.canvas_w, self.canvas_h), (0, 0, 0, 0))
+        x0, y0 = self.ox, self.oy
+        x1, y1 = x0 + self.screen_w, y0 + self.screen_h
+
+        if self.mode == "dark":
+            # Subtle separation aura on GitHub dark (#0d1117)
+            aura = Image.new("RGBA", (self.canvas_w, self.canvas_h), (0, 0, 0, 0))
+            ad = ImageDraw.Draw(aura)
+            ad.rounded_rectangle([x0 - 2, y0 - 2, x1 + 2, y1 + 2], radius=self.radius + 2, fill=(148, 163, 184, 18))
+            aura = aura.filter(ImageFilter.GaussianBlur(radius=10))
+            base = Image.alpha_composite(base, aura)
+            strata = [
+                (0, 18, 22, (0, 0, 0, 102)),
+                (0, 9, 11, (0, 0, 0, 118)),
+                (0, 3, 4, (0, 0, 0, 96)),
+            ]
+        else:
+            strata = [
+                (0, 18, 22, (15, 23, 42, 32)),
+                (0, 9, 11, (15, 23, 42, 38)),
+                (0, 3, 4, (15, 23, 42, 24)),
+            ]
+
+        for dx, dy, blur_r, fill_col in strata:
+            sh = Image.new("RGBA", (self.canvas_w, self.canvas_h), (0, 0, 0, 0))
+            sd = ImageDraw.Draw(sh)
+            sd.rounded_rectangle(
+                [x0 + dx, y0 + dy, x1 + dx, y1 + dy],
+                radius=self.radius,
+                fill=fill_col,
+            )
+            sh = sh.filter(ImageFilter.GaussianBlur(radius=blur_r))
+            base = Image.alpha_composite(base, sh)
+
+        return base
+
+    def _draw_top_pill(self, canvas, badge_num, badge_text, opacity):
+        if opacity <= 0.02 or not badge_text:
+            return canvas
+
+        dummy = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+        nb = dummy.textbbox((0, 0), badge_num, font=self.font_badge_num)
+        tb = dummy.textbbox((0, 0), badge_text, font=self.font_badge_txt)
+        nw, nh = nb[2] - nb[0], nb[3] - nb[1]
+        tw, th = tb[2] - tb[0], tb[3] - tb[1]
+
+        pad_x = 12
+        gap = 8
+        pill_w = pad_x * 2 + nw + gap + 5 + gap + tw
+        pill_h = 28
+        r = 14
+
+        surf = Image.new("RGBA", (pill_w + 2, pill_h + 2), (0, 0, 0, 0))
+        pd = ImageDraw.Draw(surf)
+        if self.mode == "dark":
+            bg_col = (20, 20, 22, int(235 * opacity))
+            bd_col = (255, 255, 255, int(44 * opacity))
+            num_col = (161, 161, 170, int(255 * opacity))
+            dot_col = (244, 244, 245, int(210 * opacity))
+            txt_col = (244, 244, 245, int(255 * opacity))
+        else:
+            bg_col = (255, 255, 255, int(242 * opacity))
+            bd_col = (15, 23, 42, int(34 * opacity))
+            num_col = (100, 116, 139, int(255 * opacity))
+            dot_col = (15, 23, 42, int(200 * opacity))
+            txt_col = (15, 23, 42, int(255 * opacity))
+
+        pd.rounded_rectangle([0, 0, pill_w, pill_h], radius=r, fill=bg_col, outline=bd_col, width=1)
+        tx = pad_x
+        cy_pill = pill_h * 0.5
+        pd.text((tx, cy_pill - nh * 0.5 - nb[1]), badge_num, font=self.font_badge_num, fill=num_col)
+        tx += nw + gap
+        pd.ellipse([tx, cy_pill - 2.5, tx + 5, cy_pill + 2.5], fill=dot_col)
+        tx += 5 + gap
+        pd.text((tx, cy_pill - th * 0.5 - tb[1]), badge_text, font=self.font_badge_txt, fill=txt_col)
+
+        px = self.ox + self.screen_w - pill_w
+        py = 8  # Sits cleanly 10px above oy=46 (never overlaps window chrome)
+        canvas.alpha_composite(surf, dest=(px, py))
+        return canvas
+
+    def render_frame(self, screen_rgba, badge_num="", badge_text="", badge_opacity=0.0):
+        canvas = self.base_shadow.copy()
+        # 1:1 full-frame resize (zero crop, zero zoom, zero perspective warp)
+        resized = screen_rgba.resize((self.screen_w, self.screen_h), Image.Resampling.LANCZOS)
+        rounded = Image.new("RGBA", (self.screen_w, self.screen_h), (0, 0, 0, 0))
+        rounded.paste(resized, (0, 0), self.screen_mask)
+        rounded.alpha_composite(self.front_rim)
+        canvas.alpha_composite(rounded, dest=(self.ox, self.oy))
+        if badge_text and badge_opacity > 0.02:
+            canvas = self._draw_top_pill(canvas, badge_num, badge_text, badge_opacity)
+        return canvas
+
+
+def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
+    """Build a calm, razor-sharp, zero-crop 12.8s seamless-looping showcase from 1120x720 macOS Retina captures.
+
+    Zero zoom-in/out, zero cropping, and zero 3D camera wobble so every monospace glyph,
+    1px hairline border, Remix Icon, and telemetry sparkline remains 100% intact and readable.
     """
     suf = "dark" if mode == "dark" else "light"
     p_live = os.path.join(assets_dir, f"hero_mac_live_{suf}.webp")
@@ -688,7 +816,6 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
     p_agent = os.path.join(assets_dir, f"hero_mac_agent_{suf}.webp")
     p_search = os.path.join(assets_dir, f"hero_mac_search_{suf}.webp")
 
-    # Fallback to website/public/images for hero_mac_live_* if called with docs/assets
     if not os.path.exists(p_live):
         alt_live = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(assets_dir))), "website", "public", "images", f"hero_mac_live_{suf}.webp")
         if os.path.exists(alt_live):
@@ -696,8 +823,8 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
 
     live_im = Image.open(p_live)
     n_live = getattr(live_im, "n_frames", 1)
-    # Sample early live typing frames for establishing shot
-    live_idxs = [int(round(i * min(n_live - 1, max(1, int(n_live * 0.55))) / 15.0)) for i in range(16)]
+    # Use full real-time live sequence smoothly across 36 frames
+    live_idxs = [int(round(i * max(0, n_live - 1) / 35.0)) for i in range(36)]
     live_seq = load_webp_frames(p_live, live_idxs)
 
     split_img = load_webp_frames(p_split, [0])[0]
@@ -708,87 +835,48 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
 
     timeline = []
 
-    def pick_seq(seq, u):
-        idx = int(round(clamp01(u) * (len(seq) - 1)))
-        return seq[idx]
-
-    def badge_env(u, start=0.12, end=0.88):
-        if u < start or u > end:
-            return 0.0
-        fade = 0.14
-        if u < start + fade:
-            return smootherstep((u - start) / fade)
-        if u > end - fade:
-            return smootherstep((end - u) / fade)
+    def badge_env(i, total_n, fade_frames=3):
+        if i < fade_frames:
+            return smootherstep((i + 1) / float(fade_frames + 1))
+        if i >= total_n - fade_frames:
+            return smootherstep((total_n - i) / float(fade_frames + 1))
         return 1.0
 
-    # --- Chapter 0: Establishing 3D Overview (14 frames, 1.4s, full uncropped 14:9 frame) ---
-    n0 = 14
+    # --- Chapter 0: Live Terminal Demo (36 frames, 3.6s, completely steady & uncropped) ---
+    n0 = 36
     for i in range(n0):
-        u = i / float(n0)
-        s = smootherstep(u)
-        img = pick_seq(live_seq, u)
+        img = live_seq[i]
         if i >= n0 - 4:
             cf = smootherstep((i - (n0 - 4) + 1) / 5.0)
             img = blend_rgba(img, split_img, cf)
         timeline.append({
             "img": img,
-            "yaw": lerp(-7.6, -4.2, s),
-            "pitch": lerp(-5.8, -5.2, s),
-            "dolly": lerp(1.00, 1.012, s),
-            "zoom": 1.00,
-            "fx": 0.50,
-            "fy": 0.50,
-            "badge_num": "",
-            "badge_text": "",
-            "badge_opacity": 0.0,
+            "badge_num": "LIVE",
+            "badge_text": "macOS Retina · Cocoa",
+            "badge_opacity": badge_env(i, n0),
         })
 
     # --- Chapter 1: 01 · Nested Splits (22 frames, 2.2s) ---
-    # Keep wide uncropped framing (zoom max 1.05 centered at 0.50, 0.50) so BOTH panes,
-    # the 1px vertical divider, titlebar, and live telemetry status bar stay 100% visible!
     n1 = 22
     for i in range(n1):
-        u = i / float(n1)
-        if u < 0.28:
-            z_env = smootherstep(u / 0.28)
-        elif u < 0.74:
-            z_env = 1.0
-        else:
-            z_env = 1.0 - smootherstep((u - 0.74) / 0.26)
-        s = smootherstep(u)
         img = split_img
         if i >= n1 - 4:
             cf = smootherstep((i - (n1 - 4) + 1) / 5.0)
             img = blend_rgba(img, themes_img, cf)
         timeline.append({
             "img": img,
-            "yaw": lerp(-4.2, 7.2, s),
-            "pitch": lerp(-5.2, -4.6, s),
-            "dolly": 1.01 + 0.024 * z_env,
-            "zoom": 1.00 + 0.05 * z_env,
-            "fx": 0.50,
-            "fy": 0.50,
             "badge_num": "01",
             "badge_text": "Nested Splits",
-            "badge_opacity": badge_env(u),
+            "badge_opacity": badge_env(i, n1),
         })
 
-    # --- Chapter 2: 02 · Tabbed Settings & Themes (22 frames, 2.2s) ---
-    n2 = 22
+    # --- Chapter 2: 02 · Tabbed Settings & Themes (24 frames, 2.4s) ---
+    n2 = 24
     for i in range(n2):
-        u = i / float(n2)
-        if u < 0.24:
-            z_env = smootherstep(u / 0.24)
-        elif u < 0.76:
-            z_env = 1.0
-        else:
-            z_env = 1.0 - smootherstep((u - 0.76) / 0.24)
-        s = smootherstep(u)
-        if u < 0.44:
+        if i < 10:
             img = themes_img
-        elif u < 0.58:
-            img = blend_rgba(themes_img, typo_img, smootherstep((u - 0.44) / 0.14))
+        elif i < 14:
+            img = blend_rgba(themes_img, typo_img, smootherstep((i - 9) / 5.0))
         else:
             img = typo_img
         if i >= n2 - 4:
@@ -796,91 +884,38 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
             img = blend_rgba(img, agent_img, cf)
         timeline.append({
             "img": img,
-            "yaw": lerp(7.2, -7.0, s),
-            "pitch": lerp(-4.6, -5.8, s),
-            "dolly": 1.01 + 0.028 * z_env,
-            "zoom": 1.00 + 0.14 * z_env,
-            "fx": 0.50,
-            "fy": 0.50,
             "badge_num": "02",
             "badge_text": "Tabbed Settings & Themes",
-            "badge_opacity": badge_env(u),
+            "badge_opacity": badge_env(i, n2),
         })
 
-    # --- Chapter 3: 03 · Full-Width Agent Split (22 frames, 2.2s) ---
+    # --- Chapter 3: 03 · Bottom Agent Split (22 frames, 2.2s) ---
     n3 = 22
     for i in range(n3):
-        u = i / float(n3)
-        if u < 0.24:
-            z_env = smootherstep(u / 0.24)
-        elif u < 0.76:
-            z_env = 1.0
-        else:
-            z_env = 1.0 - smootherstep((u - 0.76) / 0.24)
-        s = smootherstep(u)
         img = agent_img
         if i >= n3 - 4:
             cf = smootherstep((i - (n3 - 4) + 1) / 5.0)
             img = blend_rgba(img, search_img, cf)
         timeline.append({
             "img": img,
-            "yaw": lerp(-7.0, 6.8, s),
-            "pitch": lerp(-5.8, -4.8, s),
-            "dolly": 1.01 + 0.028 * z_env,
-            "zoom": 1.00 + 0.13 * z_env,
-            "fx": 0.50,
-            "fy": lerp(0.50, 0.64, z_env),
             "badge_num": "03",
             "badge_text": "Bottom Agent Split",
-            "badge_opacity": badge_env(u),
+            "badge_opacity": badge_env(i, n3),
         })
 
-    # --- Chapter 4: 04 · Search, Powerlevel10k & Live Telemetry (24 frames, 2.4s) ---
+    # --- Chapter 4: 04 · Search & Live Telemetry (24 frames, 2.4s) ---
     n4 = 24
     for i in range(n4):
-        u = i / float(n4)
-        s = smootherstep(u)
-        if u < 0.76:
-            u_sub = u / 0.76
-            if u_sub < 0.28:
-                z_env = smootherstep(u_sub / 0.28)
-            elif u_sub < 0.75:
-                z_env = 1.0
-            else:
-                z_env = 1.0 - smootherstep((u_sub - 0.75) / 0.25)
-            img = search_img
-            z_t = 1.00 + 0.13 * z_env
-            fy_t = lerp(0.50, 0.36, z_env)
-            b_txt = "Search & Live Telemetry"
-            b_op = badge_env(u, start=0.10, end=0.72)
-        else:
-            u_out = (u - 0.76) / 0.24
-            out_s = smootherstep(u_out)
-            img = blend_rgba(search_img, live_seq[0], out_s)
-            z_t = 1.00
-            fy_t = 0.50
-            b_txt = ""
-            b_op = 0.0
-
-        dolly_val = 1.00 + 0.026 * clamp01((z_t - 1.00) / 0.14)
+        img = search_img
+        if i >= n4 - 6:
+            cf = smootherstep((i - (n4 - 6) + 1) / 7.0)
+            img = blend_rgba(search_img, live_seq[0], cf)
         timeline.append({
             "img": img,
-            "yaw": lerp(6.8, -7.6, s),
-            "pitch": lerp(-4.8, -5.8, s),
-            "dolly": dolly_val,
-            "zoom": z_t,
-            "fx": 0.50,
-            "fy": fy_t,
             "badge_num": "04",
-            "badge_text": b_txt,
-            "badge_opacity": b_op,
+            "badge_text": "Search & Live Telemetry",
+            "badge_opacity": badge_env(i, n4 - 2) if i < n4 - 2 else 0.0,
         })
-
-    total = len(timeline)
-    for idx, step in enumerate(timeline):
-        phase = (idx / float(total)) * 2.0 * math.pi
-        step["roll"] = step["yaw"] * 0.085
-        step["float_y"] = math.sin(phase * 2.0) * 4.2
 
     return timeline
 
@@ -1258,17 +1293,17 @@ def main():
         if not HAS_PIL:
             sys.exit("error: Pillow is required for --macos-storyboard-dir")
         timeline = build_macos_storyboard_timeline(args.macos_storyboard_dir, mode=args.mode, fps=args.fps)
-        print(f"Rendering {len(timeline)}-frame macOS Retina 3D feature tour (mode={args.mode}, fps={args.fps})...")
+        print(f"Rendering {len(timeline)}-frame macOS Retina zero-crop showcase (mode={args.mode}, fps={args.fps})...")
 
         if args.mockup_webp:
-            tmp_m = tempfile.mkdtemp(prefix="upterm_mac_sb_3d_")
+            tmp_m = tempfile.mkdtemp(prefix="upterm_mac_sb_flat_")
             try:
-                composer = Studio3DComposer(
-                    canvas_w=1240,
-                    canvas_h=850,
-                    screen_w=840,
-                    screen_h=540,
-                    radius=16,
+                composer = FlatStudioComposer(
+                    canvas_w=1200,
+                    canvas_h=796,
+                    screen_w=1080,
+                    screen_h=694,
+                    radius=18,
                     mode=args.mode,
                 )
 
@@ -1276,14 +1311,6 @@ def main():
                     idx, step = item
                     out = composer.render_frame(
                         step["img"],
-                        yaw_deg=step["yaw"],
-                        pitch_deg=step["pitch"],
-                        roll_deg=step["roll"],
-                        dolly_scale=step["dolly"],
-                        float_y=step["float_y"],
-                        zoom=step["zoom"],
-                        fx=step["fx"],
-                        fy=step["fy"],
                         badge_num=step["badge_num"],
                         badge_text=step["badge_text"],
                         badge_opacity=step["badge_opacity"],
@@ -1293,7 +1320,7 @@ def main():
                 workers = min(4, max(1, os.cpu_count() or 2))
                 with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
                     list(ex.map(_render_mac_one, enumerate(timeline, 1)))
-                sz, q = encode_webp_anim(tmp_m, args.mockup_webp, fps=args.fps, quality=70, max_bytes=4500000)
+                sz, q = encode_webp_anim(tmp_m, args.mockup_webp, fps=args.fps, quality=82, max_bytes=2400000)
                 print(f"mockup-webp -> {args.mockup_webp} ({sz} B, q={q}, frames={len(timeline)})")
             finally:
                 shutil.rmtree(tmp_m, ignore_errors=True)

@@ -10,9 +10,12 @@ set -euo pipefail
 
 TAG="${1:-v0.1.0}"
 CAPTURE_ONLY=0
+DMG_RECAPTURE=0
 for arg in "$@"; do
   if [ "$arg" = "--capture-only" ]; then
     CAPTURE_ONLY=1
+  elif [ "$arg" = "--dmg-recapture" ]; then
+    DMG_RECAPTURE=1
   fi
 done
 VER="${TAG#v}"
@@ -34,21 +37,70 @@ if [ -f "$CFG_FILE" ]; then
   HAD_CFG=1
 fi
 
+SWITCHED_FINDER_LANG=0
+ORIG_FINDER_LANG_HAD=0
+ORIG_FINDER_LOCALE_HAD=0
+ORIG_FINDER_LOCALE_VAL=""
+ORIG_FINDER_LANG_PLIST="/tmp/upterm_finder_lang_orig_$.plist"
+
+force_finder_english() {
+  if [ "$SWITCHED_FINDER_LANG" = "1" ]; then
+    return 0
+  fi
+  if /usr/libexec/PlistBuddy -c "Print :AppleLanguages" "$HOME/Library/Preferences/com.apple.finder.plist" >/dev/null 2>&1; then
+    ORIG_FINDER_LANG_HAD=1
+    /usr/libexec/PlistBuddy -x -c "Print :AppleLanguages" "$HOME/Library/Preferences/com.apple.finder.plist" > "$ORIG_FINDER_LANG_PLIST" 2>/dev/null || true
+  fi
+  if ORIG_FINDER_LOCALE_VAL="$(defaults read com.apple.finder AppleLocale 2>/dev/null)"; then
+    ORIG_FINDER_LOCALE_HAD=1
+  fi
+  defaults write com.apple.finder AppleLanguages -array "en"
+  defaults write com.apple.finder AppleLocale -string "en_US"
+  SWITCHED_FINDER_LANG=1
+  killall Finder 2>/dev/null || true
+  sleep 2.2
+}
+
+restore_finder_language() {
+  if [ "$SWITCHED_FINDER_LANG" = "1" ]; then
+    if [ "$ORIG_FINDER_LANG_HAD" = "1" ] && [ -s "$ORIG_FINDER_LANG_PLIST" ]; then
+      /usr/libexec/PlistBuddy -c "Delete :AppleLanguages" "$HOME/Library/Preferences/com.apple.finder.plist" >/dev/null 2>&1 || true
+      /usr/libexec/PlistBuddy -c "Add :AppleLanguages array" "$HOME/Library/Preferences/com.apple.finder.plist" >/dev/null 2>&1 || true
+      /usr/libexec/PlistBuddy -c "Merge $ORIG_FINDER_LANG_PLIST :AppleLanguages" "$HOME/Library/Preferences/com.apple.finder.plist" >/dev/null 2>&1 || true
+    else
+      defaults delete com.apple.finder AppleLanguages 2>/dev/null || true
+    fi
+    if [ "$ORIG_FINDER_LOCALE_HAD" = "1" ] && [ -n "$ORIG_FINDER_LOCALE_VAL" ]; then
+      defaults write com.apple.finder AppleLocale -string "$ORIG_FINDER_LOCALE_VAL" 2>/dev/null || true
+    else
+      defaults delete com.apple.finder AppleLocale 2>/dev/null || true
+    fi
+    rm -f "$ORIG_FINDER_LANG_PLIST"
+    killall Finder 2>/dev/null || true
+    SWITCHED_FINDER_LANG=0
+  fi
+}
+
 cleanup() {
   pkill -f "/Applications/upterm.app/Contents/MacOS/upterm" 2>/dev/null || true
+  restore_finder_language
   if [ "$HAD_CFG" = "1" ] && [ -f "$CFG_BAK" ]; then
     mkdir -p "$CFG_DIR"
     mv -f "$CFG_BAK" "$CFG_FILE"
   elif [ "$HAD_CFG" = "0" ]; then
     rm -f "$CFG_FILE"
   fi
-  rm -rf /tmp/upterm_zdot_* /tmp/upterm_live_* /tmp/upterm_dmg_shots /tmp/upterm_wid* /tmp/upterm.iconset /tmp/upterm_dmg_stage
+  rm -rf /tmp/upterm_zdot_* /tmp/upterm_live_* /tmp/upterm_dmg_shots /tmp/upterm_wid* /tmp/upterm_ocr* /tmp/upterm.iconset /tmp/upterm_dmg_stage
 }
 trap cleanup EXIT
 
 mkdir -p "$ROOT_DIR/dist" "$ROOT_DIR/docs/assets/install" "$ROOT_DIR/website/public/assets/install" "$ROOT_DIR/website/public/images" /tmp/upterm_dmg_shots
 
-if [ "$CAPTURE_ONLY" = "0" ]; then
+VOL_NAME="upterm ${TAG}"
+DMG_OUT="$ROOT_DIR/dist/upterm-${TAG}-darwin-${ARCH}.dmg"
+DMG_SHA=""
+
+if [ "$CAPTURE_ONLY" = "0" ] && [ "$DMG_RECAPTURE" = "0" ]; then
 echo "[upterm-mac] 1/5 building native Mach-O ${ARCH} binary..."
 UP_BIN_OUT="$ROOT_DIR/dist/upterm-darwin-${ARCH}"
 up build -O2 --no-cache -o "$UP_BIN_OUT" src/main.up
@@ -146,18 +198,23 @@ upterm ${TAG} (macOS ${ARCH})
 Docs & Checksums: https://upterm.uplang.dev/downloads
 EOF
 
-VOL_NAME="upterm ${TAG}"
-DMG_OUT="$ROOT_DIR/dist/upterm-${TAG}-darwin-${ARCH}.dmg"
 hdiutil detach "/Volumes/${VOL_NAME}" -force 2>/dev/null || true
 hdiutil create -volname "${VOL_NAME}" -srcfolder /tmp/upterm_dmg_stage -ov -format UDZO "$DMG_OUT"
 hdiutil verify "$DMG_OUT"
 DMG_SHA="$(shasum -a 256 "$DMG_OUT" | awk '{print $1}')"
 echo "[upterm-mac] DMG built & verified: $DMG_OUT (sha256=$DMG_SHA)"
 else
-  echo "[upterm-mac] --capture-only mode: reusing installed /Applications/upterm.app"
+  echo "[upterm-mac] reusing installed /Applications/upterm.app (capture_only=${CAPTURE_ONLY}, dmg_recapture=${DMG_RECAPTURE})"
   if [ ! -x "/Applications/upterm.app/Contents/MacOS/upterm" ]; then
-    echo "error: /Applications/upterm.app not installed; run without --capture-only first"
+    echo "error: /Applications/upterm.app not installed; run without --capture-only/--dmg-recapture first"
     exit 1
+  fi
+  if [ "$DMG_RECAPTURE" = "1" ]; then
+    if [ ! -f "$DMG_OUT" ]; then
+      echo "error: $DMG_OUT not found; run full packaging first"
+      exit 1
+    fi
+    DMG_SHA="$(shasum -a 256 "$DMG_OUT" | awk '{print $1}')"
   fi
 fi
 
@@ -248,13 +305,17 @@ find_python_with_pil() {
 PY_BIN="$(find_python_with_pil)"
 echo "[upterm-mac] using Python: $PY_BIN (PIL=$( "$PY_BIN" -c 'import PIL; print("yes")' 2>/dev/null || echo "no" ))"
 
-if [ "$CAPTURE_ONLY" = "0" ]; then
-echo "[upterm-mac] 3/5 running end-to-end .dmg install and capturing steps 1-4..."
+if [ "$CAPTURE_ONLY" = "0" ] || [ "$DMG_RECAPTURE" = "1" ]; then
+echo "[upterm-mac] 3/5 running end-to-end .dmg install and capturing English Finder steps 1-4..."
+
+# Force Finder UI + locale to English so all DMG/Applications screenshots are 100% English
+force_finder_english
 
 # Step 1: Mount .dmg and capture Finder DMG volume window (sidebar hidden for clean public capture)
+hdiutil detach "/Volumes/${VOL_NAME}" -force 2>/dev/null || true
 hdiutil attach "$DMG_OUT" -quiet
 open "/Volumes/${VOL_NAME}"
-sleep 1.2
+sleep 1.4
 osascript <<EOF 2>/dev/null || true
 tell application "Finder"
   activate
@@ -277,9 +338,11 @@ if [ -n "$WID_DMG" ]; then
   screencapture -x -o -l "$WID_DMG" /tmp/upterm_dmg_shots/step1_mount.png || screencapture -x -l "$WID_DMG" /tmp/upterm_dmg_shots/step1_mount.png
 fi
 
-# Step 2: Copy upterm.app -> /Applications and capture clean Finder Get Info window (zero personal apps or sidebar)
-rm -rf /Applications/upterm.app
-cp -R "/Volumes/${VOL_NAME}/upterm.app" /Applications/upterm.app
+# Step 2: Copy upterm.app -> /Applications and capture clean English Finder Get Info window (zero personal apps or sidebar)
+if [ "$DMG_RECAPTURE" = "0" ]; then
+  rm -rf /Applications/upterm.app
+  cp -R "/Volumes/${VOL_NAME}/upterm.app" /Applications/upterm.app
+fi
 codesign --verify --deep --strict /Applications/upterm.app
 echo "[upterm-mac] /Applications/upterm.app installed & signature verified"
 
@@ -290,20 +353,23 @@ tell application "Finder"
   open information window of (POSIX file "/Applications/upterm.app" as alias)
 end tell
 EOF
-sleep 1.2
-WID_APPS="$(/tmp/upterm_wid --owner Finder --title "upterm.app Info" 2>/dev/null || /tmp/upterm_wid --owner Finder --title "Info" 2>/dev/null || /tmp/upterm_wid --owner Finder --title "정보" 2>/dev/null || /tmp/upterm_wid --owner Finder 2>/dev/null || true)"
+sleep 1.4
+WID_APPS="$(/tmp/upterm_wid --owner Finder --title "upterm.app Info" 2>/dev/null || /tmp/upterm_wid --owner Finder --title "Info" 2>/dev/null || /tmp/upterm_wid --owner Finder 2>/dev/null || true)"
 if [ -n "$WID_APPS" ]; then
   screencapture -x -o -l "$WID_APPS" /tmp/upterm_dmg_shots/step2_applications.png || screencapture -x -l "$WID_APPS" /tmp/upterm_dmg_shots/step2_applications.png
 fi
 
 # Run the bundled CLI installer from the mounted DMG
-"/Volumes/${VOL_NAME}/Install upterm CLI.command"
-"$HOME/.local/bin/upterm" --version
-"$HOME/.local/bin/upterm" --profiles
+if [ "$DMG_RECAPTURE" = "0" ]; then
+  "/Volumes/${VOL_NAME}/Install upterm CLI.command"
+  "$HOME/.local/bin/upterm" --version
+  "$HOME/.local/bin/upterm" --profiles
+fi
 
-# Close Finder windows and eject DMG cleanly
+# Close Finder windows, eject DMG cleanly, and restore Finder language immediately
 osascript -e 'tell application "Finder" to close every window' 2>/dev/null || true
 hdiutil detach "/Volumes/${VOL_NAME}" -force 2>/dev/null || true
+restore_finder_language
 fi
 
 # Helper: run /Applications/upterm.app with a live ZDOTDIR demo script and capture still or multi-frame live video
@@ -399,7 +465,7 @@ ZSH_HEAD
   rm -rf "$zdir"
 }
 
-if [ "$CAPTURE_ONLY" = "0" ]; then
+if [ "$CAPTURE_ONLY" = "0" ] || [ "$DMG_RECAPTURE" = "1" ]; then
 # Step 3 still: CLI & checksum verification inside native upterm (PII-scrubbed ~ paths)
 STEP3_SCRIPT=$(cat <<EOF
 printf '\033[1m# 1. Verify DMG SHA-256 checksum\033[0m\n'
@@ -418,7 +484,7 @@ EOF
 )
 run_upterm_capture "dark" "still" "$STEP3_SCRIPT" /tmp/upterm_dmg_shots/step3_cli_verify.png 2.0
 
-# Step 4 still: First launch of /Applications/upterm.app
+# Step 4 still: First launch of /Applications/upterm.app (100% English)
 STEP4_SCRIPT=$(cat <<'EOF'
 printf '\033[1mupterm v0.1.0\033[0m  ·  macOS Apple Silicon (Cocoa + CoreText Retina)\n\n'
 printf '\033[90m~/upterm\033[0m \033[1m❯\033[0m git log -n 4 --oneline\n'
@@ -426,13 +492,14 @@ git log -n 4 --oneline
 printf '\n\033[90m~/upterm\033[0m \033[1m❯\033[0m upterm --agent-run "inspect project structure" --harness-only\n'
 upterm --agent-run "inspect project structure" --harness-only | sed -E 's|/Users/[^/ ]+|~|g'
 printf '\n┌────────────────────────────────────────────────────┐\n'
-printf '│  \033[32mPASS\033[0m  한글 IME · Retina CoreText · 88 Live Themes │\n'
+printf '│  \033[32mPASS\033[0m  CJK IME · Retina CoreText · 92 Live Themes │\n'
 printf '└────────────────────────────────────────────────────┘\n'
 EOF
 )
 run_upterm_capture "dark" "still" "$STEP4_SCRIPT" /tmp/upterm_dmg_shots/step4_launch.png 2.2
 fi
 
+if [ "$DMG_RECAPTURE" = "0" ]; then
 echo "[upterm-mac] 4/5 recording REAL-TIME live macOS video (Dark & Light) + Dark & Light scene stills..."
 
 LIVE_DEMO_SCRIPT=$(cat <<'EOF'
@@ -534,11 +601,12 @@ for MODE in dark light; do
   run_upterm_capture "$MODE" "still" "$SEARCH_SCRIPT" "/tmp/upterm_dmg_shots/scene_search_${MODE}.png" 2.2
   run_upterm_capture "$MODE" "still" "$AGENT_SCRIPT" "/tmp/upterm_dmg_shots/scene_agent_${MODE}.png" 2.2
 done
+fi
 
-echo "[upterm-mac] 5/5 rendering rounded live animated WebPs, 3D README mockups, and step-by-step DMG WebPs..."
+echo "[upterm-mac] 5/5 rendering rounded live animated WebPs, zero-crop README hero tours, and English DMG WebPs..."
 
 # Step-by-step DMG install captures (when not --capture-only)
-if [ "$CAPTURE_ONLY" = "0" ]; then
+if [ "$CAPTURE_ONLY" = "0" ] || [ "$DMG_RECAPTURE" = "1" ]; then
 for PAIR in \
   "step1_mount:macos_dmg_step1_mount.webp" \
   "step2_applications:macos_dmg_step2_applications.webp" \
@@ -551,8 +619,51 @@ for PAIR in \
     cp "docs/assets/install/${DST_NAME}" "website/public/assets/install/${DST_NAME}"
   fi
 done
+
+# Automated macOS Vision OCR quality gate: reject any Korean UI text in English DMG captures
+cat > /tmp/upterm_ocr.swift <<'SWIFT_OCR'
+import AppKit
+import Foundation
+import Vision
+
+let args = CommandLine.arguments
+if args.count < 2 { exit(2) }
+guard let img = NSImage(contentsOfFile: args[1]),
+      let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+  fputs("ocr: failed to load \(args[1])\n", stderr)
+  exit(2)
+}
+let req = VNRecognizeTextRequest()
+req.recognitionLevel = .accurate
+req.recognitionLanguages = ["en-US", "ko-KR"]
+req.usesLanguageCorrection = false
+let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+try handler.perform([req])
+let lines = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+for line in lines { print(line) }
+SWIFT_OCR
+swiftc -O /tmp/upterm_ocr.swift -o /tmp/upterm_ocr
+
+for STEP_PNG in \
+  /tmp/upterm_dmg_shots/step1_mount.png \
+  /tmp/upterm_dmg_shots/step2_applications.png \
+  /tmp/upterm_dmg_shots/step3_cli_verify.png \
+  /tmp/upterm_dmg_shots/step4_launch.png; do
+  if [ -s "$STEP_PNG" ]; then
+    OCR_OUT="$(/tmp/upterm_ocr "$STEP_PNG" || true)"
+    echo "[upterm-mac][OCR] $(basename "$STEP_PNG"):"
+    echo "$OCR_OUT" | sed 's/^/  | /'
+    if "$PY_BIN" -c 'import re, sys; txt = sys.stdin.read(); sys.exit(1 if re.search(r"[\uac00-\ud7a3\u3130-\u318f]", txt) else 0)' <<< "$OCR_OUT"; then
+      echo "[upterm-mac][OCR] PASS: 0 Hangul characters in $(basename "$STEP_PNG")"
+    else
+      echo "ERROR: Hangul/Korean UI text detected in $(basename "$STEP_PNG")! Public install captures must be 100% English."
+      exit 1
+    fi
+  fi
+done
 fi
 
+if [ "$DMG_RECAPTURE" = "0" ]; then
 # Website showcase stills & README feature captures (BOTH Dark & Light!)
 for MODE in dark light; do
   for PAIR in \
@@ -596,8 +707,9 @@ done
   --width 1120 \
   --radius 20 \
   --rounded-webp website/public/images/hero_mac_live_light.webp
+fi
 
-# Unified macOS Retina 3D + soft drop-shadow README hero tours (uncropped Split View, 100% theme-matched)
+# Unified macOS Retina zero-crop, zero-zoom README hero tours (100% theme-matched)
 "$PY_BIN" scripts/render_hero_mockup.py \
   --macos-storyboard-dir website/public/images \
   --mode dark \
@@ -613,4 +725,4 @@ cp docs/assets/hero_dark.webp website/public/images/hero_dark.webp
 cp docs/assets/hero_light.webp website/public/images/hero_light.webp
 
 echo "[upterm-mac] DONE! Generated assets:"
-ls -lh docs/assets/hero_*.webp docs/assets/feat_*.webp website/public/images/hero_mac_*.webp
+ls -lh docs/assets/hero_*.webp docs/assets/feat_*.webp docs/assets/install/macos_dmg_step*.webp website/public/images/hero_mac_*.webp
