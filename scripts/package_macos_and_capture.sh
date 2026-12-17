@@ -19,8 +19,8 @@ if [ "$(uname -s)" != "Darwin" ]; then
 fi
 
 CFG_DIR="$HOME/Library/Application Support/upterm"
-CFG_FILE="$CFG_DIR/settings.json"
-CFG_BAK="/tmp/upterm_settings_backup_$$.json"
+CFG_FILE="$CFG_DIR/config.json"
+CFG_BAK="/tmp/upterm_settings_backup_$.json"
 HAD_CFG=0
 if [ -f "$CFG_FILE" ]; then
   cp "$CFG_FILE" "$CFG_BAK"
@@ -298,24 +298,28 @@ run_upterm_capture() {
   local post_cmd_keys="${6:-}"
 
   if [ "$mode" = "light" ]; then
-    write_settings "mono-light"
+    write_settings "uplight-light"
   else
-    write_settings "mono-dark"
+    write_settings "uplight-dark"
   fi
 
-  local zdir="/tmp/upterm_zdot_${mode}_${kind}_$$"
+  local zdir="/tmp/upterm_zdot_${mode}_${kind}_$"
   mkdir -p "$zdir"
   cat > "$zdir/.zshrc" <<'ZSH_HEAD'
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-PROMPT='%F{244}~/upterm%f %F{white}❯%f '
+p10k_prompt() {
+  printf '\033[38;5;242m╭─ \033[38;5;238m\xee\x82\xb6\033[48;5;238m\033[38;5;255m \xef\x85\xb9 \xef\x81\xbc ~/upterm \033[48;5;236m\033[38;5;238m\xee\x82\xb0\033[38;5;114m \xee\x82\xa0 main \xe2\x9c\x94 \033[0m\033[38;5;236m\xee\x82\xb4\033[0m\n'
+  printf '\033[38;5;242m╰─\033[0m \033[38;5;114m❯\033[0m '
+}
+PROMPT='~/upterm ❯ '
 type_cmd() {
   local cmd="$1"
-  printf '\033[90m~/upterm\033[0m \033[1m❯\033[0m '
+  p10k_prompt
   local i=0
   local len=${#cmd}
   while [ $i -lt $len ]; do
     printf '%s' "${cmd:$i:1}"
-    sleep 0.028
+    sleep 0.022
     i=$((i + 1))
   done
   printf '\n'
@@ -347,23 +351,14 @@ ZSH_HEAD
 
   if [ "$kind" = "still" ]; then
     sleep "$duration_sec"
-    if [ "$post_cmd_keys" = "split" ]; then
-      osascript -e 'tell application "System Events" to keystroke "d" using command down' 2>/dev/null || true
-      sleep 1.1
-    elif [ "$post_cmd_keys" = "themes" ]; then
-      osascript -e 'tell application "System Events" to keystroke "," using command down' 2>/dev/null || true
-      sleep 0.9
-    fi
     screencapture -x -o -l "$wid" "$out_target" || screencapture -x -l "$wid" "$out_target"
   else
     mkdir -p "$out_target"
     rm -f "$out_target"/*.png
-    sleep 0.35
+    sleep 0.45
     local frame=1
     local start_ts
     start_ts="$(python3 -c 'import time; print(time.time())')"
-    local triggered_split=0
-    local triggered_settings=0
     while true; do
       local elapsed
       elapsed="$(python3 -c "import time; print(f'{time.time() - ${start_ts}:.2f}')")"
@@ -372,20 +367,11 @@ ZSH_HEAD
       if [ "$done_flag" = "1" ]; then
         break
       fi
-      # Optionally trigger native split + Settings drawer mid-recording if Accessibility allows
-      if [ "$triggered_split" = "0" ] && [ "$(python3 -c "print(1 if ${elapsed} >= 4.2 else 0)")" = "1" ]; then
-        triggered_split=1
-        osascript -e 'tell application "System Events" to keystroke "d" using command down' 2>/dev/null || true
-      fi
-      if [ "$triggered_settings" = "0" ] && [ "$(python3 -c "print(1 if ${elapsed} >= 5.6 else 0)")" = "1" ]; then
-        triggered_settings=1
-        osascript -e 'tell application "System Events" to keystroke "," using command down' 2>/dev/null || true
-      fi
       local fnum
       fnum="$(printf '%04d' "$frame")"
       screencapture -x -o -l "$wid" "$out_target/frame_${fnum}.png" 2>/dev/null || true
       frame=$((frame + 1))
-      sleep 0.04
+      sleep 0.05
     done
     echo "[upterm-mac] captured $((frame - 1)) live frames for mode=$mode"
   fi
@@ -430,57 +416,88 @@ run_upterm_capture "dark" "still" "$STEP4_SCRIPT" /tmp/upterm_dmg_shots/step4_la
 echo "[upterm-mac] 4/5 recording REAL-TIME live macOS video (Dark & Light) + scene stills..."
 
 LIVE_DEMO_SCRIPT=$(cat <<'EOF'
-sleep 0.2
+sleep 0.25
 type_cmd 'upterm --version'
 upterm --version
 sleep 0.35
-type_cmd 'git status -sb'
-git status -sb
-sleep 0.35
-type_cmd 'upterm --agent-run "inspect project structure" --harness-only'
-upterm --agent-run "inspect project structure" --harness-only | sed -E 's|/Users/[^/ ]+|~|g'
-sleep 0.4
-type_cmd 'printf "┌──────────────────────────────────────────────┐\n│  \033[32m●\033[0m macOS Retina · 한글 IME · 88 Live Themes │\n└──────────────────────────────────────────────┘\n"'
-printf '┌──────────────────────────────────────────────┐\n│  \033[32m●\033[0m macOS Retina · 한글 IME · 88 Live Themes │\n└──────────────────────────────────────────────┘\n'
-sleep 0.5
-type_cmd 'upterm --profiles'
-upterm --profiles | sed -E 's|/Users/[^/ ]+|~|g'
+type_cmd 'upterm font size 15 --no-persist'
+upterm font size 15 --no-persist
+sleep 0.45
+type_cmd 'upterm pref search upterm --no-persist'
+upterm pref search upterm --no-persist
+sleep 0.95
+upterm pref search close --no-persist >/dev/null
+type_cmd 'upterm layout agent open --no-persist'
+upterm layout agent open --no-persist
+sleep 1.15
+upterm layout agent close --no-persist >/dev/null
+type_cmd 'upterm pref settings open appearance --no-persist'
+upterm pref settings open appearance --no-persist
+sleep 1.1
+upterm pref settings open typography --no-persist >/dev/null
+sleep 1.1
+upterm pref settings close --no-persist >/dev/null
+type_cmd 'upterm layout split right --no-persist'
+upterm layout split right --no-persist
+sleep 1.1
 EOF
 )
 
-run_upterm_capture "dark" "live" "$LIVE_DEMO_SCRIPT" /tmp/upterm_live_dark 7.2
-run_upterm_capture "light" "live" "$LIVE_DEMO_SCRIPT" /tmp/upterm_live_light 7.2
+run_upterm_capture "dark" "live" "$LIVE_DEMO_SCRIPT" /tmp/upterm_live_dark 9.2
+run_upterm_capture "light" "live" "$LIVE_DEMO_SCRIPT" /tmp/upterm_live_light 9.2
 
-# Dedicated high-res Retina stills for website showcase tabs
+# Dedicated high-res Retina stills for website showcase tabs & README feature demos
 SPLIT_SCRIPT=$(cat <<'EOF'
-printf '\033[1mNested Split Panes\033[0m  ·  Cmd+D / Cmd+Shift+D\n\n'
-printf '\033[90m~/upterm\033[0m \033[1m❯\033[0m git log -n 5 --oneline\n'
-git log -n 5 --oneline
-printf '\n\033[90m~/upterm\033[0m \033[1m❯\033[0m upterm --no-gui\n'
-upterm --no-gui
+p10k_prompt
+printf 'git log -n 4 --oneline\n'
+git log -n 4 --oneline
+printf '\n'
+p10k_prompt
+printf 'upterm layout split right --no-persist\n'
+upterm layout split right --no-persist
 EOF
 )
-run_upterm_capture "dark" "still" "$SPLIT_SCRIPT" /tmp/upterm_dmg_shots/scene_split_dark.png 1.8 "split"
+run_upterm_capture "dark" "still" "$SPLIT_SCRIPT" /tmp/upterm_dmg_shots/scene_split_dark.png 2.4
 
 THEMES_SCRIPT=$(cat <<'EOF'
-printf '\033[1m88 Built-in Live Themes\033[0m  ·  Cmd+, Settings Drawer\n\n'
-printf '\033[90m~/upterm\033[0m \033[1m❯\033[0m upterm --themes | fold -s -w 64 | head -n 6\n'
-upterm --themes | fold -s -w 64 | head -n 6
-printf '\n  \033[40m   \033[41m   \033[42m   \033[43m   \033[44m   \033[45m   \033[46m   \033[47m   \033[0m\n'
-printf '  \033[100m   \033[101m   \033[102m   \033[103m   \033[104m   \033[105m   \033[106m   \033[107m   \033[0m\n'
+p10k_prompt
+printf 'upterm pref settings open appearance --no-persist\n'
+upterm pref settings open appearance --no-persist
 EOF
 )
-run_upterm_capture "dark" "still" "$THEMES_SCRIPT" /tmp/upterm_dmg_shots/scene_themes_dark.png 1.8 "themes"
+run_upterm_capture "dark" "still" "$THEMES_SCRIPT" /tmp/upterm_dmg_shots/scene_themes_dark.png 2.2
+
+TYPO_SCRIPT=$(cat <<'EOF'
+p10k_prompt
+printf 'upterm pref settings open typography --no-persist\n'
+upterm pref settings open typography --no-persist
+EOF
+)
+run_upterm_capture "dark" "still" "$TYPO_SCRIPT" /tmp/upterm_dmg_shots/scene_typography_dark.png 2.2
+
+SEARCH_SCRIPT=$(cat <<'EOF'
+p10k_prompt
+printf 'upterm --version && echo "한글 IME · Powerlevel10k Unicode OK"\n'
+upterm --version
+printf '한글 IME · Powerlevel10k Unicode OK · ╭─   ~/upterm   main ✔ \n\n'
+p10k_prompt
+printf 'upterm pref search upterm --no-persist\n'
+upterm pref search upterm --no-persist
+EOF
+)
+run_upterm_capture "dark" "still" "$SEARCH_SCRIPT" /tmp/upterm_dmg_shots/scene_search_dark.png 2.2
 
 AGENT_SCRIPT=$(cat <<'EOF'
-printf '\033[1mLocal @agent Harness & Safety Guardrail\033[0m\n\n'
-printf '\033[90m~/upterm\033[0m \033[1m❯\033[0m upterm --agent-verify\n'
+p10k_prompt
+printf 'upterm --agent-verify\n'
 upterm --agent-verify
-printf '\n\033[90m~/upterm\033[0m \033[1m❯\033[0m upterm --guardrail "rm -rf /tmp/prod"\n'
-upterm --guardrail "rm -rf /tmp/prod" || true
+printf '\n'
+p10k_prompt
+printf 'upterm layout agent open --no-persist\n'
+upterm layout agent open --no-persist
 EOF
 )
-run_upterm_capture "dark" "still" "$AGENT_SCRIPT" /tmp/upterm_dmg_shots/scene_agent_dark.png 2.0
+run_upterm_capture "dark" "still" "$AGENT_SCRIPT" /tmp/upterm_dmg_shots/scene_agent_dark.png 2.2
 
 echo "[upterm-mac] 5/5 rendering rounded live animated WebPs, 3D README mockups, and step-by-step DMG WebPs..."
 
@@ -498,10 +515,12 @@ for PAIR in \
   fi
 done
 
-# Website showcase stills
+# Website showcase stills & README feature captures
 for PAIR in \
   "scene_split_dark:hero_mac_split_dark.webp" \
   "scene_themes_dark:hero_mac_themes_dark.webp" \
+  "scene_typography_dark:hero_mac_typography_dark.webp" \
+  "scene_search_dark:hero_mac_search_dark.webp" \
   "scene_agent_dark:hero_mac_agent_dark.webp"; do
   SRC="/tmp/upterm_dmg_shots/${PAIR%%:*}.png"
   DST_NAME="${PAIR##*:}"

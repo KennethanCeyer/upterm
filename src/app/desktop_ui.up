@@ -52,7 +52,7 @@ func buildDesktopHtml(themes: ThemeRegistry, shells: ShellProfileManager, defaul
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>upterm</title>
-<link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230B0B0C'/%3E%3Cpath d='M9 11l6 5-6 5M17 21h6' stroke='%23F4F4F5' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='%23111113' stroke='%2327272A' stroke-width='1'/%3E%3Cpath d='M19.5 23L30.5 32L19.5 41' stroke='%23FFFFFF' stroke-width='4.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='34.5' y1='41' x2='46.5' y2='41' stroke='%23A1A1AA' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" />
 <style>
 :root {
@@ -106,8 +106,30 @@ html, body { height: 100%; overflow: hidden; background: var(--bg-canvas); color
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-subtle); background: transparent; color: var(--text-primary); border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12px; font-family: var(--font-sans); }
 .btn:hover { background: var(--bg-elevated); }
 select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 6px 8px; font-size: 12px; outline: none; font-family: var(--font-sans); width: 100%; margin-top: 6px; }
-.drawer { position: fixed; top: 36px; right: 0; bottom: 0; width: 312px; background: var(--bg-subtle); border-left: 1px solid var(--border-subtle); padding: 16px; display: none; flex-direction: column; gap: 16px; z-index: 900; overflow-y: auto; }
-.drawer.open { display: flex; }
+.settings-backdrop { position: fixed; inset: 36px 0 0 0; background: rgba(0, 0, 0, 0.45); display: none; align-items: center; justify-content: center; z-index: 900; }
+.settings-backdrop.open { display: flex; }
+.settings-window { width: min(680px, calc(100vw - 48px)); height: min(480px, calc(100vh - 72px)); background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; }
+.settings-win-hdr { display: flex; align-items: center; justify-content: space-between; height: 42px; padding: 0 14px; border-bottom: 1px solid var(--border-subtle); }
+.settings-win-body { flex: 1; display: flex; min-height: 0; }
+.settings-tabs { width: 152px; padding: 10px 8px; border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 4px; }
+.settings-tab { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 12px; font-family: var(--font-sans); text-align: left; }
+.settings-tab.active, .settings-tab:hover { background: var(--bg-elevated); color: var(--text-primary); border-color: var(--border-subtle); }
+.settings-pane { flex: 1; padding: 16px 20px; overflow-y: auto; display: none; flex-direction: column; gap: 14px; }
+.settings-pane.active { display: flex; }
+.slider-num-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.slider-num-row input[type="range"] { flex: 1; height: 1px; accent-color: var(--text-primary); }
+.slider-num-row input[type="number"] { width: 72px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 4px 8px; font-size: 12px; font-family: var(--font-mono); outline: none; caret-color: var(--text-primary); }
+.slider-num-row input[type="number"]:focus { border-color: var(--border-focus); }
+.search-bar { position: fixed; top: 46px; right: 16px; width: 380px; height: 36px; padding: 0 8px 0 10px; background: var(--bg-subtle); border: 1px solid var(--border-focus); border-radius: 8px; display: none; align-items: center; gap: 6px; z-index: 880; }
+.search-bar.open { display: flex; }
+.search-bar input { flex: 1; background: transparent; border: none; color: var(--text-primary); font-family: var(--font-sans); font-size: 12px; outline: none; caret-color: var(--text-primary); }
+.search-count { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }
+.agent-split { height: 228px; min-height: 150px; background: var(--bg-subtle); border-top: 1px solid var(--border-subtle); display: none; flex-direction: column; }
+.agent-split.open { display: flex; }
+.agent-split-hdr { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
+.agent-split-log { flex: 1; overflow-y: auto; padding: 10px 14px; font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
+.agent-split-input-row { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: var(--term-bg); border-top: 1px solid var(--border-subtle); }
+.agent-split-input-row input { flex: 1; background: transparent; border: none; color: var(--term-fg); font-family: var(--font-sans); font-size: 12px; outline: none; caret-color: var(--term-fg); }
 .drawer-hdr { display: flex; align-items: center; justify-content: space-between; }
 .drawer-sec { display: flex; flex-direction: column; gap: 4px; }
 .drawer-lbl { font-size: 11px; color: var(--text-secondary); letter-spacing: 0.02em; }
@@ -130,7 +152,7 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
 .btn-primary:hover { opacity: 0.9; background: var(--text-primary); }
 .chk-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-primary); margin-top: 6px; cursor: pointer; }
 @keyframes upterm-agent-pulse { 0% { opacity: 0.35; } 50% { opacity: 0.95; } 100% { opacity: 0.35; } }
-.upterm-agent-aura { position: fixed; inset: 0; pointer-events: none; z-index: 9500; display: none; background: linear-gradient(to bottom, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px), linear-gradient(to top, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px), linear-gradient(to right, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px), linear-gradient(to left, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px); border: 2px solid rgba(59, 130, 246, 0.55); animation: upterm-agent-pulse 1.6s ease-in-out infinite; }
+.upterm-agent-aura { position: fixed; inset: 0; pointer-events: none; z-index: 9500; display: none; background: linear-gradient(to bottom, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px), linear-gradient(to top, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px), linear-gradient(to right, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px), linear-gradient(to left, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px); border: 1px solid rgba(59, 130, 246, 0.55); animation: upterm-agent-pulse 1.6s ease-in-out infinite; }
 .upterm-agent-aura.active { display: block; }
 </style>
 </head>
@@ -143,58 +165,122 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
       <button class="tb-btn" id="btnDefaultShell" title="Default Shell (Right-click to switch)"><i id="defaultShellIcon" class="ri-terminal-box-line"></i></button>
     </div>
     <div class="titlebar-spacer"></div>
-    <button class="tb-btn" id="btnMore" title="Settings (Ctrl+,)"><i class="ri-more-fill"></i></button>
+    <button class="tb-btn" id="btnToggleAgent" title="Agent Bottom Split (Ctrl+Shift+A)"><i class="ri-sparkling-line"></i></button>
+    <button class="tb-btn" id="btnMore" title="Settings (Ctrl+,)"><i class="ri-settings-3-line"></i></button>
   </div>
   <div class="workspace-host" id="workspaceHost"></div>
+  <div class="agent-split" id="agentSplit" role="region" aria-label="Agent Bottom Split">
+    <div class="agent-split-hdr">
+      <i class="ri-sparkling-line"></i><strong>Agent</strong><span class="update-badge">Bottom Split</span>
+      <div style="flex:1"></div>
+      <button class="tb-btn" id="btnCloseAgent" title="Close Agent Split"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="agent-split-log" id="agentSplitLog">Full-width bottom Agent split ready. Ask a question or run guarded commands below.</div>
+    <div class="agent-split-input-row">
+      <span class="pane-prompt">❯</span>
+      <input type="text" id="agentPromptInput" placeholder="Ask Agent or run guarded shell requests (Enter to send)..." />
+      <button class="btn" id="btnAgentSend">Send</button>
+    </div>
+  </div>
+</div>
+<div class="search-bar" id="searchBar" role="search">
+  <i class="ri-search-line" style="color:var(--text-secondary);"></i>
+  <input type="text" id="searchInput" placeholder="Find in terminal..." />
+  <span class="search-count" id="searchCount">0/0</span>
+  <button class="tb-btn" id="btnCloseSearch" title="Close Search (Esc)"><i class="ri-close-line"></i></button>
 </div>
 <div class="ctx-menu" id="shellContextMenu" role="menu"></div>
-<div class="drawer" id="drawer">
-  <div class="drawer-hdr">
-    <strong>Settings</strong>
-    <button class="tb-btn" id="btnCloseDrawer" title="Close"><i class="ri-close-line"></i></button>
-  </div>
-  <div class="drawer-sec">
-    <span class="drawer-lbl">Color Theme</span>
-    <select class="ctrl" id="themeSelect"></select>
-    <div style="display:flex;gap:6px;margin-top:6px;">
-      <button class="btn" id="btnModeToggle" style="flex:1;justify-content:center;"><i class="ri-contrast-2-line"></i>Light / Dark</button>
+<div class="settings-backdrop" id="drawer">
+  <div class="settings-window" role="dialog" aria-label="Settings">
+    <div class="settings-win-hdr">
+      <strong>Settings</strong>
+      <button class="tb-btn" id="btnCloseDrawer" title="Close"><i class="ri-close-line"></i></button>
     </div>
-    <input class="ctrl" type="file" id="colorThemeFile" accept=".colortheme,.json" title="Import .colortheme" />
-  </div>
-  <div class="drawer-sec">
-    <span class="drawer-lbl">App Icon</span>
-    <div class="icon-grid" id="appIconGrid">
-      <button class="icon-opt active" data-icon="up-mark"><i class="ri-terminal-line"></i><span>Up</span></button>
-      <button class="icon-opt" data-icon="terminal-box"><i class="ri-terminal-box-line"></i><span>Box</span></button>
-      <button class="icon-opt" data-icon="window"><i class="ri-windows-fill"></i><span>Win</span></button>
-      <button class="icon-opt" data-icon="ubuntu"><i class="ri-ubuntu-fill"></i><span>Linux</span></button>
-    </div>
-    <input class="ctrl" type="file" id="customIconFile" accept=".svg,.png,.ico,image/*" title="Custom App Icon" />
-  </div>
-  <div class="drawer-sec">
-    <span class="drawer-lbl">Font Size (<span id="fontVal">13</span>px)</span>
-    <input type="range" id="fontSlider" min="11" max="24" value="13" style="width:100%;margin-top:4px;" />
-  </div>
-  <div class="drawer-sec">
-    <span class="drawer-lbl">Attach Media</span>
-    <input class="ctrl" type="file" id="mediaFile" accept="image/*,audio/*,video/*" />
-  </div>
-  <div class="drawer-sec">
-    <span class="drawer-lbl">Updates &amp; Notifications</span>
-    <label class="chk-row"><span>Check updates on startup</span><input type="checkbox" id="chkAutoUpdate" checked /></label>
-    <label class="chk-row"><span>Notify when unfocused</span><input type="checkbox" id="chkNotifyComplete" checked /></label>
-    <label class="chk-row"><span>Play notification sound</span><input type="checkbox" id="chkNotifySound" checked /></label>
-  </div>
-  <div class="drawer-sec">
-    <span class="drawer-lbl">Shortcuts</span>
-    <div class="kbd-list">
-      <span>New Tab</span><span class="kbd">Ctrl+T</span>
-      <span>Reopen Closed</span><span class="kbd">Ctrl+Shift+T</span>
-      <span>Close Pane</span><span class="kbd">Ctrl+W</span>
-      <span>Split Right</span><span class="kbd">Ctrl+D</span>
-      <span>Split Down</span><span class="kbd">Ctrl+Shift+D</span>
-      <span>Toggle Theme</span><span class="kbd">Ctrl+Shift+L</span>
-      <span>Settings</span><span class="kbd">Ctrl+,</span>
+    <div class="settings-win-body">
+      <div class="settings-tabs" role="tablist">
+        <button class="settings-tab active" data-tab="appearance"><i class="ri-palette-line"></i>Appearance</button>
+        <button class="settings-tab" data-tab="typography"><i class="ri-font-size"></i>Typography</button>
+        <button class="settings-tab" data-tab="general"><i class="ri-settings-3-line"></i>General</button>
+        <button class="settings-tab" data-tab="layout"><i class="ri-layout-column-line"></i>Layout</button>
+        <button class="settings-tab" data-tab="agent"><i class="ri-sparkling-line"></i>Agent</button>
+      </div>
+      <div class="settings-pane active" data-pane="appearance">
+        <div class="drawer-sec">
+          <span class="drawer-lbl">Color Theme</span>
+          <select class="ctrl" id="themeSelect"></select>
+          <div style="display:flex;gap:6px;margin-top:6px;">
+            <button class="btn" id="btnModeToggle" style="flex:1;justify-content:center;"><i class="ri-contrast-2-line"></i>Light / Dark</button>
+          </div>
+          <input class="ctrl" type="file" id="colorThemeFile" accept=".colortheme,.json" title="Import .colortheme" />
+        </div>
+        <div class="drawer-sec">
+          <span class="drawer-lbl">Window Opacity (%)</span>
+          <div class="slider-num-row">
+            <input type="range" id="opacitySlider" min="40" max="100" value="100" />
+            <input type="number" id="opacityNum" min="40" max="100" value="100" />
+          </div>
+        </div>
+        <div class="drawer-sec">
+          <span class="drawer-lbl">App Icon</span>
+          <div class="icon-grid" id="appIconGrid">
+            <button class="icon-opt active" data-icon="up-mark"><i class="ri-terminal-line"></i><span>Up</span></button>
+            <button class="icon-opt" data-icon="terminal-box"><i class="ri-terminal-box-line"></i><span>Box</span></button>
+            <button class="icon-opt" data-icon="window"><i class="ri-windows-fill"></i><span>Win</span></button>
+            <button class="icon-opt" data-icon="ubuntu"><i class="ri-ubuntu-fill"></i><span>Linux</span></button>
+          </div>
+          <input class="ctrl" type="file" id="customIconFile" accept=".svg,.png,.ico,image/*" title="Custom App Icon" />
+        </div>
+      </div>
+      <div class="settings-pane" data-pane="typography">
+        <div class="drawer-sec">
+          <span class="drawer-lbl">Font Size (<span id="fontVal">14</span>px)</span>
+          <div class="slider-num-row">
+            <input type="range" id="fontSlider" min="9" max="36" value="14" />
+            <input type="number" id="fontNum" min="9" max="36" value="14" />
+          </div>
+        </div>
+        <div class="drawer-sec">
+          <span class="drawer-lbl">Line Height (%)</span>
+          <div class="slider-num-row">
+            <input type="range" id="lineHeightSlider" min="110" max="220" value="140" />
+            <input type="number" id="lineHeightNum" min="110" max="220" value="140" />
+          </div>
+        </div>
+      </div>
+      <div class="settings-pane" data-pane="general">
+        <div class="drawer-sec">
+          <span class="drawer-lbl">Attach Media</span>
+          <input class="ctrl" type="file" id="mediaFile" accept="image/*,audio/*,video/*" />
+        </div>
+        <div class="drawer-sec">
+          <span class="drawer-lbl">Updates &amp; Notifications</span>
+          <label class="chk-row"><span>Check updates on startup</span><input type="checkbox" id="chkAutoUpdate" checked /></label>
+          <label class="chk-row"><span>Notify when unfocused</span><input type="checkbox" id="chkNotifyComplete" checked /></label>
+          <label class="chk-row"><span>Play notification sound</span><input type="checkbox" id="chkNotifySound" checked /></label>
+        </div>
+      </div>
+      <div class="settings-pane" data-pane="layout">
+        <div class="drawer-sec">
+          <span class="drawer-lbl">Shortcuts</span>
+          <div class="kbd-list">
+            <span>New Tab</span><span class="kbd">Ctrl+T</span>
+            <span>Reopen Closed</span><span class="kbd">Ctrl+Shift+T</span>
+            <span>Close Pane</span><span class="kbd">Ctrl+W</span>
+            <span>Split Right</span><span class="kbd">Ctrl+D</span>
+            <span>Split Down</span><span class="kbd">Ctrl+Shift+D</span>
+            <span>Search Bar</span><span class="kbd">Ctrl+F</span>
+            <span>Agent Bottom Split</span><span class="kbd">Ctrl+Shift+A</span>
+            <span>Toggle Theme</span><span class="kbd">Ctrl+Shift+L</span>
+            <span>Settings Window</span><span class="kbd">Ctrl+,</span>
+          </div>
+        </div>
+      </div>
+      <div class="settings-pane" data-pane="agent">
+        <div class="drawer-sec">
+          <span class="drawer-lbl">Bottom Split Agent</span>
+          <p style="font-size:12px;color:var(--text-secondary);">The Agent opens as a full-width bottom split view with guardrail protection enabled.</p>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -939,6 +1025,21 @@ async function pollPanes() {
   };
   document.getElementById('btnMore').onclick = () => document.getElementById('drawer').classList.toggle('open');
   document.getElementById('btnCloseDrawer').onclick = () => document.getElementById('drawer').classList.remove('open');
+  document.getElementById('drawer').onclick = (e) => { if (e.target.id === 'drawer') e.target.classList.remove('open'); };
+  document.querySelectorAll('.settings-tab').forEach(btn => {
+    btn.onclick = () => {
+      const k = btn.getAttribute('data-tab');
+      document.querySelectorAll('.settings-tab').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.settings-pane').forEach(p => p.classList.toggle('active', p.getAttribute('data-pane') === k));
+    };
+  });
+  document.getElementById('btnToggleAgent').onclick = () => {
+    const el = document.getElementById('agentSplit');
+    el.classList.toggle('open');
+    if (el.classList.contains('open')) document.getElementById('agentPromptInput').focus();
+  };
+  document.getElementById('btnCloseAgent').onclick = () => document.getElementById('agentSplit').classList.remove('open');
+  document.getElementById('btnCloseSearch').onclick = () => document.getElementById('searchBar').classList.remove('open');
 
   document.querySelectorAll('#appIconGrid .icon-opt').forEach(btn => {
     btn.onclick = () => applyAppIcon(btn.getAttribute('data-icon'), '');
@@ -949,11 +1050,31 @@ async function pollPanes() {
     reader.onload = () => applyAppIcon('custom', reader.result);
     reader.readAsDataURL(f);
   };
-  document.getElementById('fontSlider').oninput = (e) => {
-    currentFontSize = Number(e.target.value) || 13;
+  const syncFontSize = (v) => {
+    currentFontSize = Math.max(9, Math.min(36, Number(v) || 14));
     document.getElementById('fontVal').textContent = String(currentFontSize);
+    document.getElementById('fontSlider').value = String(currentFontSize);
+    document.getElementById('fontNum').value = String(currentFontSize);
     document.querySelectorAll('.pane-log, .pane-input, .pane-prompt').forEach(el => el.style.fontSize = currentFontSize + 'px');
   };
+  document.getElementById('fontSlider').oninput = (e) => syncFontSize(e.target.value);
+  document.getElementById('fontNum').oninput = (e) => syncFontSize(e.target.value);
+  const syncLineHeight = (v) => {
+    const lh = Math.max(110, Math.min(220, Number(v) || 140));
+    document.getElementById('lineHeightSlider').value = String(lh);
+    document.getElementById('lineHeightNum').value = String(lh);
+    document.querySelectorAll('.pane-log, .pane-input').forEach(el => el.style.lineHeight = (lh / 100).toFixed(2));
+  };
+  document.getElementById('lineHeightSlider').oninput = (e) => syncLineHeight(e.target.value);
+  document.getElementById('lineHeightNum').oninput = (e) => syncLineHeight(e.target.value);
+  const syncOpacity = (v) => {
+    const op = Math.max(40, Math.min(100, Number(v) || 100));
+    document.getElementById('opacitySlider').value = String(op);
+    document.getElementById('opacityNum').value = String(op);
+    document.getElementById('app').style.opacity = (op / 100).toFixed(2);
+  };
+  document.getElementById('opacitySlider').oninput = (e) => syncOpacity(e.target.value);
+  document.getElementById('opacityNum').oninput = (e) => syncOpacity(e.target.value);
   document.getElementById('colorThemeFile').onchange = async (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     const raw = await f.text();

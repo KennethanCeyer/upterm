@@ -358,13 +358,112 @@ test "official UpLight standard themes: built-in presets, bundled .colortheme fi
     assertEq(app.toggleThemeMode(), "uplight-paper")
     assertEq(app.toggleThemeMode(), "uplight-dusk")
 
-    # 6. Settings JSON persistence preserves UpLight themes
+    # 6. Settings JSON persistence preserves UpLight themes & paddingPx
     st = UptermSettings()
     st.themeId = "uplight-light"
+    st.paddingPx = 16
     raw = st.toJsonString()
     stLoaded = UptermSettings()
     assertTrue(stLoaded.applyJson(raw, app.themes))
     assertEq(stLoaded.themeId, "uplight-light")
+    assertEq(stLoaded.paddingPx, 16)
+
+    app.shutdown()
+}
+
+test "shell control commands (@pref, @color, @font, @layout) update preferences, theme, font, search, settings tabs, and bottom Agent split" {
+    app = UptermApp("", "extensions")
+    app.openNewTab(app.settings.defaultShellId, ".", false)
+
+    # Color & theme control
+    assertEq(app.handleInputLine("@color theme uplight-light", true), "osc:color;theme;uplight-light")
+    assertEq(app.settings.themeId, "uplight-light")
+    assertTrue(app.handleInputLine("@color mode dark", true).contains("osc:color;mode;dark"))
+    assertEq(app.settings.themeId, "uplight-dark")
+    assertTrue(app.handleInputLine("@color mode light", true).contains("osc:color;mode;light"))
+    assertEq(app.settings.themeId, "uplight-light")
+    assertEq(app.handleInputLine("@color bg #101216", true), "osc:color;bg;#101216")
+    assertEq(app.handleInputLine("@color fg #f4f4f5", true), "osc:color;fg;#f4f4f5")
+    assertEq(app.handleInputLine("@color reset", true), "osc:color;reset")
+    assertTrue(app.handleInputLine("@color theme nonexistent-xyz", true).startsWith("error:"))
+    assertTrue(app.handleInputLine("@color badop", true).startsWith("error:"))
+
+    # Font control
+    assertEq(app.handleInputLine("@font family MesloLGS NF", true), "osc:font;family;MesloLGS NF")
+    assertEq(app.settings.fontFamily, "MesloLGS NF")
+    assertEq(app.handleInputLine("@font size 16", true), "osc:font;size;16")
+    assertEq(app.settings.fontSize, 16)
+    assertEq(app.handleInputLine("@font size +", true), "osc:font;size;17")
+    assertEq(app.handleInputLine("@font size -", true), "osc:font;size;16")
+    assertEq(app.handleInputLine("@font size reset", true), "osc:font;size;14")
+    assertEq(app.handleInputLine("@font line-height 1.55", true), "osc:font;line-height;155")
+    assertEq(app.handleInputLine("@font line-height 145", true), "osc:font;line-height;145")
+    assertTrue(app.handleInputLine("@font badop", true).startsWith("error:"))
+
+    # Preferences, Settings Window tabs, Search, and Agent Split control
+    assertEq(app.handleInputLine("@pref cursor block", true), "osc:pref;cursor;block")
+    assertEq(app.settings.cursorStyle, "block")
+    assertEq(app.handleInputLine("@pref blink off", true), "osc:pref;blink;off")
+    assertFalse(app.settings.cursorBlink)
+    assertEq(app.handleInputLine("@pref opacity 90", true), "osc:pref;opacity;90")
+    assertEq(app.handleInputLine("@pref opacity 0.85", true), "osc:pref;opacity;85")
+    assertEq(app.handleInputLine("@pref padding 14", true), "osc:pref;padding;14")
+    assertEq(app.settings.paddingPx, 14)
+    assertEq(app.handleInputLine("@pref scrollback 25000", true), "osc:pref;scrollback;25000")
+    assertEq(app.settings.scrollbackLines, 25000)
+    assertEq(app.handleInputLine("@pref settings open typography", true), "osc:pref;settings;open;typography")
+    assertTrue(app.settingsOpen)
+    assertEq(app.settingsTab, "typography")
+    assertEq(app.handleInputLine("@pref settings toggle", true), "osc:pref;settings;toggle;")
+    assertFalse(app.settingsOpen)
+    assertEq(app.handleInputLine("@pref settings close", true), "osc:pref;settings;close;")
+    assertFalse(app.settingsOpen)
+    assertEq(app.handleInputLine("@pref search hello", true), "osc:pref;search;hello")
+    assertTrue(app.searchOpen)
+    assertEq(app.searchQuery, "hello")
+    assertEq(app.handleInputLine("@pref search close", true), "osc:pref;search;close")
+    assertFalse(app.searchOpen)
+    assertEq(app.handleInputLine("@pref agent open", true), "osc:pref;agent;open")
+    assertTrue(app.agentSplitOpen)
+    assertEq(app.handleInputLine("@pref agent toggle", true), "osc:pref;agent;toggle")
+    assertFalse(app.agentSplitOpen)
+    assertEq(app.handleInputLine("@pref agent close", true), "osc:pref;agent;close")
+    assertFalse(app.agentSplitOpen)
+    assertTrue(app.handleInputLine("@pref badop", true).startsWith("error:"))
+
+    # Layout control
+    assertEq(app.handleInputLine("@layout split v", true), "osc:layout;split;v")
+    assertEq(app.handleInputLine("@layout tab new", true), "osc:layout;tab;new")
+    assertEq(app.handleInputLine("@layout agent height 260", true), "osc:layout;agent;height;260")
+    assertEq(app.agentSplitHeight, 260)
+    assertEq(app.handleInputLine("@layout agent open", true), "osc:layout;agent;open")
+    assertTrue(app.agentSplitOpen)
+    assertEq(app.handleInputLine("@layout agent toggle", true), "osc:layout;agent;toggle")
+    assertFalse(app.agentSplitOpen)
+    assertEq(app.handleInputLine("@layout agent close", true), "osc:layout;agent;close")
+    assertFalse(app.agentSplitOpen)
+    assertEq(app.handleInputLine("@layout close", true), "osc:layout;close")
+    assertTrue(app.handleInputLine("@layout badop", true).startsWith("error:"))
+    assertTrue(app.applyShellControl("unknown", "x").startsWith("error:"))
+    assertTrue(app.handleInputLine("@help", true).contains("@pref"))
+    assertTrue(app.atCommands.has("pref") && app.atCommands.has("color") && app.atCommands.has("font") && app.atCommands.has("layout"))
+    app.atCommands.register("tmpcmd", "@tmpcmd", "temp test cmd", "test")
+    assertTrue(app.atCommands.has("tmpcmd"))
+    assertTrue(app.atCommands.unregister("tmpcmd"))
+    assertFalse(app.atCommands.unregister("tmpcmd"))
+    app.atCommands.register("", "", "", "")
+    assertTrue(app.handleInputLine("@pref search open", true) == "osc:pref;search;open")
+    assertTrue(app.handleInputLine("@config", true) == "config:opened")
+
+    # Dispatch actions for agent split and settings tabs
+    assertTrue(app.dispatchAction("agent:toggleSplit"))
+    assertTrue(app.agentSplitOpen)
+    assertTrue(app.dispatchAction("settings:tab:layout"))
+    assertTrue(app.settingsOpen)
+    assertEq(app.settingsTab, "layout")
+    assertEq(app.handleInputLine("@config agent", true), "config:opened:agent")
+    assertEq(app.settingsTab, "agent")
+    assertTrue(app.handleInputLine("@color mode toggle", true).startsWith("osc:color;mode;toggle"))
 
     app.shutdown()
 }

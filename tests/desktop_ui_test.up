@@ -12,13 +12,17 @@ test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" 
     app = UptermApp("", "extensions")
     doc = buildDesktopHtml(app.themes, app.shells, "mono-dark", app.extensions.engineName())
 
-    # Minimal native top tab bar controls
+    # Minimal native top tab bar controls (no H/V split buttons)
     assertTrue(doc.contains("id=\"btnNewTab\""))
     assertTrue(doc.contains("id=\"btnDefaultShell\""))
     assertTrue(doc.contains("id=\"shellContextMenu\""))
-    assertTrue(doc.contains("id=\"btnMore\"") && doc.contains("ri-more-fill"))
+    assertTrue(doc.contains("id=\"btnToggleAgent\"") && doc.contains("id=\"agentSplit\""))
+    assertTrue(doc.contains("id=\"btnMore\"") && doc.contains("ri-settings-3-line"))
+    assertTrue(doc.contains("id=\"searchBar\"") && doc.contains("id=\"btnCloseSearch\""))
+    assertTrue(doc.contains("class=\"settings-window\"") && doc.contains("id=\"fontNum\"") && doc.contains("id=\"opacityNum\""))
     assertTrue(doc.contains("id=\"appIconGrid\"") && doc.contains("id=\"appFavicon\""))
     assertTrue(doc.contains("upterm-agent-aura"))
+    assertFalse(doc.contains("border: 2px"))
     assertTrue(doc.contains("SUSPEND_GRACE_MS = 5000"))
     assertTrue(doc.contains("reopenLastClosed"))
     assertTrue(doc.contains("purgeAllSuspended"))
@@ -35,13 +39,18 @@ test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" 
     assertFalse(doc.contains("shellPick"))
     assertFalse(doc.contains("box-shadow"))
 
-    # Verify UptermApp UI tree also matches minimal layout
+    # Verify UptermApp UI tree also matches minimal layout with Tabbed Settings Window, Search Bar & Full-Width Bottom Agent Split
     app.openNewTab(app.settings.defaultShellId, file.tempDir(), false)
     app.settingsOpen = true
+    app.searchOpen = true
+    app.agentSplitOpen = true
     html = app.renderHtml()
     assertTrue(html.contains("btn-default-shell"))
     assertTrue(html.contains("btn-more") && html.contains("ri-more-fill"))
-    assertTrue(html.contains("set-app-icon"))
+    assertTrue(html.contains("settings-window"))
+    assertTrue(html.contains("set-theme") && html.contains("set-font-num") && html.contains("set-opacity-num"))
+    assertTrue(html.contains("upterm-search-bar") && html.contains("search-close"))
+    assertTrue(html.contains("upterm-agent-split") && html.contains("agent-split-close"))
     assertFalse(html.contains("upterm-statusbar"))
     assertFalse(html.contains("upterm-pane-hdr"))
     assertEq(len(app.driver.auditDesignCompliance()), 0)

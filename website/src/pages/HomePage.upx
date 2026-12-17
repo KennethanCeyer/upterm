@@ -111,18 +111,18 @@ const FEATURES = [
     },
     {
         icon: "ri-palette-line",
-        title: "88 Live Themes",
-        text: "Switch palettes instantly from the right Settings drawer or import custom .colortheme files."
+        title: "Tabbed Settings & 92+ Themes",
+        text: "Centered 5-tab Settings window with Theme dropdown, Slider + Numeric inputs, and UpLight palettes."
     },
     {
         icon: "ri-sparkling-line",
-        title: "Local @ Agent",
-        text: "Type @ to run inline commands or ask local open-weights models kept strictly in RAM."
+        title: "Full-Width Bottom Agent Split",
+        text: "Spacious full-width bottom split view with draggable 1px divider, prompt input, and safety guardrails."
     },
     {
-        icon: "ri-shield-check-line",
-        title: "Safety Guardrail",
-        text: "Blocks destructive commands like rm -rf and git push -f while allowing safe stream flags like tail -f."
+        icon: "ri-terminal-line",
+        title: "Live Shell Control & Powerlevel10k",
+        text: "Control theme, font, preferences, and layout live from your shell with crisp Powerline & Nerd Font rendering."
     },
     {
         icon: "ri-image-line",

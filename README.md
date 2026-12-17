@@ -68,12 +68,21 @@ For step-by-step macOS `.dmg` installation screenshots, Gatekeeper and SmartScre
 
 ## Quick Start
 
-Launch the native desktop window directly, or list detected shells and themes from your shell:
+Launch the native desktop window directly, or control themes, fonts, preferences, and split layouts live from your shell:
 
 ```bash
 upterm
 upterm --profiles
 upterm --themes
+
+# Live shell control (updates running upterm window immediately via OSC 7773)
+upterm color theme uplight-light
+upterm font family "MesloLGS NF"
+upterm font size 15
+upterm pref opacity 95
+upterm pref settings open appearance
+upterm layout split right
+upterm layout agent open
 ```
 
 ## Theme Previews
@@ -107,22 +116,22 @@ Open multiple shell profiles (`zsh`, `bash`, `fish`, [PowerShell](https://github
 </details>
 
 <details>
-<summary>88 built-in themes and live Settings drawer</summary>
+<summary>88+ built-in themes and tabbed Settings window (Dropdown + Sliders)</summary>
 
-Open the right Settings drawer (`...`) to preview 88 built-in palettes including `mono-dark`, `mono-light`, `brogrammer`, `dracula`, `tokyo-night`, `nord`, `catppuccin`, and `gruvbox`, or load custom `.colortheme` files.
+Open the dedicated tabbed **Settings** window (`Cmd+,` / `Ctrl+,` or gear button) with five focused tabs (**General**, **Appearance**, **Typography**, **Layout**, **Agent**), a searchable **Theme dropdown** (including UpLight Dark/Light/Dusk/Paper, Mono Dark/Light, Brogrammer, Dracula, Tokyo Night, Nord, Catppuccin), and synchronized **Slider + Numeric Input** controls for font size, line height, opacity, padding, and scrollback.
 
-<img src="./docs/assets/feat_themes_dark.webp#gh-dark-mode-only" width="760" alt="88 built-in themes and live Settings drawer" />
-<img src="./docs/assets/feat_themes_light.webp#gh-light-mode-only" width="760" alt="88 built-in themes and live Settings drawer" />
+<img src="./docs/assets/feat_themes_dark.webp#gh-dark-mode-only" width="760" alt="Tabbed Settings window with Theme dropdown and sliders" />
+<img src="./docs/assets/feat_themes_light.webp#gh-light-mode-only" width="760" alt="Tabbed Settings window with Theme dropdown and sliders" />
 
 </details>
 
 <details>
-<summary>Inline @ commands, local LLM agent, and safety guardrail</summary>
+<summary>Full-width bottom Agent split, @ commands, and safety guardrail</summary>
 
-Type `@` for inline command autocomplete or ask a local model ([Gemma 3](https://en.wikipedia.org/wiki/Gemma_(language_model)), [Phi-4 Mini](https://en.wikipedia.org/wiki/Phi_(language_model)), or [Llama 3.2](https://en.wikipedia.org/wiki/Llama_(language_model))). The floating Agent HUD and aura highlight active runs while the guardrail blocks destructive commands such as `rm -rf`.
+Toggle the spacious **full-width bottom Agent split** (`Cmd+Shift+A` / `Ctrl+Shift+A`, toolbar sparkle icon, or `upterm layout agent open`) with a draggable 1px split divider, inline prompt input, and context-aware safety guardrail blocking destructive commands like `rm -rf` while allowing safe flags such as `tail -f`.
 
-<img src="./docs/assets/feat_agent_dark.webp#gh-dark-mode-only" width="760" alt="Inline @ commands, local LLM agent, and safety guardrail" />
-<img src="./docs/assets/feat_agent_light.webp#gh-light-mode-only" width="760" alt="Inline @ commands, local LLM agent, and safety guardrail" />
+<img src="./docs/assets/hero_mac_agent_dark.webp#gh-dark-mode-only" width="760" alt="Full-width bottom Agent split and safety guardrail" />
+<img src="./docs/assets/feat_agent_light.webp#gh-light-mode-only" width="760" alt="Full-width bottom Agent split and safety guardrail" />
 
 </details>
 
@@ -137,12 +146,12 @@ Pure local image path lines (single or comma/space-separated paths) render inlin
 </details>
 
 <details>
-<summary>Native IME composition and Unicode search</summary>
+<summary>Powerlevel10k Unicode, Native IME, and Search bar with caret & close button</summary>
 
-Type multibyte [IME](https://en.wikipedia.org/wiki/Input_method) scripts such as Korean, Japanese, and Chinese with inline preedit underlines directly at the cursor, and search terminal history with `Ctrl+F` match highlighting.
+Render Powerlevel10k prompts seamlessly on macOS, Linux, and Windows with CoreText Nerd Font / `MesloLGS NF` fallback, pixel-exact Powerline & Powerline Extra separators (``, ``, ``, ``), rounded box drawing (`╭─`, `╰─`), CJK IME composition, and an upgraded `Cmd+F` / `Ctrl+F` search bar with a visible 1px text cursor, match counter, Prev/Next controls, and explicit close button.
 
-<img src="./docs/assets/feat_ime_dark.webp#gh-dark-mode-only" width="760" alt="Native IME composition and Unicode search" />
-<img src="./docs/assets/feat_ime_light.webp#gh-light-mode-only" width="760" alt="Native IME composition and Unicode search" />
+<img src="./docs/assets/feat_ime_dark.webp#gh-dark-mode-only" width="760" alt="Powerlevel10k Unicode, native IME composition, and search bar" />
+<img src="./docs/assets/feat_ime_light.webp#gh-light-mode-only" width="760" alt="Powerlevel10k Unicode, native IME composition, and search bar" />
 
 </details>
 

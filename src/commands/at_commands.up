@@ -62,7 +62,11 @@ class AtCommandRegistry {
     }
 
     func registerBuiltins() -> nil {
-        this.register("config", "@config", "Open settings and configuration drawer", "builtin")
+        this.register("config", "@config [general|appearance|typography|layout|agent]", "Open tabbed Settings window", "builtin")
+        this.register("pref", "@pref <cursor|blink|opacity|padding|scrollback> <value>", "Change live terminal preferences", "builtin")
+        this.register("color", "@color <theme|mode|bg|fg|reset> [value]", "Change live terminal theme or colors", "builtin")
+        this.register("font", "@font <family|size|line-height> <value>", "Change live terminal font family, size, or line height", "builtin")
+        this.register("layout", "@layout <split|close|tab|agent> [args]", "Control splits, tabs, and bottom Agent split view", "builtin")
         this.register("theme", "@theme <id|file.colortheme>", "Switch theme or load a .colortheme file", "builtin")
         this.register("themes", "@themes", "List all built-in and .colortheme themes", "builtin")
         this.register("split", "@split [h|v]", "Split active pane horizontally or vertically", "builtin")

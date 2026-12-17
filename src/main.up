@@ -87,6 +87,8 @@ func syncNativeAppState(app: UptermApp, explicitCwd: str, persistPath: str) -> n
     }
     app.host.appSetTheme(app.settings.themeId)
     app.host.appSetAppIcon(appIconPresetIndex(app.settings.appIcon), "")
+    app.host.appSetFont(app.settings.fontFamily, app.settings.fontSize, int(app.settings.lineHeight * 100.0 + 0.5))
+    app.host.appSetPrefs(int(app.settings.opacity * 100.0 + 0.5), app.settings.paddingPx, app.settings.cursorStyle, app.settings.cursorBlink, app.settings.scrollbackLines)
     # Enable persistence AFTER initial state sync so test runs (persistPath=="") never mutate user config
     app.host.appSetConfigPath(persistPath)
 }
@@ -102,11 +104,30 @@ func saveNativePrefsToSettings(app: UptermApp, cfgPath: str) -> nil {
         app.settings.themeId = th
     }
     app.settings.appIcon = appIconNameFromPreset(app.host.appGetAppIcon())
+    ff = app.host.appGetFontFamily()
+    if ff != "" { app.settings.fontFamily = ff }
     fs = app.host.appGetFontSize()
     if fs >= 9 && fs <= 36 {
         app.settings.fontSize = fs
     }
+    lh = app.host.appGetLineHeightPct()
+    if lh >= 110 && lh <= 220 {
+        app.settings.lineHeight = float(lh) / 100.0
+    }
+    op = app.host.appGetOpacityPct()
+    if op >= 40 && op <= 100 {
+        app.settings.opacity = float(op) / 100.0
+    }
+    app.settings.paddingPx = clamp(app.host.appGetPaddingPx(), 4, 28)
+    app.settings.cursorStyle = app.host.appGetCursorStyle()
+    app.settings.cursorBlink = app.host.appGetCursorBlink()
+    app.settings.scrollbackLines = clamp(app.host.appGetScrollbackMax(), 200, 100000)
     app.settings.saveToFile(cfgPath)
+}
+
+func emitOscControl(payload: str) -> nil {
+    if payload == "" { return }
+    print("\x1b]7773;upterm;" + payload + "\x07ok: " + payload)
 }
 
 func printUptermHelp() -> nil {
@@ -118,6 +139,11 @@ func printUptermHelp() -> nil {
     print("  upterm --profiles                       List discovered shells (zsh, bash, PowerShell, CMD, WSL)")
     print("  upterm --themes                         List all built-in and .colortheme themes (UpLight, Brogrammer, Dracula, ...)")
     print("  upterm --theme <id|file.colortheme>     Launch or run with a built-in theme (uplight-dark, uplight-light, ...) or .colortheme file")
+    print("  upterm color <theme|mode|bg|fg|reset>   Live shell control for terminal color/theme (emits OSC 7773)")
+    print("  upterm font <family|size|line-height>   Live shell control for terminal font family, size, or line height")
+    print("  upterm layout <split|close|tab|agent>   Live shell control for panes, tabs, and bottom Agent split")
+    print("  upterm pref <cursor|blink|opacity|...>  Live shell control for preferences, settings window, or search")
+    print("  upterm ctl <domain> <action> [args...]  Unified shell control command for live terminal customization")
     print("  upterm --load-colortheme <file>         Load and inspect a .colortheme file")
     print("  upterm --at <input>                     Execute @ special command, plugin @cmd, or @ <question> agent flow")
     print("  upterm --agent-models                   List supported LLM providers, individual models, and live Ollama tags")
@@ -235,6 +261,48 @@ func main() {
         cmd = args[1]
         if cmd == "--version" || cmd == "-v" || cmd == "version" {
             print("upterm " + uptermCurrentVersion())
+            app.shutdown()
+            return
+        }
+        if cmd == "ctl" || cmd == "pref" || cmd == "preferences" || cmd == "color" || cmd == "font" || cmd == "layout" {
+            dom = cmd
+            startIdx = 2
+            if cmd == "ctl" && len(args) >= 3 {
+                dom = args[2].toLower()
+                startIdx = 3
+            }
+            if startIdx >= len(args) {
+                print("Usage: upterm " + dom + " <action> [value...]")
+                app.shutdown()
+                os.exit(1)
+            }
+            argParts = List<str>()
+            noPersist = false
+            for ai2 in range(startIdx, len(args)) {
+                if args[ai2] == "--no-persist" {
+                    noPersist = true
+                } else {
+                    argParts.push(args[ai2])
+                }
+            }
+            res = app.applyShellControl(dom, argParts.join(" "))
+            if res.startsWith("error:") {
+                print("upterm " + dom + " " + res)
+                app.shutdown()
+                os.exit(1)
+            }
+            oscPayload = res
+            if oscPayload.startsWith("osc:") {
+                oscPayload = oscPayload.slice(4, len(oscPayload))
+            }
+            barIdx = oscPayload.indexOf("|")
+            if barIdx >= 0 {
+                oscPayload = oscPayload.slice(0, barIdx)
+            }
+            if !noPersist && (dom == "color" || dom == "font" || dom == "pref" || dom == "preferences") {
+                app.settings.saveToFile(cfgPath)
+            }
+            emitOscControl(oscPayload)
             app.shutdown()
             return
         }

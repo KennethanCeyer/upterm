@@ -18,6 +18,7 @@ class UptermSettings {
     defaultShellId: str
     defaultWslDistro: str
     opacity: float
+    paddingPx: int
     bellMode: str
     broadcastInput: bool
     enableInlineMedia: bool
@@ -47,6 +48,7 @@ class UptermSettings {
         this.defaultShellId = "zsh"
         this.defaultWslDistro = ""
         this.opacity = 1.0
+        this.paddingPx = 10
         this.bellMode = "visual"
         this.broadcastInput = false
         this.enableInlineMedia = true
@@ -75,6 +77,7 @@ class UptermSettings {
         }
         this.scrollbackLines = clamp(this.scrollbackLines, 200, 100000)
         this.opacity = clamp(this.opacity, 0.4, 1.0)
+        this.paddingPx = clamp(this.paddingPx, 4, 28)
         if this.jsEnginePreference != "auto" && this.jsEnginePreference != "jsc" && this.jsEnginePreference != "v8" {
             this.jsEnginePreference = "auto"
         }
@@ -100,6 +103,7 @@ class UptermSettings {
         obj.setStr("defaultShellId", this.defaultShellId)
         obj.setStr("defaultWslDistro", this.defaultWslDistro)
         obj.setFloat("opacity", this.opacity)
+        obj.setInt("paddingPx", this.paddingPx)
         obj.setStr("bellMode", this.bellMode)
         obj.setBool("broadcastInput", this.broadcastInput)
         obj.setBool("enableInlineMedia", this.enableInlineMedia)
@@ -136,6 +140,7 @@ class UptermSettings {
         if doc.has("defaultShellId") { this.defaultShellId = doc.get("defaultShellId").asStr() }
         if doc.has("defaultWslDistro") { this.defaultWslDistro = doc.get("defaultWslDistro").asStr() }
         if doc.has("opacity") { this.opacity = doc.get("opacity").asFloat() }
+        if doc.has("paddingPx") { this.paddingPx = doc.get("paddingPx").asInt() }
         if doc.has("bellMode") { this.bellMode = doc.get("bellMode").asStr() }
         if doc.has("broadcastInput") { this.broadcastInput = doc.get("broadcastInput").asBool() }
         if doc.has("enableInlineMedia") { this.enableInlineMedia = doc.get("enableInlineMedia").asBool() }

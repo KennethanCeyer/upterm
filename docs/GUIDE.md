@@ -52,4 +52,15 @@ On every launch (unless `autoCheckUpdates` is disabled or `UPTERM_NO_UPDATE_CHEC
 
 When a long-running terminal command (default `notifyMinDurationMs = 3000`) or an agent task completes while the `upterm` window is not focused, `upterm` sends an OS desktop notification and plays a notification sound (`Glass.aiff` via `afplay` + Notification Center on macOS, `notify-send` + `paplay`/`canberra-gtk-play` on Linux, and Windows balloon notification + `SystemSounds` on Windows). Notifications are suppressed whenever the window is already focused. Configure via `@notify [status|on|off|sound on|sound off|min <ms>|test]` or test directly with `upterm --notify-test`.
 
+### Live Shell Control, Powerlevel10k Unicode, Tabbed Settings, Search Bar, and Bottom Agent Split
+
+Control preferences, layout, color, and font dynamically from any running shell via CLI commands (which emit live `OSC 7773;upterm;...` control sequences) or `@` commands:
+
+- **Color & Theme**: `upterm color theme uplight-dark`, `upterm color mode toggle`, `upterm color bg #101216`, `upterm color fg #F4F4F5`, `upterm color reset`.
+- **Font & Typography**: `upterm font family "MesloLGS NF"`, `upterm font size 15`, `upterm font line-height 1.45`.
+- **Preferences & Overlays**: `upterm pref cursor block`, `upterm pref blink off`, `upterm pref opacity 95`, `upterm pref padding 12`, `upterm pref settings open appearance`, `upterm pref search upterm`.
+- **Layout & Bottom Agent Split**: `upterm layout split right`, `upterm layout split down`, `upterm layout tab new`, `upterm layout focus next`, `upterm layout agent open`, `upterm layout agent height 260`.
+- **Powerlevel10k Unicode on macOS**: Automatic CoreText Nerd Font (`MesloLGS NF`, `JetBrainsMono NF`, `Hack NF`, `FiraCode NF`, `Symbols Nerd Font`) + `AppleSymbols` + system cascade fallback, pixel-exact procedural Powerline & Powerline Extra (`U+E0B0`..`U+E0BF`, `U+E0D2`, `U+E0D4`), smooth rounded box drawing (`╭─`, `╰─`), and built-in Remix Icon vector fallbacks for core PUA glyphs.
+- **1px Hairline UI & Clean Controls**: Centered 5-tab Settings window (Theme dropdown + synchronized Slider & Numeric Input controls), Search bar with pixel-accurate 1px caret and explicit Close button, full-width draggable bottom Agent split view, and keyboard-first splits with no cluttered `H`/`V` toolbar buttons.
+
 See [Plugin Developer Guidelines](./PLUGIN_GUIDELINES.md) to extend `@` commands and hooks, and [Keyboard Shortcuts](./SHORTCUTS.md) for the shortcut reference.

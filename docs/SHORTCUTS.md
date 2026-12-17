@@ -48,18 +48,23 @@
 
 | Action | Shortcut | Notes |
 | --- | --- | --- |
-| Find in terminal | `Ctrl+F` | Highlights all matches across the pane (`Enter` next, `Shift+Enter` previous) |
+| Find in terminal | `Cmd+F` / `Ctrl+F` | Floating search bar with visible 1px cursor, match counter, Prev/Next (`Shift+Enter` / `Enter`), and explicit Close (`×`) button |
+| Toggle Full-Width Bottom Agent Split | `Cmd+Shift+A` / `Ctrl+Shift+A` | Opens or closes the spacious full-width bottom Agent split with a draggable 1px top divider |
 | Fuzzy command search (fzf style) | `Ctrl+Shift+F` | Ranks previous commands by subsequence fuzzy match (`Enter` runs selection) |
 | Accept live auto-suggestion | `Right Arrow` or `End` | Accepts the ghost completion suffix shown after the cursor |
 | Open URL or local file path | `Ctrl+Click` | Launches web URLs in the default browser and opens local paths with the OS handler |
 
-## Appearance, Font Size, and Terminal Control
+## Appearance, Settings Window, and Live Shell Control
 
-| Action | Shortcut | Notes |
+| Action | Shortcut / Command | Notes |
 | --- | --- | --- |
-| Open Settings drawer | `Ctrl+,` or click `...` | Scrollable Theme dropdown (88 built-in + `.colortheme`), App Icon, font size, and shortcuts |
-| Toggle Light and Dark mode | `Ctrl+Shift+L` | Switches between Mono Dark and Mono Light |
-| Increase or decrease font size | `Ctrl+=` / `Ctrl+-` | Adjusts terminal font size between `10 px` and `28 px` |
-| Reset font size | `Ctrl+0` | Resets terminal font size to the default `13 px` |
-| Clear screen | `Ctrl+L` | Clears the active shell viewport |
-| Dismiss active overlay | `Esc` | Closes inline `@`, Theme dropdown, Search, Clipboard History, fzf, Settings, or Lightbox |
+| Open Tabbed Settings Window | `Cmd+,` / `Ctrl+,` or Settings icon | Centered 5-tab Settings window (General, Appearance, Typography, Layout, Agent) with Theme Dropdown and synchronized Slider + Numeric Input controls |
+| Toggle Light and Dark mode | `Cmd+Shift+L` / `Ctrl+Shift+L` | Switches between UpLight/Mono Dark and Light pairs |
+| Increase or decrease font size | `Cmd+=` / `Cmd+-` (`Ctrl+=` / `Ctrl+-`) | Adjusts terminal font size between `9 px` and `36 px` |
+| Reset font size | `Cmd+0` / `Ctrl+0` | Resets terminal font size to the default `14 px` |
+| Live shell control (Theme / Color) | `upterm color theme <id>` / `bg <#hex>` / `fg <#hex>` | Changes active palette or colors live in the running terminal via OSC 7773 |
+| Live shell control (Font) | `upterm font family "<name>"` / `size <px>` / `line-height <1.4>` | Changes font family, size, or line height live from your shell |
+| Live shell control (Preferences) | `upterm pref cursor <bar\|block\|underline>` / `opacity <40..100>` / `padding <4..28>` | Updates preferences, opens a Settings tab (`pref settings open appearance`), or triggers search live |
+| Live shell control (Layout) | `upterm layout split <right\|down>` / `tab new` / `agent <open\|close\|height>` | Controls split panes, tabs, and bottom Agent split directly from the shell |
+| Clear screen | `Cmd+K` / `Ctrl+L` | Clears the active shell viewport |
+| Dismiss active overlay | `Esc` | Closes open Dropdown, Settings Window, Search Bar, Agent focus, Clipboard History, or Lightbox |
