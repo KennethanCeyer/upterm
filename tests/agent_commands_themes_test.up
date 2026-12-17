@@ -9,6 +9,9 @@ import SessionContextMemory, formatRelTimeHint from src.agent.session_memory
 import AtCommandRegistry from src.commands.at_commands
 import PluginManager from src.extensions.plugin_manager
 import UptermApp from src.app.upterm_app
+import buildDesktopHtml from src.app.desktop_ui
+import UptermSettings from src.config.settings
+import uiFindById from upkit.core.node
 
 test "context-aware guardrail: blocks force/rf/drop while allowing follow (-f) and file (-f) contexts" {
     # Destructive force / rf / drop MUST be blocked
@@ -242,5 +245,126 @@ test "ephemeral in-memory LLM session context: 5s time hinting, byte cutoff, key
     assertTrue(app.sessions[pid].suspended)
     assertEq(app.sweepExpiredSuspended(15000), 1)
     assertFalse(app.sessionMemories.has(pid))
+    app.shutdown()
+}
+
+test "official UpLight standard themes: built-in presets, bundled .colortheme files, Settings picker, and mode toggling" {
+    app = UptermApp("", "extensions")
+    app.openNewTab("sh", file.tempDir(), false)
+
+    # 1. All 4 UpLight themes exist out-of-the-box with zero duplicates
+    assertTrue(app.themes.has("uplight-dark"))
+    assertTrue(app.themes.has("uplight-light"))
+    assertTrue(app.themes.has("uplight-dusk"))
+    assertTrue(app.themes.has("uplight-paper"))
+
+    ids = app.themes.listIds()
+    seen = Map<str, bool>()
+    for i in range(len(ids)) {
+        assertFalse(seen.has(ids[i]))
+        seen[ids[i]] = true
+    }
+
+    # 2. Verify exact official UpLight palette tokens
+    dk = app.themes.get("uplight-dark")
+    assertEq(dk.name, "UpLight Dark")
+    assertEq(dk.mode, "dark")
+    assertEq(dk.bgCanvas, "#111318")
+    assertEq(dk.termBg, "#111318")
+    assertEq(dk.termFg, "#ECEFF4")
+    assertEq(dk.termCursor, "#60A5FA")
+    assertEq(dk.accent, "#60A5FA")
+    assertEq(dk.ansiPalette[4], "#60A5FA")
+
+    lt = app.themes.get("uplight-light")
+    assertEq(lt.name, "UpLight Light")
+    assertEq(lt.mode, "light")
+    assertEq(lt.bgCanvas, "#FFFFFF")
+    assertEq(lt.termBg, "#FFFFFF")
+    assertEq(lt.termFg, "#12161F")
+    assertEq(lt.termCursor, "#2563EB")
+    assertEq(lt.accent, "#2563EB")
+    assertEq(lt.ansiPalette[12], "#2563EB")
+
+    du = app.themes.get("uplight-dusk")
+    assertEq(du.name, "UpLight Dusk")
+    assertEq(du.mode, "dark")
+    assertEq(du.bgCanvas, "#161925")
+    assertEq(du.termBg, "#161925")
+
+    pa = app.themes.get("uplight-paper")
+    assertEq(pa.name, "UpLight Paper")
+    assertEq(pa.mode, "light")
+    assertEq(pa.bgCanvas, "#FAF8F5")
+    assertEq(pa.termBg, "#FAF8F5")
+    assertEq(pa.termFg, "#1C1917")
+
+    # 3. Verify bundled .colortheme files in themes/ exist and auto-load cleanly
+    assertEq(app.loadBundledThemes(""), 0)
+    assertEq(app.loadBundledThemes("__nonexistent_themes_dir__"), 0)
+    assertGe(app.loadBundledThemes("themes"), 7)
+    assertEq(app.handleInputLine("@theme themes/uplight-dark.colortheme", true), "theme:uplight-dark")
+    assertEq(app.handleInputLine("@theme themes/uplight-light.colortheme", true), "theme:uplight-light")
+    assertEq(app.handleInputLine("@theme themes/uplight-dusk.colortheme", true), "theme:uplight-dusk")
+    assertEq(app.handleInputLine("@theme themes/uplight-paper.colortheme", true), "theme:uplight-paper")
+
+    # 4. Verify @themes, @theme, Settings drawer theme picker, and desktop HTML picker
+    tList = app.handleInputLine("@themes", true)
+    assertTrue(tList.contains("uplight-dark"))
+    assertTrue(tList.contains("uplight-light"))
+    assertTrue(tList.contains("uplight-dusk"))
+    assertTrue(tList.contains("uplight-paper"))
+
+    assertEq(app.handleInputLine("@theme uplight-dark", true), "theme:uplight-dark")
+    assertEq(app.settings.themeId, "uplight-dark")
+    assertEq(app.driver.activeThemeId, "uplight-dark")
+    app.settingsOpen = true
+    tree = app.buildUiTree()
+    pickerOpt = uiFindById(tree, "set-theme")
+    assertFalse(isNil(pickerOpt))
+    picker = expect(pickerOpt, "settings theme picker")
+    assertEq(picker.getProp("value", ""), "uplight-dark")
+    pickerOpts = picker.getProp("options", "")
+    assertTrue(pickerOpts.contains("uplight-dark"))
+    assertTrue(pickerOpts.contains("uplight-light"))
+    assertTrue(pickerOpts.contains("uplight-dusk"))
+    assertTrue(pickerOpts.contains("uplight-paper"))
+    htmlDark = app.renderHtml()
+    assertTrue(htmlDark.contains("data-theme=\"dark\""))
+    assertTrue(htmlDark.contains("#111318"))
+    assertTrue(htmlDark.contains("set-theme"))
+    assertEq(len(app.driver.auditDesignCompliance()), 0)
+
+    assertEq(app.handleInputLine("@theme uplight-light", true), "theme:uplight-light")
+    assertEq(app.settings.themeId, "uplight-light")
+    assertEq(app.driver.activeThemeId, "uplight-light")
+    htmlLight = app.renderHtml()
+    assertTrue(htmlLight.contains("data-theme=\"light\""))
+    assertTrue(htmlLight.contains("#12161F"))
+    assertEq(len(app.driver.auditDesignCompliance()), 0)
+
+    deskHtml = buildDesktopHtml(app.themes, app.shells, "uplight-dark", app.extensions.engineName())
+    assertTrue(deskHtml.contains("\"id\":\"uplight-dark\""))
+    assertTrue(deskHtml.contains("\"id\":\"uplight-light\""))
+    assertTrue(deskHtml.contains("\"id\":\"uplight-dusk\""))
+    assertTrue(deskHtml.contains("\"id\":\"uplight-paper\""))
+    assertTrue(deskHtml.contains("let activeThemeId = \"uplight-dark\";"))
+
+    # 5. UpLight mode toggle pairs (dark <-> light, dusk <-> paper)
+    assertTrue(app.applyTheme("uplight-dark"))
+    assertEq(app.toggleThemeMode(), "uplight-light")
+    assertEq(app.toggleThemeMode(), "uplight-dark")
+    assertTrue(app.applyTheme("uplight-dusk"))
+    assertEq(app.toggleThemeMode(), "uplight-paper")
+    assertEq(app.toggleThemeMode(), "uplight-dusk")
+
+    # 6. Settings JSON persistence preserves UpLight themes
+    st = UptermSettings()
+    st.themeId = "uplight-light"
+    raw = st.toJsonString()
+    stLoaded = UptermSettings()
+    assertTrue(stLoaded.applyJson(raw, app.themes))
+    assertEq(stLoaded.themeId, "uplight-light")
+
     app.shutdown()
 }

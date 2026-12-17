@@ -225,6 +225,8 @@ jobs:
           ./upterm --version
           ./upterm --no-gui
           ./upterm --themes
+          ./upterm --theme uplight-dark --no-gui
+          ./upterm --theme uplight-light --no-gui
           ./upterm --guardrail "rm -rf /tmp/x"
           ./upterm --guardrail "tail -f /var/log/app.log"
           ./upterm --agent-models
@@ -247,6 +249,10 @@ jobs:
           & .\upterm.exe --no-gui
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\upterm.exe --themes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\upterm.exe --theme uplight-dark --no-gui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\upterm.exe --theme uplight-light --no-gui
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\upterm.exe --guardrail "rm -rf /tmp/x"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
