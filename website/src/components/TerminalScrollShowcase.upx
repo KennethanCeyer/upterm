@@ -7,172 +7,180 @@ const TOUR_CHAPTERS = [
         id: "splits",
         num: "01",
         tab: "Tabs & Splits",
-        side: "left",
-        title: "Tabs, splits, and instant recovery.",
-        summary: "Run zsh, bash, PowerShell, and WSL side by side with drag-to-split docking and 5-second tab restore.",
-        callouts: [
-            {
-                id: "tabs",
-                wx: 0.46, wy: 0.055,
-                badge: "Alt+1..9",
-                title: "Multi-Tab Bar",
-                desc: "Hold Alt for numbered badges; reopen closed panes within 5s via Ctrl+Shift+T."
-            },
-            {
-                id: "grip",
-                wx: 0.18, wy: 0.14,
-                badge: "Ctrl+D",
-                title: "Drag Grip Bar",
-                desc: "Drag to re-dock splits, swap panes, promote to a tab, or tear off into a new window."
-            },
-            {
-                id: "dim",
-                wx: 0.28, wy: 0.58,
-                badge: "Alt+Arrow",
-                title: "Inactive Dimming",
-                desc: "Unfocused split panes dim gently so keyboard focus stays obvious."
-            }
+        title: "Fluid splits, focus dimming, and 5s restore.",
+        summary: "Resize nested vertical and horizontal panes smoothly while inactive shells dim gently and closed tabs stay recoverable for 5 seconds.",
+        shortcut: "Alt+1..3 · Ctrl+D · Ctrl+Shift+T",
+        details: [
+            { badge: "Alt+1..3", text: "Numbered tab jump badges with instant focus switch" },
+            { badge: "Ctrl+D", text: "Live resizable split divider with active pane contrast" },
+            { badge: "5.0s Grace", text: "Reopen accidentally closed shells with Ctrl+Shift+T" }
+        ]
+    },
+    {
+        id: "workspace",
+        num: "02",
+        tab: "Workspace & Docking",
+        title: "Zoom-out overview and drag-to-split docking.",
+        summary: "Step back to a Space-style overview of all terminal workspaces, drag panes across drop zones, or tear a split into its own native window.",
+        shortcut: "Drag Grip · Tear-Off · 0.48x Overview",
+        details: [
+            { badge: "0.48x View", text: "Overview zoom-out reveals sibling terminal workspaces" },
+            { badge: "Drag-Dock", text: "Snap panes into 50/50 split targets with live guides" },
+            { badge: "Tear-Off", text: "Detach any split card into an independent window" }
         ]
     },
     {
         id: "themes",
-        num: "02",
-        tab: "88 Themes",
-        side: "right",
-        title: "88 built-in themes, live Settings drawer.",
-        summary: "Preview Nord, Tokyo Night, Dracula, Mono Dark, Mono Light, or custom .colortheme files without restarting.",
-        callouts: [
-            {
-                id: "ansi",
-                wx: 0.34, wy: 0.30,
-                badge: "24-bit RGB",
-                title: "Semantic ANSI",
-                desc: "Full 16, 256, and TrueColor SGR rendering across dark and light palettes."
-            },
-            {
-                id: "palette",
-                wx: 0.80, wy: 0.34,
-                badge: "Ctrl+,",
-                title: "88 Live Palettes",
-                desc: "Dual-swatch dropdown switches every open split instantly with zero reload."
-            },
-            {
-                id: "scale",
-                wx: 0.80, wy: 0.78,
-                badge: "Ctrl++ / -",
-                title: "Icons & Font Scale",
-                desc: "Pick native window icons and resize typography from 10 px to 28 px live."
-            }
+        num: "03",
+        tab: "88 Live Themes",
+        title: "88 built-in palettes with zero-reload preview.",
+        summary: "Slide open the right Settings drawer and crossfade across Mono Dark, Nord, Tokyo Night, Mono Light, or custom .colortheme palettes instantly.",
+        shortcut: "Ctrl+, · 88 Palettes · .colortheme",
+        details: [
+            { badge: "24-bit SGR", text: "TrueColor ANSI rendering across dark and light palettes" },
+            { badge: "Zero Reload", text: "Active shells stay running while colors crossfade live" },
+            { badge: "10–28 px", text: "Live font scaling and native icon selection in drawer" }
         ]
     },
     {
         id: "agent",
-        num: "03",
-        tab: "Local Agent",
-        side: "left",
-        title: "Opt-in local LLM with safety guardrails.",
-        summary: "Type @ to query local open-weights models in RAM-only memory while destructive commands are blocked.",
-        callouts: [
-            {
-                id: "aura",
-                wx: 0.015, wy: 0.18,
-                badge: "Visual Frame",
-                title: "Pulsing Agent Aura",
-                desc: "A clean translucent border signal appears whenever the local agent is active."
-            },
-            {
-                id: "guard",
-                wx: 0.34, wy: 0.34,
-                badge: "Guardrail",
-                title: "Destructive Block",
-                desc: "Stops rm -rf, git push -f, and DROP TABLE while allowing safe flags like tail -f."
-            },
-            {
-                id: "hud",
-                wx: 0.68, wy: 0.78,
-                badge: "0 B on Disk",
-                title: "Floating Agent HUD",
-                desc: "Streams Gemma 3, Phi-4 Mini, or Llama 3.2 output backed by volatile RAM memory."
-            }
+        num: "04",
+        tab: "Local Agent & Guardrails",
+        title: "RAM-only local agent with command guardrails.",
+        summary: "Summon the bottom Agent HUD with @ to stream local open-weights models while destructive commands are blocked before execution.",
+        shortcut: "@agent · 0 B Disk · Guardrail Active",
+        details: [
+            { badge: "Guardrail", text: "Blocks rm -rf and git push -f while allowing tail -f" },
+            { badge: "RAM Only", text: "0 B agent context written to disk; volatile buffer only" },
+            { badge: "Border Aura", text: "Subtle flat perimeter pulse signals live agent streaming" }
         ]
     },
     {
         id: "media",
-        num: "04",
-        tab: "Media & IME",
-        side: "right",
-        title: "Inline images and native CJK IME.",
-        summary: "Render local image paths inline with a zoomable Lightbox and compose Korean, Japanese, and Chinese right at the cursor.",
-        callouts: [
-            {
-                id: "thumbs",
-                wx: 0.24, wy: 0.27,
-                badge: "25% to 400%",
-                title: "Inline Thumbnails",
-                desc: "Pure image paths render inline; click any card to inspect in the zoom Lightbox."
-            },
-            {
-                id: "hover",
-                wx: 0.50, wy: 0.39,
-                badge: "Alt+Shift+V",
-                title: "Smart Links & Clip",
-                desc: "Mixed text image paths preview on hover without shifting rows; multi-image clipboard."
-            },
-            {
-                id: "ime",
-                wx: 0.21, wy: 0.47,
-                badge: "CJK Native",
-                title: "Cursor Preedit IME",
-                desc: "Inline underline composition directly on the terminal cell with no floating box."
-            }
-        ]
-    },
-    {
-        id: "search",
         num: "05",
-        tab: "Search & Plugins",
-        side: "left",
-        title: "Fuzzy history and sandboxed .up plugins.",
-        summary: "Search command history with fzf-style subsequence matching and extend @ commands inside upx sandboxes.",
-        callouts: [
-            {
-                id: "plugin",
-                wx: 0.36, wy: 0.22,
-                badge: "upx Sandbox",
-                title: "Sandboxed .up Plugins",
-                desc: "Runs @calc, @sysinfo, git-status, and youtube-preview with bounded step limits."
-            },
-            {
-                id: "ghost",
-                wx: 0.44, wy: 0.30,
-                badge: "Right / End",
-                title: "Ghost Completion",
-                desc: "Accept inline command auto-suggestions in a single keystroke."
-            },
-            {
-                id: "fzf",
-                wx: 0.66, wy: 0.78,
-                badge: "Ctrl+Shift+F",
-                title: "Bottom Fuzzy Bar",
-                desc: "Ranks past commands by subsequence match; press Enter to run immediately."
-            }
+        tab: "Media, IME & Search",
+        title: "Inline Lightbox, native CJK IME, and fuzzy search.",
+        summary: "Expand inline image thumbnails to a zoomable Lightbox, compose Korean and Japanese at the cell cursor, and rank history with fzf matching.",
+        shortcut: "25–400% Zoom · CJK Preedit · Ctrl+Shift+F",
+        details: [
+            { badge: "Lightbox", text: "Inline image thumbnails expand cleanly from 25% to 400%" },
+            { badge: "CJK Native", text: "Inline preedit underline right on the active terminal cell" },
+            { badge: "Ctrl+Shift+F", text: "Bottom fzf bar highlights live subsequence matches" }
         ]
     }
 ]
 
-const BANDS = [
-    { enterStart: 0.07, dwellStart: 0.15, dwellEnd: 0.24, exitEnd: 0.31, tx: -228, ry: 13.5 },
-    { enterStart: 0.24, dwellStart: 0.32, dwellEnd: 0.41, exitEnd: 0.48, tx: 228,  ry: -13.5 },
-    { enterStart: 0.41, dwellStart: 0.49, dwellEnd: 0.58, exitEnd: 0.65, tx: -228, ry: 13.5 },
-    { enterStart: 0.58, dwellStart: 0.66, dwellEnd: 0.74, exitEnd: 0.80, tx: 228,  ry: -13.5 },
-    { enterStart: 0.74, dwellStart: 0.81, dwellEnd: 0.88, exitEnd: 0.94, tx: -228, ry: 13.5 }
+const LIVE_THEMES = [
+    {
+        id: "mono-dark",
+        name: "Mono Dark",
+        bg: "#0a0a0b",
+        bar: "#141417",
+        surface: "#111114",
+        border: "#27272a",
+        ink: "#f4f4f5",
+        muted: "#a1a1aa",
+        dim: "#71717a",
+        cyan: "#7dd3fc",
+        green: "#4ade80",
+        amber: "#fbbf24",
+        magenta: "#c084fc",
+        red: "#f87171",
+        swA: "#0a0a0b",
+        swB: "#f4f4f5"
+    },
+    {
+        id: "nord",
+        name: "Nord",
+        bg: "#2e3440",
+        bar: "#242933",
+        surface: "#272c36",
+        border: "#434c5e",
+        ink: "#eceff4",
+        muted: "#d8dee9",
+        dim: "#81a1c1",
+        cyan: "#88c0d0",
+        green: "#a3be8c",
+        amber: "#ebcb8b",
+        magenta: "#b48ead",
+        red: "#bf616a",
+        swA: "#2e3440",
+        swB: "#88c0d0"
+    },
+    {
+        id: "tokyo-night",
+        name: "Tokyo Night",
+        bg: "#1a1b26",
+        bar: "#16161e",
+        surface: "#1f2335",
+        border: "#3b4261",
+        ink: "#c0caf5",
+        muted: "#9aa5ce",
+        dim: "#565f89",
+        cyan: "#7dcfff",
+        green: "#9ece6a",
+        amber: "#e0af68",
+        magenta: "#bb9af7",
+        red: "#f7768e",
+        swA: "#1a1b26",
+        swB: "#7aa2f7"
+    },
+    {
+        id: "mono-light",
+        name: "Mono Light",
+        bg: "#ffffff",
+        bar: "#f4f4f5",
+        surface: "#fafafa",
+        border: "#e4e4e7",
+        ink: "#101216",
+        muted: "#52525b",
+        dim: "#71717a",
+        cyan: "#0284c7",
+        green: "#15803d",
+        amber: "#b45309",
+        magenta: "#7e22ce",
+        red: "#b91c1c",
+        swA: "#ffffff",
+        swB: "#101216"
+    }
 ]
 
-const STAGE_W = 1120
-const STAGE_H = 540
-const WIN_W = 600
-const WIN_H = 380
-const PERSPECTIVE = 1600
+const FZF_ROWS = [
+    { cmd: "git diff --stat HEAD~1", score: 0.96, indices: [0, 1, 2, 4, 5, 6] },
+    { cmd: "git status --short --branch", score: 0.84, indices: [0, 1, 2, 11, 13] },
+    { cmd: "git log --graph --oneline -n 12", score: 0.78, indices: [0, 1, 2, 4, 5] },
+    { cmd: "upterm --theme tokyo-night", score: 0.62, indices: [0, 1, 2, 9, 15] }
+]
+
+const WORKSPACE_CARDS = [
+    {
+        id: "api",
+        title: "API Server",
+        shell: "Bash",
+        icon: "ri-terminal-line",
+        cmd: "curl -s localhost:3000/health",
+        out: "{\"status\":\"ok\",\"p99\":\"1.1ms\"}",
+        slot: "tr"
+    },
+    {
+        id: "watch",
+        title: "Build Watcher",
+        shell: "Zsh",
+        icon: "ri-terminal-box-line",
+        cmd: "up test --watch tests/",
+        out: "52 passed · 0 failed · 18ms",
+        slot: "bl"
+    },
+    {
+        id: "ssh",
+        title: "SSH Prod",
+        shell: "WSL",
+        icon: "ri-ubuntu-line",
+        cmd: "tail -f /var/log/upterm.log",
+        out: "[ok] 120fps pty mux ready",
+        slot: "br"
+    }
+]
 
 func clamp01(v) {
     if v < 0 { return 0 }
@@ -180,417 +188,1314 @@ func clamp01(v) {
     return v
 }
 
-func smoothstep(a, b, x) {
-    const t = clamp01((x - a) / (b - a))
-    return t * t * (3 - 2 * t)
+func stepDampedProgress(current, target, dt, smoothing, maxSpeed) {
+    const delta = target - current
+    if Math.abs(delta) < 0.0004 { return target }
+    const safeDt = Math.min(0.05, Math.max(0.001, dt))
+    let step = delta * (1 - Math.exp(-smoothing * safeDt))
+    const maxStep = maxSpeed * safeDt
+    if step > maxStep { step = maxStep }
+    if step < -maxStep { step = -maxStep }
+    return current + step
 }
 
-func easeOutQuart(t) {
-    const u = 1 - clamp01(t)
-    return 1 - u * u * u * u
+func hexToRgb(hex) {
+    const clean = hex.replace("#", "")
+    const r = parseInt(clean.slice(0, 2), 16)
+    const g = parseInt(clean.slice(2, 4), 16)
+    const b = parseInt(clean.slice(4, 6), 16)
+    return [r, g, b]
 }
 
-func lerp(a, b, t) {
-    return a + (b - a) * t
+func lerpHex(hexA, hexB, t) {
+    const u = clamp01(t)
+    const a = hexToRgb(hexA)
+    const b = hexToRgb(hexB)
+    const r = Math.round(a[0] + (b[0] - a[0]) * u)
+    const g = Math.round(a[1] + (b[1] - a[1]) * u)
+    const bl = Math.round(a[2] + (b[2] - a[2]) * u)
+    return "rgb(" + r + "," + g + "," + bl + ")"
 }
 
-func evaluateStage(p, reducedMotion) {
-    if reducedMotion {
-        const idx = Math.min(TOUR_CHAPTERS.length - 1, Math.floor(p * TOUR_CHAPTERS.length * 0.9999))
-        const isFinale = p >= 0.91
-        const weights = TOUR_CHAPTERS.map((_, i) => (isFinale ? (i === 0 ? 1 : 0) : (i === idx ? 1 : 0)))
-        return {
-            tx: 0, ty: isFinale ? -48 : 0, tz: 0, rx: 0, ry: 0, sc: isFinale ? 0.80 : 1,
-            shadow: 0,
-            introAlpha: p < 0.08 ? 1 : 0,
-            finaleAlpha: isFinale ? 1 : 0,
-            settleRing: 0,
-            activeChapter: idx,
-            panelAlpha: isFinale ? 0 : 1,
-            panelSide: TOUR_CHAPTERS[idx].side === "left" ? "right" : "left",
-            lineProgress: isFinale ? 0 : 1,
-            viewWeights: weights
+func hexAlpha(hex, alpha) {
+    const c = hexToRgb(hex)
+    return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + alpha.toFixed(3) + ")"
+}
+
+func blendTheme(a, b, t) {
+    return {
+        bg: lerpHex(a.bg, b.bg, t),
+        bar: lerpHex(a.bar, b.bar, t),
+        surface: lerpHex(a.surface, b.surface, t),
+        border: lerpHex(a.border, b.border, t),
+        ink: lerpHex(a.ink, b.ink, t),
+        muted: lerpHex(a.muted, b.muted, t),
+        dim: lerpHex(a.dim, b.dim, t),
+        cyan: lerpHex(a.cyan, b.cyan, t),
+        green: lerpHex(a.green, b.green, t),
+        amber: lerpHex(a.amber, b.amber, t),
+        magenta: lerpHex(a.magenta, b.magenta, t),
+        red: lerpHex(a.red, b.red, t)
+    }
+}
+
+func drawRoundRect(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w * 0.5, h * 0.5)
+    ctx.beginPath()
+    ctx.moveTo(x + rr, y)
+    ctx.lineTo(x + w - rr, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr)
+    ctx.lineTo(x + w, y + h - rr)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h)
+    ctx.lineTo(x + rr, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr)
+    ctx.lineTo(x, y + rr)
+    ctx.quadraticCurveTo(x, y, x + rr, y)
+    ctx.closePath()
+}
+
+func drawSplitsCanvas(ctx, w, h, t, pal, state, reduced) {
+    const targetSplit = reduced ? 0.54 : (0.52 + Math.sin(t * 0.85) * 0.08)
+    state.splitRatio = reduced ? targetSplit : stepDampedProgress(state.splitRatio, targetSplit, 0.016, 6.0, 1.2)
+    const divX = Math.round(w * state.splitRatio) + 0.5
+    const rightFocused = reduced ? true : (Math.floor(t / 4.2) % 2 === 0)
+    const leftAlpha = rightFocused ? 0.50 : 1.0
+    const rightAlpha = rightFocused ? 1.0 : 0.50
+
+    // Base fill
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(0, 0, w, h)
+
+    // Grip bars at top of both panes
+    const gripH = 24
+    ctx.fillStyle = pal.bar
+    ctx.fillRect(0, 0, w, gripH)
+    ctx.strokeStyle = pal.border
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(0, gripH + 0.5)
+    ctx.lineTo(w, gripH + 0.5)
+    ctx.moveTo(divX, 0)
+    ctx.lineTo(divX, h)
+    ctx.stroke()
+
+    // Active divider highlight handle
+    const handleY = Math.round(h * 0.5)
+    ctx.fillStyle = pal.ink
+    ctx.fillRect(divX - 1.5, handleY - 16, 3, 32)
+
+    // Pane headers
+    ctx.font = "600 10.5px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.textBaseline = "middle"
+    ctx.globalAlpha = leftAlpha
+    ctx.fillStyle = pal.muted
+    ctx.fillText(":: Zsh  ~/upterm", 12, gripH * 0.5)
+    ctx.fillStyle = pal.dim
+    ctx.fillText(Math.round(state.splitRatio * 100) + "%", divX - 34, gripH * 0.5)
+
+    ctx.globalAlpha = rightAlpha
+    ctx.fillStyle = pal.ink
+    ctx.fillText(":: Bash  ~/api", divX + 12, gripH * 0.5)
+    ctx.fillStyle = pal.dim
+    ctx.fillText(Math.round((1 - state.splitRatio) * 100) + "%", w - 34, gripH * 0.5)
+
+    // Left pane: live PTY test runner stream
+    ctx.globalAlpha = leftAlpha
+    ctx.font = "500 11.5px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    let y = gripH + 22
+    const lh = 19
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~/upterm", 14, y)
+    ctx.fillStyle = pal.green
+    ctx.fillText("$", 76, y)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("up test tests/", 89, y)
+
+    const tests = [
+        ["PASS", "vt100_ansi_sgr_truecolor", "0.4ms"],
+        ["PASS", "split_tree_resize_dock", "0.7ms"],
+        ["PASS", "tab_5s_suspend_reopen", "0.3ms"],
+        ["PASS", "pty_utf8_cjk_preedit", "0.5ms"],
+        ["PASS", "guardrail_rm_rf_block", "0.2ms"]
+    ]
+    const revealCount = reduced ? tests.length : Math.min(tests.length, 2 + Math.floor((t * 1.1) % 4))
+    for (let i = 0; i < tests.length; i = i + 1) {
+        y = y + lh
+        const isLive = i < revealCount
+        ctx.fillStyle = isLive ? pal.green : pal.dim
+        ctx.fillText(isLive ? tests[i][0] : "....", 14, y)
+        ctx.fillStyle = pal.muted
+        ctx.fillText(tests[i][1], 52, y)
+        if divX > 250 {
+            ctx.fillStyle = pal.dim
+            ctx.fillText(tests[i][2], divX - 46, y)
         }
     }
 
-    let tx = 0
-    let ty = 0
-    let tz = 0
-    let rx = 0
-    let ry = 0
-    let sc = 1
-    let shadow = 0
-    const viewWeights = [0, 0, 0, 0, 0]
+    y = y + lh + 6
+    ctx.fillStyle = pal.green
+    ctx.fillText("52 passed, 0 failed (0 B disk)", 14, y)
 
-    if p < BANDS[0].enterStart {
-        viewWeights[0] = 1
-    } else if p < BANDS[0].dwellStart {
-        const t = smoothstep(BANDS[0].enterStart, BANDS[0].dwellStart, p)
-        tx = lerp(0, BANDS[0].tx, t)
-        ty = lerp(0, -4, t)
-        tz = lerp(0, 26, t)
-        rx = lerp(0, 2.8, t)
-        ry = lerp(0, BANDS[0].ry, t)
-        sc = lerp(1.0, 0.89, t)
-        shadow = Math.pow(t, 1.15)
-        viewWeights[0] = 1
-    } else if p < BANDS[4].dwellEnd {
-        let handled = false
-        for (let i = 0; i < BANDS.length; i = i + 1) {
-            const b = BANDS[i]
-            if p >= b.dwellStart && p <= b.dwellEnd {
-                const dt = clamp01((p - b.dwellStart) / (b.dwellEnd - b.dwellStart))
-                const micro = Math.sin(dt * Math.PI)
-                tx = b.tx
-                ty = -4 - micro * 3
-                tz = 26 + micro * 6
-                rx = 2.8 + micro * 0.5
-                ry = b.ry + (b.ry > 0 ? -0.8 : 0.8) * dt
-                sc = 0.89 + micro * 0.008
-                shadow = 1.0 + micro * 0.08
-                viewWeights[i] = 1
-                handled = true
-                break
-            }
-            if i < BANDS.length - 1 {
-                const next = BANDS[i + 1]
-                if p > b.dwellEnd && p < next.dwellStart {
-                    const t = smoothstep(b.dwellEnd, next.dwellStart, p)
-                    const arc = Math.sin(t * Math.PI)
-                    tx = lerp(b.tx, next.tx, t)
-                    ty = -4 - arc * 10
-                    tz = 26 + arc * 30
-                    rx = 2.8 + arc * 2.6
-                    ry = lerp(b.ry, next.ry, t)
-                    sc = 0.89 + arc * 0.025
-                    shadow = 1.0 + arc * 0.25
-                    const dissolve = smoothstep(0.14, 0.86, t)
-                    viewWeights[i] = 1 - dissolve
-                    viewWeights[i + 1] = dissolve
-                    handled = true
+    // Right pane: real-time PTY stream + blinking cursor + throughput sparkline
+    ctx.globalAlpha = rightAlpha
+    const rx = divX + 14
+    let ry = gripH + 22
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~/api", rx, ry)
+    ctx.fillStyle = pal.green
+    ctx.fillText(">", rx + 42, ry)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("curl -s :3000/health", rx + 54, ry)
+
+    const tick = reduced ? 12 : Math.floor(t * 2.2)
+    const latency = (1.1 + Math.sin(t * 1.7) * 0.2).toFixed(1)
+    const streamLines = [
+        "{\"ok\":true,\"ms\":" + latency + ",\"pty\":3}",
+        "seq=" + (1040 + tick) + " mux=epoll fps=60",
+        "buf=0B_disk rss=18.4MB"
+    ]
+    for (let i = 0; i < streamLines.length; i = i + 1) {
+        ry = ry + lh
+        ctx.fillStyle = i === 0 ? pal.ink : pal.muted
+        ctx.fillText(streamLines[i], rx, ry)
+    }
+
+    // Active prompt with blinking cursor
+    ry = ry + lh + 10
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~/api", rx, ry)
+    ctx.fillStyle = pal.green
+    ctx.fillText(">", rx + 42, ry)
+    const typed = "watch -n1 upterm status"
+    const chars = reduced ? typed.length : Math.min(typed.length, Math.floor((t * 7) % (typed.length + 10)))
+    const shown = typed.slice(0, chars)
+    ctx.fillStyle = pal.ink
+    ctx.fillText(shown, rx + 54, ry)
+
+    const cursorOn = reduced ? true : (Math.floor(t * 2.1) % 2 === 0)
+    if cursorOn {
+        const cx = rx + 54 + ctx.measureText(shown).width + 2
+        ctx.fillStyle = pal.ink
+        ctx.fillRect(cx, ry - 7, 7, 14)
+    }
+
+    // Monochrome PTY frame-time sparkline in bottom-right corner
+    const sparkW = Math.min(132, w - divX - 28)
+    if sparkW > 60 {
+        const sx0 = rx
+        const sy0 = h - 54
+        const sh = 24
+        ctx.strokeStyle = pal.border
+        ctx.lineWidth = 1
+        ctx.strokeRect(sx0 + 0.5, sy0 + 0.5, sparkW, sh)
+        ctx.beginPath()
+        for (let i = 0; i <= 24; i = i + 1) {
+            const px = sx0 + 4 + ((sparkW - 8) * i) / 24
+            const wave = Math.sin(i * 0.65 - (reduced ? 0 : t * 3.4)) * 0.35 + Math.cos(i * 0.32) * 0.15
+            const py = sy0 + sh * 0.55 - wave * (sh * 0.45)
+            if i === 0 { ctx.moveTo(px, py) } else { ctx.lineTo(px, py) }
+        }
+        ctx.strokeStyle = pal.ink
+        ctx.lineWidth = 1.25
+        ctx.stroke()
+    }
+
+    // 5s restore countdown bar (bottom-left)
+    ctx.globalAlpha = 1
+    const remSec = reduced ? 4.2 : (5.0 - ((t * 0.75) % 4.6))
+    const pillW = Math.min(224, divX - 24)
+    if pillW > 120 {
+        const px = 12
+        const py = h - 38
+        drawRoundRect(ctx, px + 0.5, py + 0.5, pillW, 24, 5)
+        ctx.fillStyle = pal.surface
+        ctx.fill()
+        ctx.strokeStyle = pal.border
+        ctx.lineWidth = 1
+        ctx.stroke()
+
+        // Progress hairline along bottom of restore badge
+        const frac = clamp01(remSec / 5.0)
+        ctx.fillStyle = pal.ink
+        ctx.fillRect(px + 6, py + 21, Math.round((pillW - 12) * frac), 1.5)
+
+        ctx.font = "500 10.5px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+        ctx.fillStyle = pal.muted
+        ctx.fillText("Ctrl+Shift+T reopen", px + 9, py + 11)
+        ctx.fillStyle = pal.ink
+        ctx.fillText(remSec.toFixed(1) + "s", px + pillW - 34, py + 11)
+    }
+}
+
+func drawOverviewCanvas(ctx, w, h, t, pal, reduced) {
+    // Transparent vector overlay over the zoomed-out 0.48x workspace grid
+    ctx.clearRect(0, 0, w, h)
+
+    const pad = 16
+    const gap = 14
+    const cw = (w - pad * 2 - gap) * 0.5
+    const ch = (h - pad * 2 - gap) * 0.5
+
+    // Primary card (top-left) grip anchor -> Top-right docking drop zone
+    const x0 = pad + cw * 0.72
+    const y0 = pad + 18
+    const tx = pad + cw + gap + cw * 0.5
+    const ty = pad + ch * 0.5
+    const cx = (x0 + tx) * 0.5
+    const cy = Math.min(y0, ty) - 24
+
+    // Subtle alignment grid lines in background gap
+    ctx.strokeStyle = pal.border
+    ctx.lineWidth = 1
+    ctx.setLineDash([2, 5])
+    ctx.beginPath()
+    ctx.moveTo(Math.round(w * 0.5) + 0.5, pad)
+    ctx.lineTo(Math.round(w * 0.5) + 0.5, h - pad)
+    ctx.moveTo(pad, Math.round(h * 0.5) + 0.5)
+    ctx.lineTo(w - pad, Math.round(h * 0.5) + 0.5)
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // Target dock zone highlight (right half of top-right slot)
+    const pulse = reduced ? 0.75 : (0.55 + Math.sin(t * 2.6) * 0.35)
+    const dzX = pad + cw + gap + cw * 0.5 + 4
+    const dzY = pad + 6
+    const dzW = cw * 0.5 - 10
+    const dzH = ch - 12
+    drawRoundRect(ctx, Math.round(dzX) + 0.5, Math.round(dzY) + 0.5, Math.round(dzW), Math.round(dzH), 6)
+    ctx.fillStyle = hexAlpha(pal.ink, 0.05 * pulse)
+    ctx.fill()
+    ctx.strokeStyle = hexAlpha(pal.ink, 0.65 * pulse)
+    ctx.lineWidth = 1.25
+    ctx.setLineDash([5, 4])
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // Corner snap brackets on target dock zone
+    const bLen = 9
+    ctx.strokeStyle = pal.ink
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(dzX, dzY + bLen)
+    ctx.lineTo(dzX, dzY)
+    ctx.lineTo(dzX + bLen, dzY)
+    ctx.moveTo(dzX + dzW - bLen, dzY)
+    ctx.lineTo(dzX + dzW, dzY)
+    ctx.lineTo(dzX + dzW, dzY + bLen)
+    ctx.moveTo(dzX, dzY + dzH - bLen)
+    ctx.lineTo(dzX, dzY + dzH)
+    ctx.lineTo(dzX + bLen, dzY + dzH)
+    ctx.moveTo(dzX + dzW - bLen, dzY + dzH)
+    ctx.lineTo(dzX + dzW, dzY + dzH)
+    ctx.lineTo(dzX + dzW, dzY + dzH - bLen)
+    ctx.stroke()
+
+    // Label inside dock drop zone
+    ctx.font = "600 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.textBaseline = "middle"
+    ctx.fillStyle = pal.ink
+    ctx.fillText("SPLIT 50%", dzX + 10, dzY + dzH * 0.5 - 7)
+    ctx.fillStyle = pal.muted
+    ctx.fillText("DROP DOCK", dzX + 10, dzY + dzH * 0.5 + 8)
+
+    // Animated dashed Bezier tear-off / drag-to-split trajectory
+    ctx.strokeStyle = pal.ink
+    ctx.lineWidth = 1.4
+    ctx.setLineDash([6, 4])
+    ctx.lineDashOffset = reduced ? 0 : -(t * 26)
+    ctx.beginPath()
+    ctx.moveTo(x0, y0)
+    ctx.quadraticCurveTo(cx, cy, dzX + dzW * 0.3, dzY + dzH * 0.5)
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // Secondary tear-off trajectory from primary bottom edge to bottom-left card
+    const x1 = pad + cw * 0.32
+    const y1 = pad + ch - 8
+    const bx = pad + cw * 0.45
+    const by = pad + ch + gap + 22
+    ctx.strokeStyle = hexAlpha(pal.muted, 0.72)
+    ctx.lineWidth = 1.15
+    ctx.setLineDash([4, 4])
+    ctx.lineDashOffset = reduced ? 0 : -(t * 18)
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.quadraticCurveTo(x1 - 14, (y1 + by) * 0.5, bx, by)
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // Origin dot & animated moving drag node along primary Bezier
+    ctx.fillStyle = pal.ink
+    ctx.beginPath()
+    ctx.arc(x0, y0, 3.5, 0, Math.PI * 2)
+    ctx.fill()
+
+    const prog = reduced ? 0.58 : ((t * 0.42) % 1)
+    const inv = 1 - prog
+    const mx = inv * inv * x0 + 2 * inv * prog * cx + prog * prog * (dzX + dzW * 0.3)
+    const my = inv * inv * y0 + 2 * inv * prog * cy + prog * prog * (dzY + dzH * 0.5)
+
+    ctx.fillStyle = pal.bg
+    ctx.strokeStyle = pal.ink
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.arc(mx, my, 5.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = pal.ink
+    ctx.beginPath()
+    ctx.arc(mx, my, 2, 0, Math.PI * 2)
+    ctx.fill()
+
+    // Scale readout tag at bottom center
+    const tagW = 196
+    const tagX = Math.round((w - tagW) * 0.5)
+    const tagY = h - 26
+    drawRoundRect(ctx, tagX + 0.5, tagY + 0.5, tagW, 20, 4)
+    ctx.fillStyle = pal.bar
+    ctx.fill()
+    ctx.strokeStyle = pal.border
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.font = "600 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.ink
+    ctx.fillText("WORKSPACE OVERVIEW · 0.48x", tagX + 14, tagY + 10.5)
+}
+
+func drawThemesCanvas(ctx, w, h, t, pal, themeIdx, nextThemeIdx, blendT, reduced) {
+    // Terminal left region (leave right side for sliding Settings drawer)
+    const drawerW = w > 520 ? 206 : 0
+    const viewW = Math.max(200, w - drawerW)
+
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(0, 0, w, h)
+
+    // Subtle right divider aligned with drawer
+    if drawerW > 0 {
+        ctx.strokeStyle = pal.border
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(viewW + 0.5, 0)
+        ctx.lineTo(viewW + 0.5, h)
+        ctx.stroke()
+    }
+
+    ctx.font = "500 11.5px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.textBaseline = "middle"
+    let y = 24
+    const lh = 20
+    const curTheme = LIVE_THEMES[themeIdx] || LIVE_THEMES[0]
+
+    // Command 1: ls --color=always
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~", 16, y)
+    ctx.fillStyle = pal.green
+    ctx.fillText(">", 28, y)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("ls --color=always", 42, y)
+
+    y = y + lh
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("src/", 16, y)
+    ctx.fillStyle = pal.magenta
+    ctx.fillText("themes/", 56, y)
+    ctx.fillStyle = pal.green
+    ctx.fillText("install.sh", 118, y)
+    ctx.fillStyle = pal.muted
+    ctx.fillText("README.md", 204, y)
+
+    // Command 2: upterm --theme
+    y = y + lh + 8
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~", 16, y)
+    ctx.fillStyle = pal.green
+    ctx.fillText(">", 28, y)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("upterm --theme " + curTheme.id, 42, y)
+
+    y = y + lh
+    ctx.fillStyle = pal.amber
+    ctx.fillText("88 built-in palettes", 16, y)
+    ctx.fillStyle = pal.muted
+    ctx.fillText("+ .colortheme", 164, y)
+
+    // Live 24-bit ANSI swatch strip inside canvas
+    y = y + lh + 12
+    ctx.font = "600 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.dim
+    ctx.fillText("ACTIVE PALETTE SPECTRUM  ·  " + curTheme.name.toUpperCase(), 16, y)
+
+    y = y + 14
+    const swatches = [pal.ink, pal.muted, pal.cyan, pal.green, pal.amber, pal.magenta, pal.red]
+    const swGap = 6
+    const swW = Math.max(24, Math.floor((viewW - 32 - swGap * (swatches.length - 1)) / swatches.length))
+    for (let i = 0; i < swatches.length; i = i + 1) {
+        const sx = 16 + i * (swW + swGap)
+        const lift = reduced ? 0 : Math.sin(t * 2.4 + i * 0.55) * 1.8
+        drawRoundRect(ctx, sx, y + lift, swW, 24, 4)
+        ctx.fillStyle = swatches[i]
+        ctx.fill()
+        ctx.strokeStyle = pal.border
+        ctx.lineWidth = 1
+        ctx.stroke()
+    }
+
+    // Syntax preview block
+    y = y + 46
+    ctx.font = "500 11px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.magenta
+    ctx.fillText("func", 16, y)
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("applyTheme", 52, y)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("(name: str) {", 124, y)
+
+    y = y + 18
+    ctx.fillStyle = pal.muted
+    ctx.fillText("  palette = load(", 16, y)
+    ctx.fillStyle = pal.green
+    ctx.fillText("\"" + curTheme.id + "\"", 136, y)
+    ctx.fillStyle = pal.muted
+    ctx.fillText(")", 136 + ctx.measureText("\"" + curTheme.id + "\"").width + 2, y)
+
+    y = y + 18
+    ctx.fillStyle = pal.ink
+    ctx.fillText("}", 16, y)
+
+    // Crossfade transition indicator at bottom
+    const barY = h - 30
+    const barW = Math.max(120, viewW - 32)
+    ctx.fillStyle = pal.surface
+    drawRoundRect(ctx, 16, barY, barW, 18, 4)
+    ctx.fill()
+    ctx.strokeStyle = pal.border
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    const fillW = Math.round((barW - 4) * ((themeIdx + blendT) / LIVE_THEMES.length))
+    ctx.fillStyle = pal.cyan
+    ctx.fillRect(18, barY + 14, Math.max(14, fillW), 2)
+
+    ctx.font = "500 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.muted
+    ctx.fillText("Mono Dark -> Nord -> Tokyo Night -> Mono Light", 24, barY + 8)
+}
+
+func drawAgentCanvas(ctx, w, h, t, pal, reduced) {
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(0, 0, w, h)
+
+    // Flat monochrome + semantic border aura pulse (zero drop-shadow)
+    const auraPulse = reduced ? 0.72 : (0.38 + Math.sin(t * 2.8) * 0.34)
+    ctx.strokeStyle = hexAlpha(pal.cyan, auraPulse)
+    ctx.lineWidth = 2
+    ctx.strokeRect(2, 2, w - 4, h - 4)
+    ctx.strokeStyle = hexAlpha(pal.ink, auraPulse * 0.28)
+    ctx.lineWidth = 1
+    ctx.strokeRect(6.5, 6.5, w - 13, h - 13)
+
+    // Subtle perimeter scan tracer dot moving along top border
+    if !reduced {
+        const scanX = 8 + ((t * 140) % Math.max(40, w - 64))
+        ctx.fillStyle = pal.cyan
+        ctx.fillRect(scanX, 1, 44, 2)
+    }
+
+    ctx.font = "500 11.5px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.textBaseline = "middle"
+    let y = 26
+    const lh = 20
+
+    // Trace 1: pwd
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~/upterm", 18, y)
+    ctx.fillStyle = pal.green
+    ctx.fillText(">", 80, y)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("pwd", 94, y)
+    y = y + lh
+    ctx.fillStyle = pal.muted
+    ctx.fillText("/workspace/upterm", 18, y)
+
+    // Trace 2: Destructive command BLOCKED
+    y = y + lh + 8
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~/upterm", 18, y)
+    ctx.fillStyle = pal.green
+    ctx.fillText(">", 80, y)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("@rm -rf /tmp/prod", 94, y)
+
+    y = y + lh + 2
+    drawRoundRect(ctx, 18, y - 9, 64, 18, 3)
+    ctx.fillStyle = hexAlpha(pal.red, 0.16)
+    ctx.fill()
+    ctx.strokeStyle = pal.red
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.font = "700 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.red
+    ctx.fillText("BLOCKED", 28, y)
+
+    ctx.font = "500 11px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.muted
+    ctx.fillText("risk=high · recursive delete intercepted", 92, y)
+
+    // Trace 3: Safe command ALLOWED
+    y = y + lh + 10
+    ctx.font = "500 11.5px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~/upterm", 18, y)
+    ctx.fillStyle = pal.green
+    ctx.fillText(">", 80, y)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("tail -f build.log", 94, y)
+
+    y = y + lh + 2
+    drawRoundRect(ctx, 18, y - 9, 64, 18, 3)
+    ctx.fillStyle = hexAlpha(pal.green, 0.16)
+    ctx.fill()
+    ctx.strokeStyle = pal.green
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.font = "700 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.green
+    ctx.fillText("ALLOWED", 28, y)
+
+    ctx.font = "500 11px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.muted
+    ctx.fillText("safe stream-follow flag verified", 92, y)
+
+    // Live guardrail stream trace pulse strip
+    const traceY = y + 26
+    if traceY < h - 108 {
+        ctx.strokeStyle = pal.border
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(18, traceY + 0.5)
+        ctx.lineTo(w - 18, traceY + 0.5)
+        ctx.stroke()
+
+        const bars = 26
+        const bw = 5
+        const bgap = 4
+        for (let i = 0; i < bars; i = i + 1) {
+            const bx = 18 + i * (bw + bgap)
+            if bx + bw > w - 18 { break }
+            const energy = reduced ? 0.55 : (0.25 + 0.65 * Math.abs(Math.sin(t * 3.1 - i * 0.35)))
+            const bh = Math.round(4 + energy * 14)
+            ctx.fillStyle = i % 7 === 0 ? pal.cyan : pal.dim
+            ctx.fillRect(bx, traceY + 22 - bh, bw, bh)
+        }
+
+        ctx.font = "500 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+        ctx.fillStyle = pal.dim
+        ctx.fillText("RAM BUFFER 312 MB · DISK 0 B · GUARDRAIL ON", 18, traceY + 34)
+    }
+}
+
+func drawMediaFzfCanvas(ctx, w, h, t, pal, state, reduced) {
+    ctx.fillStyle = pal.bg
+    ctx.fillRect(0, 0, w, h)
+
+    // Upper area: inline thumbnail expanding smoothly to Lightbox ratio + CJK IME
+    const fzfH = 112
+    const upperH = Math.max(150, h - fzfH)
+
+    ctx.font = "500 11.5px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.textBaseline = "middle"
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~", 16, 20)
+    ctx.fillStyle = pal.green
+    ctx.fillText(">", 28, 20)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("@attach architecture-chart.png", 42, 20)
+
+    // Smoothly expanding Lightbox frame (thumbnail -> expanded preview)
+    const targetZoom = reduced ? 0.72 : (0.5 + 0.5 * Math.sin(t * 0.95 - 0.6))
+    state.mediaZoom = reduced ? targetZoom : stepDampedProgress(state.mediaZoom, targetZoom, 0.016, 4.5, 0.9)
+    const cardW = Math.round(164 + state.mediaZoom * Math.min(200, w - 210))
+    const cardH = Math.round(74 + state.mediaZoom * Math.min(54, upperH - 120))
+    const cardX = 16
+    const cardY = 36
+
+    drawRoundRect(ctx, cardX + 0.5, cardY + 0.5, cardW, cardH, 6)
+    ctx.fillStyle = pal.surface
+    ctx.fill()
+    ctx.strokeStyle = state.mediaZoom > 0.55 ? pal.ink : pal.border
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    // Lightbox top bar inside expanded card
+    ctx.fillStyle = pal.bar
+    ctx.fillRect(cardX + 1, cardY + 1, cardW - 2, 18)
+    ctx.strokeStyle = pal.border
+    ctx.beginPath()
+    ctx.moveTo(cardX + 1, cardY + 19.5)
+    ctx.lineTo(cardX + cardW - 1, cardY + 19.5)
+    ctx.stroke()
+
+    const zoomPct = Math.round(100 + state.mediaZoom * 85)
+    ctx.font = "600 9.5px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.muted
+    ctx.fillText("architecture-chart.png", cardX + 8, cardY + 10)
+    ctx.fillStyle = pal.ink
+    ctx.fillText(zoomPct + "%", cardX + cardW - 36, cardY + 10)
+
+    // Monochrome vector bars inside Lightbox card
+    const barCount = 7
+    const plotX = cardX + 14
+    const plotY = cardY + 28
+    const plotW = cardW - 28
+    const plotH = Math.max(24, cardH - 38)
+    const heights = [0.36, 0.54, 0.88, 0.62, 0.74, 0.95, 0.48]
+    const bw = Math.max(8, Math.floor((plotW - (barCount - 1) * 8) / barCount))
+    for (let i = 0; i < barCount; i = i + 1) {
+        const bx = plotX + i * (bw + 8)
+        const bh = Math.round(plotH * heights[i])
+        ctx.fillStyle = i === 2 || i === 5 ? pal.ink : pal.dim
+        ctx.fillRect(bx, plotY + plotH - bh, bw, bh)
+    }
+
+    // Inline CJK IME composition line below Lightbox card
+    const imeY = Math.min(upperH - 18, cardY + cardH + 20)
+    ctx.font = "500 11.5px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.cyan
+    ctx.fillText("~", 16, imeY)
+    ctx.fillStyle = pal.green
+    ctx.fillText(">", 28, imeY)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("echo '", 42, imeY)
+
+    const preedit = "한글 · 日本語"
+    const preX = 42 + ctx.measureText("echo '").width
+    const preW = ctx.measureText(preedit).width
+    ctx.fillStyle = hexAlpha(pal.cyan, 0.16)
+    ctx.fillRect(preX - 1, imeY - 8, preW + 2, 16)
+    ctx.fillStyle = pal.ink
+    ctx.fillText(preedit, preX, imeY)
+    ctx.strokeStyle = pal.cyan
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(preX, imeY + 8.5)
+    ctx.lineTo(preX + preW, imeY + 8.5)
+    ctx.stroke()
+    ctx.fillStyle = pal.ink
+    ctx.fillText(" IME'", preX + preW + 2, imeY)
+
+    // Bottom fzf fuzzy search bar with live subsequence match highlights
+    const fy = h - fzfH
+    ctx.fillStyle = pal.surface
+    ctx.fillRect(0, fy, w, fzfH)
+    ctx.strokeStyle = pal.border
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(0, fy + 0.5)
+    ctx.lineTo(w, fy + 0.5)
+    ctx.moveTo(0, fy + 26.5)
+    ctx.lineTo(w, fy + 26.5)
+    ctx.stroke()
+
+    ctx.font = "600 11px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    ctx.fillStyle = pal.cyan
+    ctx.fillText(">", 14, fy + 13)
+    ctx.fillStyle = pal.ink
+    ctx.fillText("git", 28, fy + 13)
+    const caretBlink = reduced ? true : (Math.floor(t * 2.2) % 2 === 0)
+    if caretBlink {
+        ctx.fillStyle = pal.ink
+        ctx.fillRect(52, fy + 7, 1.5, 12)
+    }
+    ctx.fillStyle = pal.dim
+    ctx.fillText("Ctrl+Shift+F · 4/128", w - 148, fy + 13)
+
+    const activeRow = reduced ? 0 : (Math.floor(t * 0.7) % FZF_ROWS.length)
+    ctx.font = "500 11px \"Roboto Mono\", ui-monospace, Menlo, monospace"
+    for (let r = 0; r < FZF_ROWS.length; r = r + 1) {
+        const rowY = fy + 38 + r * 19
+        const isSel = r === activeRow
+        if isSel {
+            ctx.fillStyle = pal.bar
+            ctx.fillRect(8, rowY - 9, w - 16, 18)
+            ctx.fillStyle = pal.ink
+            ctx.fillRect(8, rowY - 9, 2, 18)
+        }
+        const item = FZF_ROWS[r]
+        let cx = 18
+        for (let c = 0; c < item.cmd.length; c = c + 1) {
+            const ch = item.cmd[c]
+            let isMatch = false
+            for (let m = 0; m < item.indices.length; m = m + 1) {
+                if item.indices[m] === c {
+                    isMatch = true
                     break
                 }
             }
+            const cw = ctx.measureText(ch).width
+            if isMatch {
+                ctx.fillStyle = pal.cyan
+                ctx.fillText(ch, cx, rowY)
+                ctx.fillRect(cx, rowY + 6, Math.max(4, cw - 0.5), 1.5)
+            } else {
+                ctx.fillStyle = isSel ? pal.ink : pal.muted
+                ctx.fillText(ch, cx, rowY)
+            }
+            cx = cx + cw
         }
-        if !handled {
-            viewWeights[4] = 1
+
+        // Subsequence score bar on right side
+        if w > 380 {
+            const barMax = 44
+            const bx = w - 64
+            ctx.fillStyle = pal.border
+            ctx.fillRect(bx, rowY - 2, barMax, 3)
+            ctx.fillStyle = isSel ? pal.cyan : pal.dim
+            ctx.fillRect(bx, rowY - 2, Math.round(barMax * item.score), 3)
         }
-    } else {
-        const landT = clamp01((p - BANDS[4].dwellEnd) / (0.955 - BANDS[4].dwellEnd))
-        const ease = easeOutQuart(landT)
-        const arc = Math.sin(landT * Math.PI)
-        tx = lerp(BANDS[4].tx, 0, ease)
-        ty = lerp(-4, -84, ease) - arc * 10
-        tz = lerp(26, 0, ease) + arc * 18
-        rx = lerp(2.8, 0, ease)
-        ry = lerp(BANDS[4].ry, 0, ease)
-        sc = lerp(0.89, 0.72, ease)
-        shadow = Math.pow(1 - ease, 1.45)
-
-        const backToHero = smoothstep(0.08, 0.72, landT)
-        viewWeights[4] = 1 - backToHero
-        viewWeights[0] = backToHero
-    }
-
-    const introAlpha = 1 - smoothstep(0.035, 0.10, p)
-    const finaleAlpha = smoothstep(0.915, 0.975, p)
-    const settleRing = Math.sin(smoothstep(0.92, 0.985, p) * Math.PI)
-
-    let activeChapter = 0
-    let panelAlpha = 0
-    let lineProgress = 0
-    for (let i = 0; i < BANDS.length; i = i + 1) {
-        const b = BANDS[i]
-        const winIn = smoothstep(b.enterStart + 0.035, b.dwellStart + 0.018, p)
-        const winOut = 1 - smoothstep(b.dwellEnd - 0.015, b.exitEnd - 0.025, p)
-        const alpha = winIn * winOut
-        if alpha > panelAlpha {
-            panelAlpha = alpha
-            activeChapter = i
-            const lIn = smoothstep(b.dwellStart - 0.015, b.dwellStart + 0.035, p)
-            const lOut = 1 - smoothstep(b.dwellEnd - 0.018, b.dwellEnd + 0.015, p)
-            lineProgress = lIn * lOut
-        }
-    }
-
-    const panelSide = TOUR_CHAPTERS[activeChapter].side === "left" ? "right" : "left"
-
-    return {
-        tx: tx,
-        ty: ty,
-        tz: tz,
-        rx: rx,
-        ry: ry,
-        sc: sc,
-        shadow: shadow,
-        introAlpha: introAlpha,
-        finaleAlpha: finaleAlpha,
-        settleRing: settleRing,
-        activeChapter: activeChapter,
-        panelAlpha: panelAlpha,
-        panelSide: panelSide,
-        lineProgress: lineProgress,
-        viewWeights: viewWeights
     }
 }
 
-func projectWindowPoint(wx, wy, st) {
-    const lx0 = (wx - 0.5) * WIN_W * st.sc
-    const ly0 = (wy - 0.5) * WIN_H * st.sc
-    const radY = (st.ry * Math.PI) / 180
-    const radX = (st.rx * Math.PI) / 180
-    const cy = Math.cos(radY)
-    const sy = Math.sin(radY)
-    const cx = Math.cos(radX)
-    const sx = Math.sin(radX)
+func MorphWindowStage({
+    activeIdx,
+    siteTheme,
+    reducedMotion,
+    pinnedThemeIdx,
+    onSelectTheme,
+    canvasId
+}) {
+    const canvasRef = useRef(null)
+    const stageRef = useRef(null)
+    const activeIdxRef = useRef(activeIdx)
+    const siteThemeRef = useRef(siteTheme)
+    const reducedRef = useRef(reducedMotion)
+    const pinnedThemeRef = useRef(pinnedThemeIdx)
+    const [displayThemeIdx, setDisplayThemeIdx] = useState(0)
+    const displayThemeIdxRef = useRef(0)
 
-    const x1 = lx0 * cy
-    const z1 = -lx0 * sy
-    const y2 = ly0 * cx - z1 * sx
-    const z2 = ly0 * sx + z1 * cx + st.tz
+    activeIdxRef.current = activeIdx
+    siteThemeRef.current = siteTheme
+    reducedRef.current = reducedMotion
+    pinnedThemeRef.current = pinnedThemeIdx
 
-    const persp = PERSPECTIVE / Math.max(400, PERSPECTIVE - z2)
-    return {
-        x: STAGE_W * 0.5 + st.tx + x1 * persp,
-        y: STAGE_H * 0.5 + st.ty + y2 * persp
-    }
-}
+    useEffect(() => {
+        if typeof window === "undefined" { return }
+        const canvas = canvasRef.current
+        const stage = stageRef.current
+        if !canvas || !stage { return }
 
-func renderSceneContent(idx) {
-    if idx === 0 {
-        return <div className="ut-panes ut-panes-vertical">
-            <div className="ut-pane is-dim">
-                <div className="ut-grip-bar">
-                    <span className="ut-grip-left"><i className="ri-draggable" /><i className="ri-terminal-box-line" /><span>Zsh</span></span>
-                    <i className="ri-close-line" />
-                </div>
-                <div className="ut-pane-scroll">
-                    <div className="ut-log-block">
-                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">$</span><span className="ut-cmd-txt">up test tests/</span></div>
-                        <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-green">PASS</span> VT100/ANSI/OSC emulator</div>
-                        <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-green">PASS</span> nested split workspace</div>
-                        <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-green">PASS</span> 5s suspend reopen</div>
-                        <div className="ut-out-row ut-tone-green">52 passed, 0 failed (0 B live)</div>
-                    </div>
-                </div>
+        let rafId = 0
+        let lastTs = 0
+        let elapsed = 0
+        let frameCount = 0
+        let width = 0
+        let height = 0
+        let dpr = 1
+        let stageInView = true
+        let docVisible = typeof document !== "undefined" ? (document.visibilityState === "visible") : true
+        const animState = {
+            splitRatio: 0.54,
+            mediaZoom: 0.65
+        }
+
+        const resize = () => {
+            const rect = stage.getBoundingClientRect()
+            if rect.width < 10 || rect.height < 10 {
+                width = 0
+                height = 0
+                return false
+            }
+            width = Math.round(rect.width)
+            height = Math.round(rect.height)
+            dpr = Math.min(window.devicePixelRatio || 1, 2)
+            canvas.width = Math.round(width * dpr)
+            canvas.height = Math.round(height * dpr)
+            return true
+        }
+
+        const renderFrame = () => {
+            const ctx = canvas.getContext("2d")
+            if !ctx || width <= 0 || height <= 0 { return }
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+            const idx = activeIdxRef.current
+            const isDarkSite = siteThemeRef.current === "dark"
+            const reduced = reducedRef.current
+            const basePal = isDarkSite ? LIVE_THEMES[0] : LIVE_THEMES[3]
+
+            if idx === 0 {
+                drawSplitsCanvas(ctx, width, height, elapsed, basePal, animState, reduced)
+            } else if idx === 1 {
+                drawOverviewCanvas(ctx, width, height, elapsed, basePal, reduced)
+            } else if idx === 2 {
+                const pinned = pinnedThemeRef.current
+                let curIdx = 0
+                let nxtIdx = 1
+                let blendT = 0
+                if pinned >= 0 {
+                    curIdx = pinned
+                    nxtIdx = pinned
+                    blendT = 0
+                } else if reduced {
+                    curIdx = 1
+                    nxtIdx = 1
+                    blendT = 0
+                } else {
+                    const segDur = 2.8
+                    const total = (elapsed / segDur) % LIVE_THEMES.length
+                    curIdx = Math.floor(total)
+                    nxtIdx = (curIdx + 1) % LIVE_THEMES.length
+                    const frac = total - curIdx
+                    blendT = frac > 0.72 ? clamp01((frac - 0.72) / 0.28) : 0
+                }
+                if displayThemeIdxRef.current !== curIdx {
+                    displayThemeIdxRef.current = curIdx
+                    setDisplayThemeIdx(curIdx)
+                }
+                const blended = blendTheme(LIVE_THEMES[curIdx], LIVE_THEMES[nxtIdx], blendT)
+                drawThemesCanvas(ctx, width, height, elapsed, blended, curIdx, nxtIdx, blendT, reduced)
+            } else if idx === 3 {
+                drawAgentCanvas(ctx, width, height, elapsed, basePal, reduced)
+            } else {
+                drawMediaFzfCanvas(ctx, width, height, elapsed, basePal, animState, reduced)
+            }
+
+            frameCount = frameCount + 1
+            canvas.dataset.chapter = String(idx)
+            if frameCount <= 3 || frameCount % 6 === 0 {
+                canvas.dataset.frames = String(frameCount)
+            }
+        }
+
+        const stopLoop = () => {
+            if rafId !== 0 {
+                window.cancelAnimationFrame(rafId)
+                rafId = 0
+            }
+            canvas.dataset.running = "false"
+        }
+
+        const step = (ts) => {
+            rafId = 0
+            if !stageInView || !docVisible || reducedRef.current || width < 10 {
+                canvas.dataset.running = "false"
+                return
+            }
+            if lastTs === 0 { lastTs = ts }
+            const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) * 0.001))
+            lastTs = ts
+            elapsed = elapsed + dt
+            renderFrame()
+            rafId = window.requestAnimationFrame(step)
+        }
+
+        const syncLoop = () => {
+            const hasBox = resize()
+            if !hasBox {
+                stopLoop()
+                return
+            }
+            renderFrame()
+            if stageInView && docVisible && !reducedRef.current {
+                if rafId === 0 {
+                    lastTs = 0
+                    canvas.dataset.running = "true"
+                    rafId = window.requestAnimationFrame(step)
+                }
+            } else {
+                stopLoop()
+            }
+        }
+
+        const onVis = () => {
+            docVisible = document.visibilityState === "visible"
+            syncLoop()
+        }
+
+        let ro = null
+        if typeof ResizeObserver !== "undefined" {
+            ro = new ResizeObserver(() => {
+                syncLoop()
+            })
+            ro.observe(stage)
+        }
+
+        let io = null
+        if typeof IntersectionObserver !== "undefined" {
+            io = new IntersectionObserver((entries) => {
+                if entries && entries.length > 0 {
+                    stageInView = entries[0].isIntersecting
+                    syncLoop()
+                }
+            }, { threshold: 0 })
+            io.observe(stage)
+        }
+
+        document.addEventListener("visibilitychange", onVis)
+        syncLoop()
+
+        return () => {
+            stopLoop()
+            document.removeEventListener("visibilitychange", onVis)
+            if ro { ro.disconnect() }
+            if io { io.disconnect() }
+        }
+    }, [activeIdx, siteTheme, reducedMotion, pinnedThemeIdx])
+
+    const isOverview = activeIdx === 1
+    const isThemes = activeIdx === 2
+    const isAgent = activeIdx === 3
+    const isSplits = activeIdx === 0
+    const isMedia = activeIdx === 4
+
+    const activeLiveTheme = LIVE_THEMES[pinnedThemeIdx >= 0 ? pinnedThemeIdx : displayThemeIdx] || LIVE_THEMES[0]
+    const winThemeClass = isThemes
+        ? ("ut-theme-" + activeLiveTheme.id)
+        : (siteTheme === "dark" ? "ut-theme-mono-dark" : "ut-theme-mono-light")
+
+    return <div className={"ut-window ut-morph-win " + winThemeClass + (isAgent ? " is-agent-mode" : "")}>
+        <div className="ut-titlebar">
+            <div className="ut-tabs">
+                <span className={activeIdx === 0 || activeIdx === 2 || activeIdx === 4 ? "ut-tab is-active" : "ut-tab"}>
+                    {isSplits && <span className="ut-alt-badge tnum">1</span>}
+                    <i className="ri-terminal-box-line ut-tab-ic" aria-hidden="true" />
+                    <span className="ut-tab-label">Zsh</span>
+                    <i className="ri-close-line ut-tab-close-static" aria-hidden="true" />
+                </span>
+                <span className={activeIdx === 1 || activeIdx === 3 ? "ut-tab is-active" : "ut-tab"}>
+                    {isSplits && <span className="ut-alt-badge tnum">2</span>}
+                    <i className="ri-terminal-line ut-tab-ic" aria-hidden="true" />
+                    <span className="ut-tab-label">{isAgent ? "@agent" : "Bash"}</span>
+                </span>
+                <span className="ut-tab">
+                    {isSplits && <span className="ut-alt-badge tnum">3</span>}
+                    <i className="ri-ubuntu-line ut-tab-ic" aria-hidden="true" />
+                    <span className="ut-tab-label">WSL</span>
+                </span>
             </div>
-            <div className="ut-pane is-focused">
-                <div className="ut-grip-bar">
-                    <span className="ut-grip-left"><i className="ri-draggable" /><i className="ri-terminal-line" /><span>Bash</span></span>
-                    <i className="ri-close-line" />
-                </div>
-                <div className="ut-pane-scroll">
-                    <div className="ut-log-block">
-                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/api</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">curl -s localhost:3000/health</span></div>
-                        <div className="ut-out-row">{"{\"status\":\"ok\",\"latency_ms\":1.2}"}</div>
-                    </div>
-                    <div className="ut-cmd-row">
-                        <span className="ut-ansi-cyan ut-underline">~/api</span>
-                        <span className="ut-ansi-green">{">"}</span>
-                        <span className="ut-caret" />
-                    </div>
-                </div>
+            <div className="ut-tab-actions">
+                <span className="ut-tb-btn" aria-hidden="true"><i className="ri-add-line" /></span>
+                <span className={isOverview ? "ut-tb-btn is-active" : "ut-tb-btn"} aria-hidden="true"><i className="ri-layout-grid-line" /></span>
+            </div>
+            <div className="ut-title-spacer" />
+            <div className="ut-win-controls" aria-hidden="true">
+                <span className={isThemes ? "ut-tb-btn is-active" : "ut-tb-btn"}><i className="ri-settings-3-line" /></span>
+                <span className="ut-wc-glyph"><i className="ri-subtract-line" /></span>
+                <span className="ut-wc-glyph"><i className="ri-checkbox-blank-line" /></span>
+                <span className="ut-wc-glyph"><i className="ri-close-line" /></span>
             </div>
         </div>
-    }
 
-    if idx === 1 {
-        return <div className="ut-tour-scene-row">
-            <div className="ut-panes ut-panes-single">
-                <div className="ut-pane is-focused">
-                    <div className="ut-pane-scroll">
-                        <div className="ut-log-block">
-                            <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">ls --color=always</span></div>
-                            <div className="ut-out-row"><span className="ut-ansi-cyan">src/</span>   <span className="ut-ansi-cyan">themes/</span>   <span className="ut-ansi-green">install.sh</span>   README.md</div>
-                        </div>
-                        <div className="ut-log-block">
-                            <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">upterm --themes</span></div>
-                            <div className="ut-out-row"><span className="ut-ansi-amber">88 built-in themes</span> + custom <span className="ut-ansi-magenta">.colortheme</span> palettes</div>
-                        </div>
-                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~</span><span className="ut-ansi-green">{">"}</span><span className="ut-caret" /></div>
+        <div className={"ut-morph-stage" + (isOverview ? " is-overview" : "")} ref={stageRef}>
+            {/* Sibling Workspace Cards revealed only during 0.48x Space-style Zoom-Out (Chapter 02) */}
+            <div className={"ut-overview-backdrop" + (isOverview ? " is-open" : "")} aria-hidden={!isOverview}>
+                <div className="ut-overview-slot ut-overview-slot-primary" />
+                {WORKSPACE_CARDS.map((card) => <div key={card.id} className="ut-overview-card">
+                    <div className="ut-overview-card-bar">
+                        <span className="ut-overview-card-title">
+                            <i className={card.icon} aria-hidden="true" />
+                            <span>{card.title}</span>
+                        </span>
+                        <span className="ut-overview-card-shell tnum">{card.shell}</span>
                     </div>
-                </div>
+                    <div className="ut-overview-card-body">
+                        <div className="ut-overview-card-cmd">$ {card.cmd}</div>
+                        <div className="ut-overview-card-out">{card.out}</div>
+                    </div>
+                </div>)}
             </div>
-            <aside className="ut-drawer ut-tour-drawer">
+
+            {/* Primary Morphing Terminal Surface: scales to 0.48 in Chapter 02, returns to 1.0 in Chapters 01, 03, 04, 05 */}
+            <div className={"ut-primary-surface" + (isOverview ? " is-zoomed-out" : "")}>
+                {isOverview && <div className="ut-primary-mini-bar">
+                    <span className="ut-overview-card-title">
+                        <i className="ri-draggable" aria-hidden="true" />
+                        <span>Primary · Zsh + Bash</span>
+                    </span>
+                    <span className="ut-overview-card-shell tnum">ACTIVE</span>
+                </div>}
+                {isOverview && <div className="ut-primary-mini-body">
+                    <div className="ut-overview-card-cmd">~/upterm $ up test tests/</div>
+                    <div className="ut-overview-card-out">52 passed, 0 failed · drag grip to dock</div>
+                </div>}
+            </div>
+
+            {/* Full-stage DPR 60fps Canvas Engine */}
+            <canvas
+                ref={canvasRef}
+                id={canvasId}
+                className={"ut-morph-canvas" + (isOverview ? " is-overlay-mode" : "")}
+                aria-hidden="true"
+            />
+
+            {/* Right-docked Live Settings Drawer (Chapter 03) */}
+            <aside className={"ut-morph-drawer" + (isThemes ? " is-open" : "")} aria-hidden={!isThemes}>
                 <div className="ut-drawer-title">Settings</div>
                 <div className="ut-drawer-sec">
                     <span className="ut-drawer-lbl">Color Theme (88)</span>
-                    <div className="ut-theme-trigger">
-                        <span className="ut-swatch-pair"><span style={{ backgroundColor: "#2E3440" }} /><span style={{ backgroundColor: "#88C0D0" }} /></span>
-                        <span className="ut-theme-name">Nord</span>
-                        <i className="ri-arrow-down-s-line" />
-                    </div>
-                    <div className="ut-tour-theme-list">
-                        <div className="ut-theme-opt"><span className="ut-swatch-pair"><span style={{ backgroundColor: "#0A0A0B" }} /><span style={{ backgroundColor: "#F4F4F5" }} /></span><span>Mono Dark</span></div>
-                        <div className="ut-theme-opt is-active"><span className="ut-swatch-pair"><span style={{ backgroundColor: "#2E3440" }} /><span style={{ backgroundColor: "#88C0D0" }} /></span><span>Nord</span><i className="ri-check-line ut-ctx-check" /></div>
-                        <div className="ut-theme-opt"><span className="ut-swatch-pair"><span style={{ backgroundColor: "#1A1B26" }} /><span style={{ backgroundColor: "#7AA2F7" }} /></span><span>Tokyo Night</span></div>
-                        <div className="ut-theme-opt"><span className="ut-swatch-pair"><span style={{ backgroundColor: "#282A36" }} /><span style={{ backgroundColor: "#BD93F9" }} /></span><span>Dracula</span></div>
+                    <div className="ut-morph-theme-list">
+                        {LIVE_THEMES.map((th, i) => {
+                            const isSel = activeLiveTheme.id === th.id
+                            return <button
+                                key={th.id}
+                                type="button"
+                                tabIndex={isThemes ? 0 : -1}
+                                className={isSel ? "ut-theme-opt is-active" : "ut-theme-opt"}
+                                onClick={() => onSelectTheme(i)}
+                            >
+                                <span className="ut-swatch-pair">
+                                    <span style={{ backgroundColor: th.swA }} />
+                                    <span style={{ backgroundColor: th.swB }} />
+                                </span>
+                                <span>{th.name}</span>
+                                {isSel && <i className="ri-check-line ut-ctx-check" aria-hidden="true" />}
+                            </button>
+                        })}
                     </div>
                 </div>
                 <div className="ut-drawer-sec">
-                    <span className="ut-drawer-lbl">Font Size: 13 px</span>
+                    <span className="ut-drawer-lbl tnum">Font Scale · 13 px</span>
                     <div className="ut-drawer-row">
                         <span className="ut-drawer-btn">A-</span>
                         <span className="ut-drawer-btn">A+</span>
                     </div>
                 </div>
             </aside>
-        </div>
-    }
 
-    if idx === 2 {
-        return <div className="ut-tour-scene-row">
-            <div className="ut-panes ut-panes-single">
-                <div className="ut-pane is-focused">
-                    <div className="ut-pane-scroll">
-                        <div className="ut-log-block">
-                            <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">pwd</span></div>
-                            <div className="ut-out-row">/workspace/upterm</div>
-                        </div>
-                        <div className="ut-log-block">
-                            <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">@rm -rf /tmp/prod</span></div>
-                            <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-red">BLOCKED</span> risk=high destructive recursive delete</div>
-                        </div>
-                        <div className="ut-log-block">
-                            <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">tail -f build.log</span></div>
-                            <div className="ut-out-row ut-tone-muted"><span className="ut-ansi-green">ALLOWED</span> safe stream-follow flag</div>
-                        </div>
-                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">{">"}</span><span className="ut-caret" /></div>
-                    </div>
-                </div>
-            </div>
-            <div className="ut-agent-hud">
+            {/* Bottom Floating Agent HUD (Chapter 04) */}
+            <div className={"ut-morph-agent-hud" + (isAgent ? " is-open" : "")} aria-hidden={!isAgent}>
                 <div className="ut-agent-hud-head">
-                    <span className="ut-agent-hud-title"><span className="ut-agent-dot" /><span>Agent (gemma3:1b)  Streaming...</span></span>
-                    <span className="ut-agent-hud-acts"><span>Config</span><i className="ri-close-line" /></span>
+                    <span className="ut-agent-hud-title">
+                        <span className="ut-agent-dot" />
+                        <span>Local Agent · gemma3:1b</span>
+                    </span>
+                    <span className="ut-agent-hud-acts tnum">
+                        <span>0 B disk</span>
+                        <i className="ri-shield-check-line" aria-hidden="true" />
+                    </span>
                 </div>
                 <div className="ut-agent-hud-body">
-                    <div>Checking workspace in volatile RAM buffer...</div>
-                    <div>[EXECUTED] pwd</div>
-                    <div>[GUARDRAIL] Blocked rm -rf /tmp/prod</div>
+                    <div>[RAM] Analyzing workspace in volatile buffer...</div>
+                    <div>[GUARDRAIL] Blocked destructive: rm -rf /tmp/prod</div>
+                    <div>[ALLOW] Verified safe stream: tail -f build.log</div>
                 </div>
             </div>
-        </div>
-    }
 
-    if idx === 3 {
-        return <div className="ut-panes ut-panes-single">
-            <div className="ut-pane is-focused">
-                <div className="ut-pane-scroll">
-                    <div className="ut-log-block">
-                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~</span><span className="ut-ansi-green">{">"}</span><span className="ut-cmd-txt">@attach architecture-chart.png</span></div>
-                        <div className="ut-inline-thumbs">
-                            <span className="ut-thumb-btn">
-                                <svg viewBox="0 0 148 76" width="76" height="40" className="ut-thumb-svg"><rect width="148" height="76" rx="6" fill="#131418" /><rect x="10" y="10" width="52" height="5" rx="2" fill="#e4e4e7" /><rect x="14" y="42" width="12" height="24" rx="2" fill="#52525b" /><rect x="34" y="32" width="12" height="34" rx="2" fill="#71717a" /><rect x="54" y="22" width="12" height="44" rx="2" fill="#ffffff" /><rect x="74" y="36" width="12" height="30" rx="2" fill="#71717a" /><rect x="94" y="28" width="12" height="38" rx="2" fill="#a1a1aa" /><rect x="114" y="18" width="12" height="48" rx="2" fill="#e4e4e7" /></svg>
-                            </span>
-                            <span className="ut-thumb-btn">
-                                <svg viewBox="0 0 148 76" width="76" height="40" className="ut-thumb-svg"><rect width="148" height="76" rx="6" fill="#111622" /><circle cx="74" cy="38" r="20" fill="none" stroke="#60a5fa" strokeWidth="4" /><circle cx="74" cy="38" r="8" fill="#f4f4f5" /></svg>
-                            </span>
-                        </div>
-                    </div>
-                    <div className="ut-log-block">
-                        <div className="ut-out-row">Saved build capture to <span className="ut-ansi-cyan ut-underline">./dist/report.png</span> <span className="ut-hover-chip">Hover preview</span></div>
-                    </div>
-                    <div className="ut-log-block">
-                        <div className="ut-cmd-row">
-                            <span className="ut-ansi-cyan ut-underline">~</span>
-                            <span className="ut-ansi-green">{">"}</span>
-                            <span className="ut-cmd-txt">echo {"'"}<span className="ut-ime-preedit">한글</span> IME{"'"}</span>
-                            <span className="ut-caret" />
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    }
-
-    return <div className="ut-tour-scene-row">
-        <div className="ut-panes ut-panes-single">
-            <div className="ut-pane is-focused">
-                <div className="ut-pane-scroll">
-                    <div className="ut-log-block">
-                        <div className="ut-cmd-row"><span className="ut-ansi-cyan ut-underline">~/upterm</span><span className="ut-ansi-green">$</span><span className="ut-cmd-txt">@calc (12 + 8) * 3</span></div>
-                        <div className="ut-out-row"><span className="ut-ansi-magenta">plugin</span> sysinfo-command {"->"} 60 (0.04 ms)</div>
-                    </div>
-                    <div className="ut-log-block">
-                        <div className="ut-cmd-row">
-                            <span className="ut-ansi-cyan ut-underline">~/upterm</span>
-                            <span className="ut-ansi-green">$</span>
-                            <span className="ut-cmd-txt">git diff</span>
-                            <span className="ut-ghost-inline"> --stat HEAD~1</span>
-                            <span className="ut-caret" />
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div className="ut-fzf-bar">
-            <div className="ut-fzf-top">
-                <span className="ut-fzf-prompt">{">"}</span>
-                <span className="ut-fzf-query-static">git</span>
-                <span className="ut-fzf-count tnum">5/10</span>
-                <i className="ri-close-line" />
-            </div>
-            <div className="ut-fzf-list">
-                <div className="ut-fzf-row is-active">git diff --stat HEAD~1</div>
-                <div className="ut-fzf-row">git status --short</div>
-                <div className="ut-fzf-row">git log --graph --oneline -n 12</div>
+            {/* Subtle Chapter Status Pill for Media/IME/Search (Chapter 05) */}
+            <div className={"ut-morph-media-pill" + (isMedia ? " is-open" : "")} aria-hidden={!isMedia}>
+                <i className="ri-image-line" aria-hidden="true" />
+                <span className="tnum">Lightbox · CJK IME · fzf</span>
             </div>
         </div>
     </div>
 }
 
 export func TerminalScrollShowcase({ theme, navigate }) {
-    const trackRef = useRef(null)
-    const [progress, setProgress] = useState(0)
-    const [mobileIdx, setMobileIdx] = useState(0)
-    const [hoveredCallout, setHoveredCallout] = useState("")
-    const [copiedInstall, setCopiedInstall] = useState(false)
-    const [reducedMotion, setReducedMotion] = useState(false)
+    const sectionRef = useRef(null)
+    const sentinelRefs = useRef([])
+    const snapTrackRef = useRef(null)
+    const railFillRef = useRef(null)
+    const scrollLockRef = useRef(false)
+    const lockTimerRef = useRef(0)
+    const activeIdxRef = useRef(0)
+    const dampedRailRef = useRef(0.2)
 
+    const [activeIdx, setActiveIdx] = useState(0)
+    const [reducedMotion, setReducedMotion] = useState(false)
+    const [pinnedThemeIdx, setPinnedThemeIdx] = useState(-1)
+    const [copiedInstall, setCopiedInstall] = useState(false)
+
+    activeIdxRef.current = activeIdx
+
+    // Detect prefers-reduced-motion live
     useEffect(() => {
-        if typeof window === "undefined" { return }
+        if typeof window === "undefined" || !window.matchMedia { return }
         const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
         setReducedMotion(mq.matches)
-
-        let rafId = 0
-        const update = () => {
-            rafId = 0
-            const el = trackRef.current
-            if !el { return }
-            const rect = el.getBoundingClientRect()
-            const scrollable = Math.max(1, rect.height - window.innerHeight)
-            const clamped = clamp01(-rect.top / scrollable)
-            setProgress(clamped)
+        const onChange = (e) => { setReducedMotion(e.matches) }
+        if mq.addEventListener {
+            mq.addEventListener("change", onChange)
+            return () => mq.removeEventListener("change", onChange)
         }
+        return undefined
+    }, [])
 
-        const onScroll = () => {
-            if rafId === 0 {
-                rafId = window.requestAnimationFrame(update)
+    // Desktop IntersectionObserver on invisible 50dvh sentinel bands (discrete state transitions only)
+    useEffect(() => {
+        if typeof window === "undefined" || typeof IntersectionObserver === "undefined" { return }
+
+        const unlock = () => {
+            scrollLockRef.current = false
+            if lockTimerRef.current !== 0 {
+                window.clearTimeout(lockTimerRef.current)
+                lockTimerRef.current = 0
             }
         }
 
-        update()
-        window.addEventListener("scroll", onScroll, { passive: true })
-        window.addEventListener("resize", onScroll, { passive: true })
+        const onUserScrollIntent = () => {
+            if scrollLockRef.current { unlock() }
+        }
+
+        window.addEventListener("wheel", onUserScrollIntent, { passive: true })
+        window.addEventListener("touchstart", onUserScrollIntent, { passive: true })
+        window.addEventListener("scrollend", unlock, { passive: true })
+
+        const observer = new IntersectionObserver((entries) => {
+            if scrollLockRef.current { return }
+            if window.innerWidth <= 1080 { return }
+
+            const vpMid = window.innerHeight * 0.5
+            let bestIdx = -1
+            let bestDist = 999999
+
+            for (let i = 0; i < entries.length; i = i + 1) {
+                const entry = entries[i]
+                if entry.isIntersecting {
+                    const idxAttr = entry.target.getAttribute("data-chapter-idx")
+                    const idx = Number(idxAttr)
+                    const rect = entry.boundingClientRect
+                    const dist = Math.abs((rect.top + rect.height * 0.5) - vpMid)
+                    if dist < bestDist {
+                        bestDist = dist
+                        bestIdx = idx
+                    }
+                }
+            }
+
+            if bestIdx >= 0 && bestIdx !== activeIdxRef.current {
+                setActiveIdx(bestIdx)
+            }
+        }, {
+            root: null,
+            rootMargin: "-48% 0px -48% 0px",
+            threshold: 0
+        })
+
+        for (let i = 0; i < TOUR_CHAPTERS.length; i = i + 1) {
+            const el = sentinelRefs.current[i]
+            if el { observer.observe(el) }
+        }
+
         return () => {
-            if rafId !== 0 { window.cancelAnimationFrame(rafId) }
-            window.removeEventListener("scroll", onScroll)
-            window.removeEventListener("resize", onScroll)
+            observer.disconnect()
+            window.removeEventListener("wheel", onUserScrollIntent)
+            window.removeEventListener("touchstart", onUserScrollIntent)
+            window.removeEventListener("scrollend", unlock)
+            unlock()
         }
     }, [])
 
-    const jumpToTarget = (targetProgress, idx) => {
-        if idx >= 0 { setMobileIdx(idx) }
-        if typeof window === "undefined" || !trackRef.current { return }
-        if window.innerWidth <= 1080 {
-            setProgress(targetProgress)
+    // Mobile horizontal snap track observer (syncs activeIdx on swipe)
+    useEffect(() => {
+        if typeof window === "undefined" || typeof IntersectionObserver === "undefined" { return }
+        const track = snapTrackRef.current
+        if !track { return }
+        const cards = track.querySelectorAll("[data-snap-idx]")
+        if !cards || cards.length === 0 { return }
+
+        const io = new IntersectionObserver((entries) => {
+            if scrollLockRef.current { return }
+            if window.innerWidth > 1080 { return }
+            for (let i = 0; i < entries.length; i = i + 1) {
+                const entry = entries[i]
+                if entry.isIntersecting && entry.intersectionRatio >= 0.55 {
+                    const idx = Number(entry.target.getAttribute("data-snap-idx"))
+                    if idx >= 0 && idx !== activeIdxRef.current {
+                        setActiveIdx(idx)
+                    }
+                }
+            }
+        }, {
+            root: track,
+            threshold: 0.6
+        })
+
+        for (let i = 0; i < cards.length; i = i + 1) {
+            io.observe(cards[i])
+        }
+        return () => io.disconnect()
+    }, [])
+
+    // Smooth damped progress bar (exponential decay + max velocity clamp via stepDampedProgress)
+    useEffect(() => {
+        if typeof window === "undefined" { return }
+        const fillEl = railFillRef.current
+        if !fillEl { return }
+
+        const target = (activeIdx + 1) / TOUR_CHAPTERS.length
+        if reducedMotion {
+            dampedRailRef.current = target
+            fillEl.style.transform = "scaleX(" + target.toFixed(4) + ")"
             return
         }
-        const rect = trackRef.current.getBoundingClientRect()
-        const top = rect.top + window.scrollY
-        const scrollable = Math.max(1, rect.height - window.innerHeight)
-        window.scrollTo({ top: top + clamp01(targetProgress) * scrollable, behavior: "smooth" })
+
+        let rafId = 0
+        let lastTs = 0
+        const tick = (ts) => {
+            rafId = 0
+            if lastTs === 0 { lastTs = ts }
+            const dt = (ts - lastTs) * 0.001
+            lastTs = ts
+            const next = stepDampedProgress(dampedRailRef.current, target, dt, 8.5, 2.2)
+            dampedRailRef.current = next
+            fillEl.style.transform = "scaleX(" + next.toFixed(4) + ")"
+            if Math.abs(target - next) > 0.0005 {
+                rafId = window.requestAnimationFrame(tick)
+            }
+        }
+        rafId = window.requestAnimationFrame(tick)
+        return () => {
+            if rafId !== 0 { window.cancelAnimationFrame(rafId) }
+        }
+    }, [activeIdx, reducedMotion])
+
+    const lockScrollBriefly = (ms) => {
+        scrollLockRef.current = true
+        if typeof window === "undefined" { return }
+        if lockTimerRef.current !== 0 {
+            window.clearTimeout(lockTimerRef.current)
+        }
+        lockTimerRef.current = window.setTimeout(() => {
+            scrollLockRef.current = false
+            lockTimerRef.current = 0
+        }, ms)
+    }
+
+    const handleSelectChapter = (idx) => {
+        if idx < 0 || idx >= TOUR_CHAPTERS.length { return }
+        setActiveIdx(idx)
+        if typeof window === "undefined" { return }
+
+        if window.innerWidth <= 1080 {
+            const track = snapTrackRef.current
+            if track {
+                const targetCard = track.querySelector("[data-snap-idx=\"" + idx + "\"]")
+                if targetCard {
+                    lockScrollBriefly(550)
+                    track.scrollTo({
+                        left: targetCard.offsetLeft,
+                        behavior: reducedMotion ? "auto" : "smooth"
+                    })
+                }
+            }
+            return
+        }
+
+        const sentinel = sentinelRefs.current[idx]
+        if sentinel {
+            const rect = sentinel.getBoundingClientRect()
+            const targetY = Math.max(0, window.scrollY + rect.top + rect.height * 0.5 - window.innerHeight * 0.5)
+            if Math.abs(targetY - window.scrollY) > 4 {
+                lockScrollBriefly(900)
+                window.scrollTo({
+                    top: targetY,
+                    behavior: reducedMotion ? "auto" : "smooth"
+                })
+            }
+        }
+    }
+
+    const handleThemeClick = (themeIdx) => {
+        setPinnedThemeIdx((prev) => (prev === themeIdx ? -1 : themeIdx))
     }
 
     const go = (e, path) => {
@@ -608,246 +1513,104 @@ export func TerminalScrollShowcase({ theme, navigate }) {
         setTimeout(() => setCopiedInstall(false), 1600)
     }
 
-    const st = evaluateStage(progress, reducedMotion)
-    const active = TOUR_CHAPTERS[st.activeChapter] || TOUR_CHAPTERS[0]
-    const mobileActive = TOUR_CHAPTERS[mobileIdx] || TOUR_CHAPTERS[0]
-    const isDark = theme === "dark"
-    const isFinale = progress >= 0.90
+    const activeChapter = TOUR_CHAPTERS[activeIdx] || TOUR_CHAPTERS[0]
 
-    const nordActive = (st.viewWeights[1] || 0) > 0.5
-    const agentAuraActive = (st.viewWeights[2] || 0) > 0.45
-    const splitTabsActive = (st.viewWeights[0] || 0) > 0.45
-    const termThemeClass = nordActive
-        ? "ut-theme-nord"
-        : (isDark ? "ut-theme-mono-dark" : "ut-theme-mono-light")
+    return <section
+        ref={sectionRef}
+        className="ut-tour-section"
+        aria-label="Interactive feature walkthrough"
+        data-active-chapter={activeChapter.id}
+    >
+        <div className="ut-tour-track">
+            {/* Invisible discrete sentinel bands (5 x 50dvh = 250dvh inside 310vh track) */}
+            <div className="ut-tour-sentinels" aria-hidden="true">
+                {TOUR_CHAPTERS.map((ch, idx) => <div
+                    key={"sentinel-" + ch.id}
+                    ref={(el) => { sentinelRefs.current[idx] = el }}
+                    className="ut-tour-sentinel"
+                    data-chapter-idx={String(idx)}
+                />)}
+            </div>
 
-    const winTransform = "perspective(" + PERSPECTIVE + "px) translate3d(" + st.tx.toFixed(1) + "px, " + st.ty.toFixed(1) + "px, " + st.tz.toFixed(1) + "px) rotateX(" + st.rx.toFixed(2) + "deg) rotateY(" + st.ry.toFixed(2) + "deg) scale(" + st.sc.toFixed(4) + ")"
-
-    // Strictly flat (shadow: none) at start and finale; smooth directional shadow while elevated in 3D
-    let dynamicShadow = "none"
-    if st.shadow > 0.008 {
-        const s = st.shadow
-        const dirX = Math.round(-st.ry * 1.35 * s)
-        const y1 = Math.round(26 * s)
-        const blur1 = Math.round(64 * s)
-        const spread1 = -Math.round(14 * s)
-        const alpha1 = isDark ? (0.74 * s).toFixed(3) : (0.20 * s).toFixed(3)
-        const y2 = Math.round(10 * s)
-        const blur2 = Math.round(24 * s)
-        const alpha2 = isDark ? (0.50 * s).toFixed(3) : (0.11 * s).toFixed(3)
-        const rim = isDark ? ", 0 0 0 1px rgba(255, 255, 255, " + (0.10 * s).toFixed(3) + ")" : ""
-        dynamicShadow = dirX + "px " + y1 + "px " + blur1 + "px " + spread1 + "px rgba(0, 0, 0, " + alpha1 + "), " + Math.round(dirX * 0.4) + "px " + y2 + "px " + blur2 + "px -6px rgba(0, 0, 0, " + alpha2 + ")" + rim
-    }
-
-    const panelIsRight = st.panelSide === "right"
-    const panelShiftPx = Math.round((1 - st.panelAlpha) * (panelIsRight ? 28 : -28))
-    const panelStyle = {
-        opacity: Number(st.panelAlpha.toFixed(3)),
-        transform: "translate3d(" + panelShiftPx + "px, 0px, 0px)",
-        pointerEvents: st.panelAlpha > 0.35 ? "auto" : "none"
-    }
-
-    const slotYs = [228, 322, 416]
-    const finaleShiftPx = Math.round((1 - st.finaleAlpha) * 24)
-    const finaleStyle = {
-        opacity: Number(st.finaleAlpha.toFixed(3)),
-        transform: "translate3d(0px, " + finaleShiftPx + "px, 0px)",
-        pointerEvents: st.finaleAlpha > 0.45 ? "auto" : "none"
-    }
-
-    const introStyle = {
-        opacity: Number(st.introAlpha.toFixed(3)),
-        transform: "translate3d(0px, " + Math.round((1 - st.introAlpha) * -10) + "px, 0px)",
-        pointerEvents: st.introAlpha > 0.2 ? "auto" : "none"
-    }
-
-    const navChapterIdx = isFinale ? -1 : (st.introAlpha > 0.55 ? -1 : st.activeChapter)
-
-    return <section className="ut-tour-section" aria-label="Interactive scroll feature tour">
-        <div className="ut-tour-track" ref={trackRef}>
             <div className="ut-tour-sticky">
                 <div className="container">
-                    <div className="ut-tour-top">
-                        <div className="ut-tour-meta">
+                    <div className="ut-tour-header">
+                        <div className="ut-tour-header-copy">
                             <p className="section-eyebrow tnum">
-                                {isFinale
-                                    ? "FINALE  READY TO SWITCH"
-                                    : (st.introAlpha > 0.55 ? "00 / 05  INTERACTIVE TOUR" : active.num + " / 05  FEATURE WALKTHROUGH")}
+                                {activeChapter.num} / 05  INTERACTIVE WORKSPACE
                             </p>
+                            <h2 className="ut-tour-section-title">One native window. Five fluid modes.</h2>
                         </div>
-
-                        <div className="ut-tour-nav" role="tablist" aria-label="Walkthrough chapters">
-                            {TOUR_CHAPTERS.map((ch, idx) => <button
-                                key={ch.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={idx === navChapterIdx}
-                                className={idx === navChapterIdx ? "ut-tour-tab is-active" : "ut-tour-tab"}
-                                onClick={() => jumpToTarget((BANDS[idx].dwellStart + BANDS[idx].dwellEnd) * 0.5, idx)}
-                            >
-                                <span className="tnum">{ch.num}</span>
-                                <span>{ch.tab}</span>
-                            </button>)}
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={isFinale}
-                                className={isFinale ? "ut-tour-tab is-active" : "ut-tour-tab"}
-                                onClick={() => jumpToTarget(0.99, -1)}
-                            >
-                                <i className="ri-download-line" aria-hidden="true" />
-                                <span>Download</span>
-                            </button>
+                        <div className="ut-tour-shortcut-pill tnum">
+                            <i className="ri-keyboard-line" aria-hidden="true" />
+                            <span>{activeChapter.shortcut}</span>
                         </div>
                     </div>
 
                     <div className="ut-tour-rail" aria-hidden="true">
-                        <div className="ut-tour-rail-fill" style={{ width: Math.max(4, Math.round(progress * 100)) + "%" }} />
+                        <div
+                            ref={railFillRef}
+                            className="ut-tour-rail-fill"
+                            style={{ transform: "scaleX(" + ((activeIdx + 1) / TOUR_CHAPTERS.length).toFixed(4) + ")" }}
+                        />
                     </div>
 
-                    <div className="ut-tour-stage-wrap">
-                        <div className="ut-tour-intro-cue" style={introStyle}>
-                            <span className="ut-tour-intro-label">Scroll to explore the native workspace</span>
-                            <i className="ri-arrow-down-line ut-tour-intro-arrow" aria-hidden="true" />
-                        </div>
-
-                        <div className="ut-tour-window-layer">
-                            <div
-                                className={"ut-window ut-tour-win " + termThemeClass + (agentAuraActive ? " has-agent-aura" : "") + (st.settleRing > 0.15 ? " is-settled" : "")}
-                                style={{ transform: winTransform, boxShadow: dynamicShadow }}
-                            >
-                                <div className="ut-titlebar">
-                                    <div className="ut-tabs">
-                                        <span className="ut-tab is-active">
-                                            {splitTabsActive && <span className="ut-alt-badge tnum">1</span>}
-                                            <i className="ri-terminal-box-line ut-tab-ic" aria-hidden="true" />
-                                            <span className="ut-tab-label">Zsh</span>
-                                            <i className="ri-close-line ut-tab-close-static" aria-hidden="true" />
-                                        </span>
-                                        <span className="ut-tab">
-                                            {splitTabsActive && <span className="ut-alt-badge tnum">2</span>}
-                                            <i className="ri-terminal-line ut-tab-ic" aria-hidden="true" />
-                                            <span className="ut-tab-label">Bash</span>
-                                        </span>
-                                        {splitTabsActive && <span className="ut-tab">
-                                            <span className="ut-alt-badge tnum">3</span>
-                                            <i className="ri-ubuntu-line ut-tab-ic" aria-hidden="true" />
-                                            <span className="ut-tab-label">WSL</span>
-                                        </span>}
-                                    </div>
-                                    <div className="ut-tab-actions">
-                                        <span className="ut-tb-btn"><i className="ri-add-line" aria-hidden="true" /></span>
-                                        <span className="ut-tb-btn"><i className="ri-terminal-box-line" aria-hidden="true" /></span>
-                                    </div>
-                                    <div className="ut-title-spacer" />
-                                    <div className="ut-win-controls">
-                                        <span className={nordActive ? "ut-tb-btn is-active" : "ut-tb-btn"}><i className="ri-more-fill" aria-hidden="true" /></span>
-                                        <span className="ut-wc-glyph"><i className="ri-subtract-line" aria-hidden="true" /></span>
-                                        <span className="ut-wc-glyph"><i className="ri-checkbox-blank-line" aria-hidden="true" /></span>
-                                        <span className="ut-wc-glyph"><i className="ri-close-line" aria-hidden="true" /></span>
-                                    </div>
-                                </div>
-
-                                <div className="ut-stage ut-tour-stage">
-                                    {TOUR_CHAPTERS.map((ch, idx) => {
-                                        const w = st.viewWeights[idx] || 0
-                                        const layerScale = 1 + (1 - w) * 0.014
-                                        return <div
-                                            key={ch.id}
-                                            className="ut-tour-scene-layer"
-                                            style={{
-                                                opacity: Number(w.toFixed(4)),
-                                                transform: "scale(" + layerScale.toFixed(4) + ")",
-                                                pointerEvents: w > 0.5 ? "auto" : "none"
-                                            }}
-                                        >
-                                            {renderSceneContent(idx)}
-                                        </div>
-                                    })}
-                                </div>
-                            </div>
-                        </div>
-
-                        <svg
-                            className="ut-leader-svg"
-                            viewBox={"0 0 " + STAGE_W + " " + STAGE_H}
-                            preserveAspectRatio="xMidYMid meet"
-                            aria-hidden="true"
-                            style={{ opacity: Number(st.lineProgress.toFixed(3)), visibility: st.lineProgress > 0.005 ? "visible" : "hidden" }}
-                        >
-                            {active.callouts.map((c, idx) => {
-                                const pt = projectWindowPoint(c.wx, c.wy, st)
-                                const ly = slotYs[idx] || 260
-                                const lx = panelIsRight ? 696 : 424
-                                const ex = panelIsRight ? 648 : 472
-                                const isHot = hoveredCallout === c.id
-                                const seg1 = Math.hypot(ex - pt.x, ly - pt.y)
-                                const seg2 = Math.abs(lx - ex)
-                                const totalLen = Math.ceil(seg1 + seg2) + 8
-                                const dashOffset = Math.round(totalLen * (1 - st.lineProgress))
-                                return <g key={active.id + "-" + c.id} className={isHot ? "ut-leader-group is-hot" : "ut-leader-group"}>
-                                    <polyline
-                                        points={pt.x.toFixed(1) + "," + pt.y.toFixed(1) + " " + ex + "," + ly + " " + lx + "," + ly}
-                                        className="ut-leader-line"
-                                        style={{ strokeDasharray: String(totalLen), strokeDashoffset: String(dashOffset) }}
-                                    />
-                                    <circle cx={pt.x.toFixed(1)} cy={pt.y.toFixed(1)} r={isHot ? "9" : "7"} className="ut-leader-ring" />
-                                    <circle cx={pt.x.toFixed(1)} cy={pt.y.toFixed(1)} r="3.2" className="ut-leader-dot" />
-                                    <circle cx={lx} cy={ly} r="2.6" className="ut-leader-end" />
-                                </g>
-                            })}
-                        </svg>
-
-                        <div
-                            className={panelIsRight ? "ut-tour-panel is-right" : "ut-tour-panel is-left"}
-                            style={panelStyle}
-                        >
-                            <div className="ut-panel-head">
-                                <span className="ut-panel-step tnum">{active.num}</span>
-                                <h2 className="ut-tour-heading">{active.title}</h2>
-                                <p className="ut-tour-sub">{active.summary}</p>
-                            </div>
-
-                            <div className="ut-callout-stack">
-                                {active.callouts.map((c, idx) => {
-                                    const stagger = clamp01((st.panelAlpha - idx * 0.12) / 0.72)
-                                    const itemShift = Math.round((1 - stagger) * (panelIsRight ? 18 : -18))
-                                    return <div
-                                        key={active.id + "-" + c.id}
-                                        className={hoveredCallout === c.id ? "ut-callout-item is-hot" : "ut-callout-item"}
-                                        style={{
-                                            opacity: Number(stagger.toFixed(3)),
-                                            transform: "translate3d(" + itemShift + "px, 0px, 0px)"
-                                        }}
-                                        onMouseEnter={() => setHoveredCallout(c.id)}
-                                        onMouseLeave={() => setHoveredCallout("")}
+                    {/* Desktop: Fixed-anchor left vertical accordion + right front-facing (0deg) morphing window stage */}
+                    <div className="ut-tour-desktop-grid">
+                        <div className="ut-tour-accordion" role="tablist" aria-orientation="vertical" aria-label="Workspace walkthrough chapters">
+                            {TOUR_CHAPTERS.map((ch, idx) => {
+                                const isActive = idx === activeIdx
+                                return <div
+                                    key={ch.id}
+                                    className={isActive ? "ut-acc-item is-active" : "ut-acc-item"}
+                                >
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        id={"ut-tab-" + ch.id}
+                                        aria-selected={isActive}
+                                        aria-controls={"ut-panel-" + ch.id}
+                                        className="ut-acc-trigger"
+                                        onClick={() => handleSelectChapter(idx)}
                                     >
-                                        <div className="ut-callout-head">
-                                            <span className="ut-callout-badge tnum">{c.badge}</span>
-                                            <strong className="ut-callout-title">{c.title}</strong>
+                                        <span className="ut-acc-num tnum">{ch.num}</span>
+                                        <span className="ut-acc-title">{ch.tab}</span>
+                                        <i className={isActive ? "ri-arrow-right-line ut-acc-chevron" : "ri-add-line ut-acc-chevron"} aria-hidden="true" />
+                                    </button>
+                                    <div
+                                        id={"ut-panel-" + ch.id}
+                                        role="tabpanel"
+                                        aria-labelledby={"ut-tab-" + ch.id}
+                                        className="ut-acc-body-wrap"
+                                    >
+                                        <div className="ut-acc-body-inner">
+                                            <h3 className="ut-acc-heading">{ch.title}</h3>
+                                            <p className="ut-acc-summary">{ch.summary}</p>
+                                            <ul className="ut-acc-specs">
+                                                {ch.details.map((d) => <li key={ch.id + "-" + d.badge} className="ut-acc-spec-row">
+                                                    <span className="ut-callout-badge tnum">{d.badge}</span>
+                                                    <span>{d.text}</span>
+                                                </li>)}
+                                            </ul>
                                         </div>
-                                        <p className="ut-callout-desc">{c.desc}</p>
                                     </div>
-                                })}
-                            </div>
+                                </div>
+                            })}
                         </div>
 
-                        <div className="ut-tour-finale" style={finaleStyle}>
-                            <div className="ut-finale-inner">
-                                <div className="ut-finale-copy">
-                                    <p className="section-eyebrow">Ready to switch</p>
-                                    <h3 className="ut-finale-title">Ready for a faster native terminal?</h3>
-                                    <p className="ut-finale-sub">Native binaries for Linux, macOS, and Windows with zero browser runtime.</p>
-                                </div>
-                                <div className="ut-finale-actions">
-                                    <a href="/downloads" className="btn-primary" onClick={(e) => go(e, "/downloads")}>
-                                        <i className="ri-download-line" aria-hidden="true" />
-                                        <span>Download upterm</span>
-                                    </a>
-                                    <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
-                                        <i className="ri-terminal-box-line" aria-hidden="true" />
-                                        <span>Try Preview</span>
-                                    </a>
+                        <div className="ut-tour-stage-col">
+                            <MorphWindowStage
+                                activeIdx={activeIdx}
+                                siteTheme={theme}
+                                reducedMotion={reducedMotion}
+                                pinnedThemeIdx={pinnedThemeIdx}
+                                onSelectTheme={handleThemeClick}
+                                canvasId="ut-tour-canvas-desktop"
+                            />
+
+                            <div className="ut-tour-action-bar">
+                                <div className="ut-tour-action-meta">
+                                    <span className="ut-tour-action-label">Ready for a faster native terminal?</span>
                                     <div className="ut-finale-cmd">
                                         <code className="install-cmd">curl -fsSL ... | sh</code>
                                         <button type="button" className="code-action-btn" onClick={copyInstall} aria-label="Copy install command">
@@ -855,46 +1618,75 @@ export func TerminalScrollShowcase({ theme, navigate }) {
                                         </button>
                                     </div>
                                 </div>
+                                <div className="ut-tour-action-btns">
+                                    <a href="/downloads" className="btn-primary" onClick={(e) => go(e, "/downloads")}>
+                                        <i className="ri-download-line" aria-hidden="true" />
+                                        <span>Download</span>
+                                    </a>
+                                    <a href="/playground" className="btn-secondary" onClick={(e) => go(e, "/playground")}>
+                                        <i className="ri-terminal-box-line" aria-hidden="true" />
+                                        <span>Preview</span>
+                                    </a>
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    <div className="ut-mobile-tour">
-                        <div className={"ut-window " + (mobileIdx === 1 ? "ut-theme-nord" : (isDark ? "ut-theme-mono-dark" : "ut-theme-mono-light")) + (mobileIdx === 2 ? " has-agent-aura" : "")}>
-                            <div className="ut-titlebar">
-                                <div className="ut-tabs">
-                                    <span className="ut-tab is-active">
-                                        <i className="ri-terminal-box-line ut-tab-ic" aria-hidden="true" />
-                                        <span className="ut-tab-label">Zsh</span>
-                                    </span>
-                                    <span className="ut-tab">
-                                        <i className="ri-terminal-line ut-tab-ic" aria-hidden="true" />
-                                        <span className="ut-tab-label">Bash</span>
-                                    </span>
-                                </div>
-                                <div className="ut-title-spacer" />
-                                <div className="ut-win-controls">
-                                    <span className="ut-wc-glyph"><i className="ri-subtract-line" aria-hidden="true" /></span>
-                                    <span className="ut-wc-glyph"><i className="ri-checkbox-blank-line" aria-hidden="true" /></span>
-                                    <span className="ut-wc-glyph"><i className="ri-close-line" aria-hidden="true" /></span>
-                                </div>
-                            </div>
-                            <div className="ut-stage ut-tour-stage">
-                                {renderSceneContent(mobileIdx)}
-                            </div>
+                    {/* Mobile & Tablet (<= 1080px): Zero scroll-jacking, compact tabs + live stage + horizontal scroll-snap track + indicator dots */}
+                    <div className="ut-tour-mobile">
+                        <div className="ut-mobile-tabs" role="tablist" aria-label="Mobile walkthrough chapters">
+                            {TOUR_CHAPTERS.map((ch, idx) => <button
+                                key={"mob-tab-" + ch.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={idx === activeIdx}
+                                className={idx === activeIdx ? "ut-mobile-tab is-active" : "ut-mobile-tab"}
+                                onClick={() => handleSelectChapter(idx)}
+                            >
+                                <span className="tnum">{ch.num}</span>
+                                <span>{ch.tab}</span>
+                            </button>)}
                         </div>
-                        <div className="ut-mobile-head">
-                            <p className="section-eyebrow tnum">{mobileActive.num} / 05  {mobileActive.tab}</p>
-                            <h2 className="ut-tour-heading">{mobileActive.title}</h2>
-                            <p className="ut-tour-sub">{mobileActive.summary}</p>
+
+                        <MorphWindowStage
+                            activeIdx={activeIdx}
+                            siteTheme={theme}
+                            reducedMotion={reducedMotion}
+                            pinnedThemeIdx={pinnedThemeIdx}
+                            onSelectTheme={handleThemeClick}
+                            canvasId="ut-tour-canvas-mobile"
+                        />
+
+                        <div className="ut-mobile-snap-track" ref={snapTrackRef}>
+                            {TOUR_CHAPTERS.map((ch, idx) => <article
+                                key={"snap-" + ch.id}
+                                className="ut-mobile-snap-card"
+                                data-snap-idx={String(idx)}
+                            >
+                                <p className="section-eyebrow tnum">{ch.num} / 05  {ch.tab}</p>
+                                <h3 className="ut-acc-heading">{ch.title}</h3>
+                                <p className="ut-acc-summary">{ch.summary}</p>
+                                <ul className="ut-acc-specs">
+                                    {ch.details.map((d) => <li key={"m-" + ch.id + "-" + d.badge} className="ut-acc-spec-row">
+                                        <span className="ut-callout-badge tnum">{d.badge}</span>
+                                        <span>{d.text}</span>
+                                    </li>)}
+                                </ul>
+                            </article>)}
                         </div>
-                        <div className="ut-mobile-callouts">
-                            {mobileActive.callouts.map((c) => <div key={mobileActive.id + "-m-" + c.id} className="ut-mobile-callout">
-                                <span className="ut-callout-badge tnum">{c.badge}</span>
-                                <strong className="ut-callout-title">{c.title}</strong>
-                                <p className="ut-callout-desc">{c.desc}</p>
-                            </div>)}
+
+                        <div className="ut-mobile-dots" role="tablist" aria-label="Chapter slide indicators">
+                            {TOUR_CHAPTERS.map((ch, idx) => <button
+                                key={"dot-" + ch.id}
+                                type="button"
+                                role="tab"
+                                aria-label={"Chapter " + ch.num + ": " + ch.tab}
+                                aria-selected={idx === activeIdx}
+                                className={idx === activeIdx ? "ut-mobile-dot is-active" : "ut-mobile-dot"}
+                                onClick={() => handleSelectChapter(idx)}
+                            />)}
                         </div>
+
                         <div className="ut-mobile-finale">
                             <div>
                                 <p className="section-eyebrow">Ready to switch</p>
