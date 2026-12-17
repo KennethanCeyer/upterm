@@ -207,6 +207,26 @@ func runUnfocusedChildWatcher(parentPid: int, enabled: bool, soundOn: bool, soun
 
 func main() {
     args = os.args()
+    # Fast-path stateless CLI queries before discovering shells, themes, or extensions
+    if len(args) >= 2 {
+        fastCmd = args[1]
+        if fastCmd == "--version" || fastCmd == "-v" || fastCmd == "version" {
+            print("upterm " + uptermCurrentVersion())
+            return
+        }
+        if fastCmd == "--help" || fastCmd == "-h" {
+            printUptermHelp()
+            return
+        }
+        if fastCmd == "--guardrail" && len(args) >= 3 {
+            dec = guardrailEvaluate(args[2])
+            status = "BLOCKED"
+            if dec.allowed { status = "ALLOWED" }
+            print(status, "| risk=" + dec.riskLevel, "| context=" + dec.flagContext, "|", dec.reason)
+            return
+        }
+    }
+
     exeDir = "."
     if len(args) > 0 { exeDir = platformDirOf(args[0]) }
     extDir = resolveAssetDir(exeDir, "extensions")

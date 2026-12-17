@@ -8,9 +8,18 @@ const websiteDir = path.resolve(path.dirname(new URL(import.meta.url).pathname),
 const repoDir = path.resolve(websiteDir, "..");
 const distDir = path.join(websiteDir, "dist");
 const ssrDir = path.join(websiteDir, ".ssr");
+const srcDir = path.join(websiteDir, "src");
+
+const ENTITY_NAMES =
+  "amp|lt|gt|quot|apos|nbsp|mdash|ndash|middot|copy|reg|trade|rarr|larr|uarr|darr|times|bull|hellip|lsquo|rsquo|ldquo|rdquo|#x?[0-9a-fA-F]+";
+const DOUBLE_ESCAPED_HTML_ENTITY_RE = new RegExp(`&amp;(?:${ENTITY_NAMES});`, "g");
+const LITERAL_HTML_ENTITY_RE = new RegExp(`&(?:${ENTITY_NAMES});`, "g");
+const PURE_ESCAPE_REPLACEMENT_RE = /^&(?:amp|lt|gt|quot|apos|#39|#x27);$/;
 
 const errors = [];
 let checkedAssets = 0;
+let checkedJsFiles = 0;
+let checkedUpxFiles = 0;
 let checkedJsonSnippets = 0;
 let checkedUpSnippets = 0;
 
@@ -67,6 +76,144 @@ function extractMarkdownFences(mdText) {
   return blocks;
 }
 
+export function findDoubleEscapedHtmlEntities(html) {
+  const hits = [];
+  DOUBLE_ESCAPED_HTML_ENTITY_RE.lastIndex = 0;
+  let m;
+  while ((m = DOUBLE_ESCAPED_HTML_ENTITY_RE.exec(html)) !== null) {
+    hits.push({ entity: m[0], index: m.index });
+  }
+  return hits;
+}
+
+function isJsxTextContext(prefix) {
+  // Matches JSX runtime text nodes: children: "...", children: ["...", "..."],
+  // createElement("tag", props, "..."), or common UI text object properties.
+  if (/(?:children|title|summary|label|placeholder|description|caption|badge|tab|aria-label|alt)\s*:\s*(?:\[[^\]]*)?$/.test(prefix)) {
+    return true;
+  }
+  if (/(?:createElement|_?jsxs?)\s*\([^;{}]{0,240},\s*$/.test(prefix)) {
+    return true;
+  }
+  return false;
+}
+
+function isHtmlEscaperContext(prefix) {
+  // Legitimate HTML entity encoders only: `out += "&amp;"`, `replace("&", "&amp;")`, `{"&": "&amp;"}`, `? "&amp;" :`
+  if (/(?:\+=|\?|:\s*$|replace\s*\(\s*["'`][^"'`]+["'`]\s*,\s*$)/.test(prefix)) {
+    return true;
+  }
+  if (/["'](?:&|<|>|"|')["']\s*:\s*$/.test(prefix)) {
+    return true;
+  }
+  return false;
+}
+
+export function findLiteralEntitiesInJs(code) {
+  const findings = [];
+  const n = code.length;
+  let i = 0;
+  let line = 1;
+
+  while (i < n) {
+    const ch = code[i];
+    if (ch === "\n") {
+      line++;
+      i++;
+      continue;
+    }
+    // Skip single-line comments
+    if (ch === "/" && code[i + 1] === "/") {
+      i += 2;
+      while (i < n && code[i] !== "\n") i++;
+      continue;
+    }
+    // Skip multi-line comments
+    if (ch === "/" && code[i + 1] === "*") {
+      i += 2;
+      while (i < n && !(code[i] === "*" && code[i + 1] === "/")) {
+        if (code[i] === "\n") line++;
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    // Scan JS string literals ("...", '...', `...`)
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const quote = ch;
+      const startIdx = i;
+      const startLine = line;
+      i++;
+      let raw = "";
+      while (i < n) {
+        const c = code[i];
+        if (c === "\\") {
+          if (i + 1 < n) {
+            if (code[i + 1] === "\n") line++;
+            raw += c + code[i + 1];
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        if (c === "\n") line++;
+        if (c === quote) {
+          i++;
+          break;
+        }
+        raw += c;
+        i++;
+      }
+
+      if (raw.includes("&")) {
+        LITERAL_HTML_ENTITY_RE.lastIndex = 0;
+        const m = LITERAL_HTML_ENTITY_RE.exec(raw);
+        if (m) {
+          const prefix = code.slice(Math.max(0, startIdx - 120), startIdx);
+          const inJsxText = isJsxTextContext(prefix);
+          const isAllowedEscaper =
+            !inJsxText &&
+            PURE_ESCAPE_REPLACEMENT_RE.test(raw) &&
+            isHtmlEscaperContext(prefix);
+
+          if (!isAllowedEscaper) {
+            findings.push({
+              entity: m[0],
+              line: startLine,
+              inJsxText,
+              snippet: raw.length > 72 ? `${raw.slice(0, 72)}...` : raw,
+            });
+          }
+        }
+      }
+      continue;
+    }
+    i++;
+  }
+  return findings;
+}
+
+export function findLiteralEntitiesInUpx(source) {
+  const findings = [];
+  const lines = source.split("\n");
+  for (let idx = 0; idx < lines.length; idx++) {
+    const ln = lines[idx];
+    const trimmed = ln.trim();
+    if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+    LITERAL_HTML_ENTITY_RE.lastIndex = 0;
+    const m = LITERAL_HTML_ENTITY_RE.exec(ln);
+    if (m) {
+      findings.push({
+        entity: m[0],
+        line: idx + 1,
+        snippet: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
+      });
+    }
+  }
+  return findings;
+}
+
 function verifyDistAssets() {
   if (!fs.existsSync(distDir)) {
     fail("dist/ directory does not exist. Run `npm run build` first.");
@@ -86,7 +233,7 @@ function verifyDistAssets() {
     }
   }
 
-  // 2. Verify every local asset reference in every prerendered HTML exists in dist/
+  // 2. Verify every local asset reference & zero double-escaped entities in prerendered HTML
   const htmlFiles = walkFiles(distDir, (f) => f.endsWith(".html"));
   if (htmlFiles.length === 0) {
     fail("No built HTML files found in dist/");
@@ -98,7 +245,6 @@ function verifyDistAssets() {
     let m;
     while ((m = assetRe.exec(html)) !== null) {
       const refPath = m[1];
-      // Route links like /downloads, /docs/quick-start, /playground resolve to <path>/index.html
       const directFile = path.join(distDir, refPath);
       const indexFile = path.join(distDir, refPath, "index.html");
       const exists =
@@ -110,16 +256,49 @@ function verifyDistAssets() {
       }
     }
 
-    // Verify no malformed closing </span> right after </button> inside .code-actions
     if (html.includes('class="code-actions"') && html.includes("</button></span>")) {
       fail(`Malformed JSX closing tag in CodeBlock output (${path.relative(websiteDir, htmlFile)})`);
     }
 
-    // Verify zero double-escaped HTML entities (e.g. &amp;amp;, &amp;lt;, &amp;gt;, &amp;rarr;)
-    const dblEntRe = /&amp;(?:amp|lt|gt|quot|apos|nbsp|mdash|ndash|middot|copy|rarr|larr|uarr|darr|times|bull|hellip|#x?[0-9a-fA-F]+);/g;
-    const dblHits = html.match(dblEntRe);
-    if (dblHits && dblHits.length > 0) {
-      fail(`Double-escaped HTML entity ${dblHits[0]} in ${path.relative(websiteDir, htmlFile)} (${dblHits.length} hit(s))`);
+    // Catch double-escaped HTML entities (e.g. &amp;amp;, &amp;lt;, &amp;gt;, &amp;rarr;)
+    const dblHits = findDoubleEscapedHtmlEntities(html);
+    if (dblHits.length > 0) {
+      fail(
+        `Double-escaped HTML entity ${dblHits[0].entity} in ${path.relative(websiteDir, htmlFile)} (${dblHits.length} hit(s))`
+      );
+    }
+  }
+
+  // 3. Verify zero literal HTML entities (&amp;, &lt;, &gt;, &rarr;, ...) in built JS text nodes (dist/ and .ssr/)
+  const jsFiles = [
+    ...walkFiles(distDir, (f) => f.endsWith(".js")),
+    ...walkFiles(ssrDir, (f) => f.endsWith(".js")),
+  ];
+  if (jsFiles.length === 0) {
+    fail("No built JS files found in dist/ or .ssr/");
+  }
+  for (const jsFile of jsFiles) {
+    const code = fs.readFileSync(jsFile, "utf8");
+    checkedJsFiles++;
+    const hits = findLiteralEntitiesInJs(code);
+    for (const h of hits) {
+      const kind = h.inJsxText ? "JSX text node" : "JS string literal";
+      fail(
+        `Literal HTML entity ${h.entity} in built ${kind} (${path.relative(websiteDir, jsFile)}:${h.line}): "${h.snippet}"`
+      );
+    }
+  }
+
+  // 4. Audit source .upx files for literal HTML entities
+  const upxFiles = walkFiles(srcDir, (f) => f.endsWith(".upx"));
+  for (const upxFile of upxFiles) {
+    const src = fs.readFileSync(upxFile, "utf8");
+    checkedUpxFiles++;
+    const hits = findLiteralEntitiesInUpx(src);
+    for (const h of hits) {
+      fail(
+        `Literal HTML entity ${h.entity} in source ${path.relative(websiteDir, upxFile)}:${h.line}: ${h.snippet}`
+      );
     }
   }
 }
@@ -238,7 +417,46 @@ async function verifyPrerenderRoutesAndSnippets() {
   }
 }
 
+function runGuardSelfTest() {
+  const assert = (cond, msg) => {
+    if (!cond) {
+      throw new Error(`Self-test failed: ${msg}`);
+    }
+  };
+
+  // 1. HTML double-escaped entities
+  const htmlBad = `<p>Tabs &amp;amp; Splits &amp;rarr; &amp;lt;div&amp;gt;</p>`;
+  const htmlHits = findDoubleEscapedHtmlEntities(htmlBad);
+  assert(htmlHits.length === 4, `expected 4 double-escaped HTML hits, got ${htmlHits.length}`);
+  assert(findDoubleEscapedHtmlEntities(`<p>Tabs &amp; Splits &lt;tag&gt;</p>`).length === 0, "valid HTML should pass");
+
+  // 2. Built JS text nodes with literal entities
+  const jsBad1 = `_jsx("span", { children: "Tabs &amp; Splits" })`;
+  const jsBad2 = `_jsxs("div", { children: ["Go ", "&rarr;", " &lt;next&gt;"] })`;
+  const jsBad3 = `React.createElement("a", null, "A &gt; B")`;
+  const jsBad4 = `_jsx("span", { children: "&amp;" })`;
+  const jsGood = `function escapeHtml(s){ if (c === "&") out += "&amp;"; else if (c === "<") out += "&lt;"; return out; }`;
+  const jsGoodText = `_jsx("span", { children: "Tabs & Splits → <next>" })`;
+
+  assert(findLiteralEntitiesInJs(jsBad1).length === 1, "must catch &amp; in children");
+  assert(findLiteralEntitiesInJs(jsBad2).length === 2, "must catch &rarr; and &lt; in children array");
+  assert(findLiteralEntitiesInJs(jsBad3).length === 1, "must catch &gt; in createElement");
+  assert(findLiteralEntitiesInJs(jsBad4).length === 1, "must catch bare &amp; in JSX children");
+  assert(findLiteralEntitiesInJs(jsGood).length === 0, "must allow escapeHtml encoder");
+  assert(findLiteralEntitiesInJs(jsGoodText).length === 0, "must allow plain UTF-8 text");
+
+  // 3. Source .upx literal entities
+  assert(findLiteralEntitiesInUpx(`<span>Tabs &amp; Splits</span>`).length === 1, "must catch entity in .upx");
+  assert(findLiteralEntitiesInUpx(`// comment &amp; ok\n<span>Tabs & Splits</span>`).length === 0, "clean .upx should pass");
+
+  console.log("[verify] self-test PASS: HTML double-escape guard, JS text-node guard, and .upx guard verified.");
+}
+
 async function main() {
+  runGuardSelfTest();
+  if (process.argv.includes("--self-test")) {
+    return;
+  }
   verifyDistAssets();
   await verifyPrerenderRoutesAndSnippets();
 
@@ -247,7 +465,7 @@ async function main() {
     process.exit(1);
   }
   console.log(
-    `[verify] PASS: ${checkedAssets} local HTML asset refs, ${checkedJsonSnippets} JSON snippets, ${checkedUpSnippets} .up sandbox snippets verified with 0 errors.`
+    `[verify] PASS: ${checkedAssets} local HTML asset refs, ${checkedJsFiles} built JS files, ${checkedUpxFiles} .upx files, ${checkedJsonSnippets} JSON snippets, ${checkedUpSnippets} .up sandbox snippets verified with 0 errors.`
   );
 }
 

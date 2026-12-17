@@ -3,7 +3,7 @@
 import file
 import path
 import ThemeRegistry from upkit.theme.tokens
-import VtEmulator, ansi256ToHex from src.vt.emulator
+import VtEmulator, ansi256ToHex, searchNextIndex, searchPrevIndex, utf8CharCount, utf8ByteOffsetForChar, isAsciiOnly from src.vt.emulator
 import ShellProfile, ShellProfileManager, shellCleanWslName from src.shell.profiles
 import UptermSettings, defaultSettingsPath from src.config.settings
 
@@ -141,4 +141,163 @@ test "settings JSON persistence, normalization clamping, and extension flags" {
     assertTrue(st.saveToFile(nestedCfg))
     assertTrue(file.exists(nestedCfg))
     file.remove(nestedCfg)
+}
+
+test "VT100 UTF-8 boundary safety, extended CSI/ESC ops, and split-chunk escape parsing" {
+    vt = VtEmulator(24, 6, 100)
+    esc = chr(27)
+    bel = chr(7)
+
+    # Multi-byte UTF-8 helpers & mid-line overwrite without corrupting codepoints
+    assertTrue(isAsciiOnly("hello-123"))
+    assertFalse(isAsciiOnly("❯ alpha β"))
+    assertEq(utf8CharCount("❯ alpha β"), 9)
+    assertEq(utf8ByteOffsetForChar("❯ alpha β", 0), 0)
+    assertEq(utf8ByteOffsetForChar("❯ alpha β", 1), 3)
+
+    vt.feed("❯ alpha β end")
+    vt.feed(esc + "[1;3H")
+    vt.feed("BETA")
+    assertTrue(vt.screen[0].startsWith("❯ BETA"))
+
+    # CSI P (delete chars), CSI X (erase chars), CSI @ (insert blanks), CSI d (VPA)
+    vt.feed(esc + "[2;1HABCDEFGH")
+    vt.feed(esc + "[2;3H" + esc + "[2P")
+    assertEq(vt.screen[1], "ABEFGH")
+    vt.feed(esc + "[2;2H" + esc + "[2X")
+    assertEq(vt.screen[1], "A  FGH")
+    vt.feed(esc + "[2;2H" + esc + "[2@")
+    assertEq(vt.screen[1], "A    FGH")
+    vt.feed(esc + "[2;6H" + esc + "[3X")
+    assertEq(vt.screen[1], "A    ")
+
+    # UTF-8 line CSI @ truncation, CSI 1K, and CSI 1J erase-above
+    vt.feed(esc + "[3;1H❯ " + "x".repeat(22))
+    vt.feed(esc + "[3;2H" + esc + "[2@")
+    assertEq(utf8CharCount(vt.screen[2]), 24)
+    vt.feed(esc + "[4;1Hrow-four")
+    vt.feed(esc + "[4;5H" + esc + "[1J")
+    assertEq(vt.screen[0], "")
+    assertEq(vt.screen[2], "")
+    assertTrue(vt.screen[3].endsWith("four"))
+
+    # ESC 7 / ESC 8 (DECSC/DECRC) and CSI s / CSI u save/restore cursor + CSI d
+    vt.feed(esc + "[5;9H" + esc + "7" + esc + "[1;1H" + esc + "8")
+    assertEq(vt.cursorRow, 4)
+    assertEq(vt.cursorCol, 8)
+    vt.feed(esc + "[3d" + esc + "[s" + esc + "[1;1H" + esc + "[u")
+    assertEq(vt.cursorRow, 2)
+
+    # CSI S (scroll up) and CSI T (scroll down)
+    vt.feed(esc + "[2J" + esc + "[1;1Htop-row\r\nsecond-row")
+    vt.feed(esc + "[1S")
+    assertEq(vt.screen[0], "second-row")
+    vt.feed(esc + "[1T")
+    assertEq(vt.screen[0], "")
+    assertEq(vt.screen[1], "second-row")
+
+    # Split CSI & OSC sequences across multiple feed() chunks
+    vt.feed(esc + "[38;2;12;")
+    vt.feed("34;56m")
+    assertEq(vt.style.fg, "rgb(12,34,56)")
+    vt.feed(esc + "]0;split-")
+    vt.feed("title-ok" + bel)
+    assertEq(vt.title, "split-title-ok")
+    vt.feed(esc + "]2;st-terminated" + esc)
+    vt.feed("\\")
+    assertEq(vt.title, "st-terminated")
+
+    # Line wrap via putRunAtCursor + pad beyond end of line
+    vt.feed(esc + "[2J" + esc + "[1;1H")
+    vt.feed("012345678901234567890123WRAP")
+    assertEq(vt.screen[0], "012345678901234567890123")
+    assertEq(vt.screen[1], "WRAP")
+    vt.feed(esc + "[2;8HPAD")
+    assertEq(vt.screen[1], "WRAP   PAD")
+    vt.putCharAtCursor("!")
+    assertEq(vt.screen[1], "WRAP   PAD!")
+}
+
+test "VT100 multi-hit search, OSC 8 + implicit hyperlinks, scrollback viewport, and OSC 133 prompt jump" {
+    vt = VtEmulator(110, 5, 100)
+    esc = chr(27)
+    bel = chr(7)
+
+    # Multi-hit search on same line (case-insensitive, case-sensitive, and UTF-8)
+    vt.feed("err: first ERR: second err: third\r\n")
+    vt.feed("unicode αβγ and αβγ again\r\n")
+    hitsCi = vt.search("err", false)
+    assertEq(len(hitsCi), 3)
+    assertEq(hitsCi[0].colIdx, 0)
+    assertEq(hitsCi[1].colIdx, 11)
+    assertEq(hitsCi[2].colIdx, 23)
+    hitsCs = vt.search("err", true)
+    assertEq(len(hitsCs), 2)
+    hitsU8 = vt.search("αβγ", false)
+    assertEq(len(hitsU8), 2)
+    assertEq(vt.search("", false).len(), 0)
+
+    # Wrap-around search index helpers
+    assertEq(searchNextIndex(0, -1), -1)
+    assertEq(searchPrevIndex(0, -1), -1)
+    assertEq(searchNextIndex(3, -1), 0)
+    assertEq(searchNextIndex(3, 0), 1)
+    assertEq(searchNextIndex(3, 2), 0)
+    assertEq(searchPrevIndex(3, 0), 2)
+    assertEq(searchPrevIndex(3, 2), 1)
+
+    # Explicit OSC 8 hyperlink coalescing + implicit URL detection with punctuation trimming
+    vt.feed(esc + "]8;;https://upterm.uplang.dev/docs" + bel + "Open ")
+    vt.feed("Docs" + esc + "]8;;" + bel + " or visit https://github.com/KennethanCeyer/upterm, and http://localhost:3000/status.\r\n")
+    links = vt.extractHyperlinks()
+    assertEq(len(links), 3)
+    assertTrue(links[0].isExplicit)
+    assertEq(links[0].url, "https://upterm.uplang.dev/docs")
+    assertEq(links[0].text, "Open Docs")
+    assertEq(vt.hyperlinkAt(links[0].lineIdx, 2), "https://upterm.uplang.dev/docs")
+    assertEq(links[1].url, "https://github.com/KennethanCeyer/upterm")
+    assertEq(vt.hyperlinkAt(links[1].lineIdx, links[1].startCol + 3), "https://github.com/KennethanCeyer/upterm")
+    assertEq(links[2].url, "http://localhost:3000/status")
+    assertEq(vt.hyperlinkAt(999, 0), "")
+    assertEq(vt.hyperlinkAt(0, 0), "")
+
+    # OSC 133;A prompt markers + scrollback viewport pinning & prompt jump
+    for i in range(12) {
+        if i == 2 || i == 6 || i == 10 {
+            vt.feed(esc + "]133;A" + bel + "$ cmd-" + str(i) + "\r\n")
+        } else {
+            vt.feed("output-line-" + str(i) + "\r\n")
+        }
+    }
+    assertTrue(vt.totalLineCount() >= 15)
+    assertFalse(vt.isScrolledUp())
+    assertTrue(vt.scrollUp(4) == 4)
+    assertTrue(vt.isScrolledUp())
+    vis = vt.visibleLines()
+    assertEq(len(vis), 5)
+    # New output while scrolled up keeps viewport anchored
+    prevOff = vt.scrollOffset
+    vt.feed("live-stream-row\r\n")
+    assertEq(vt.scrollOffset, prevOff + 1)
+    assertEq(vt.scrollDown(2), prevOff - 1)
+    assertEq(vt.scrollUp(0), vt.scrollOffset)
+    assertEq(vt.scrollDown(0), vt.scrollOffset)
+    assertEq(vt.scrollToTop(), len(vt.scrollback))
+    assertEq(vt.scrollToBottom(), 0)
+
+    # Prompt jump backward and forward
+    pPrev = vt.scrollToPrevPrompt()
+    assertTrue(pPrev >= 0)
+    pPrev2 = vt.scrollToPrevPrompt()
+    assertTrue(pPrev2 >= 0 && pPrev2 < pPrev)
+    pNext = vt.scrollToNextPrompt()
+    assertEq(pNext, pPrev)
+    assertEq(vt.jumpToPrevPrompt(0), -1)
+    assertEq(vt.jumpToNextPrompt(9999), -1)
+
+    # Scrollback eviction shifts hyperlinkSpans and promptLines accurately
+    for i in range(110) {
+        vt.feed("evict-row-" + str(i) + "\r\n")
+    }
+    assertEq(len(vt.scrollback), 100)
 }

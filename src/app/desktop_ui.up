@@ -91,6 +91,10 @@ html, body { height: 100%; overflow: hidden; background: var(--bg-canvas); color
 .tab-view.multi .pane.active { border-color: var(--border-focus); }
 .pane-log { flex: 1; overflow-y: auto; padding: 12px 14px 4px 14px; font-family: var(--font-mono); font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; cursor: text; }
 .pane-line { min-height: 1.5em; }
+.term-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.term-link:hover { opacity: 0.8; }
+.search-hit { background: var(--bg-active); color: var(--text-primary); border-radius: 2px; }
+.search-hit.current { background: var(--text-primary); color: var(--bg-canvas); }
 .pane-input-row { display: flex; align-items: center; gap: 8px; padding: 6px 14px 10px 14px; background: var(--term-bg); }
 .pane-prompt { font-family: var(--font-mono); font-size: 13px; color: var(--text-tertiary); user-select: none; }
 .pane-input { flex: 1; background: transparent; border: none; color: var(--term-fg); font-family: var(--font-mono); font-size: 13px; line-height: 1.5; outline: none; caret-color: var(--term-fg); }
@@ -308,6 +312,8 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
             <span>Split Down</span><span class="kbd">Ctrl+Shift+D</span>
             <span>Search Bar</span><span class="kbd">Ctrl+F</span>
             <span>Agent Bottom Split</span><span class="kbd">Ctrl+Shift+A</span>
+            <span>Jump to Tab</span><span class="kbd">Alt+1..9</span>
+            <span>Scrollback Page</span><span class="kbd">Shift+PgUp/Dn</span>
             <span>Toggle Theme</span><span class="kbd">Ctrl+Shift+L</span>
             <span>Settings Window</span><span class="kbd">Ctrl+,</span>
           </div>
@@ -575,10 +581,33 @@ function openLightbox(kind, src, caption) {
   document.getElementById('lightbox').classList.add('open');
 }
 
+const URL_RE = /https?:\/\/[^\s<>"'`]+/g;
+
+function appendTextWithLinks(container, text) {
+  const s = String(text || '');
+  URL_RE.lastIndex = 0;
+  let last = 0;
+  let m;
+  while ((m = URL_RE.exec(s)) !== null) {
+    let url = m[0];
+    while (url.length > 10 && /[.,;:)\]}'!?]$/.test(url)) url = url.slice(0, -1);
+    if (m.index > last) container.appendChild(document.createTextNode(s.slice(last, m.index)));
+    const a = document.createElement('a');
+    a.className = 'term-link';
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = url;
+    container.appendChild(a);
+    last = m.index + url.length;
+  }
+  if (last < s.length) container.appendChild(document.createTextNode(s.slice(last)));
+}
+
 function appendText(pane, text) {
   if (!pane.logEl || !text) return;
   const span = document.createElement('span');
-  span.textContent = text;
+  appendTextWithLinks(span, text);
   pane.logEl.appendChild(span);
   detectYouTube(pane, text);
   pane.logEl.scrollTop = pane.logEl.scrollHeight;
@@ -588,7 +617,7 @@ function appendLine(pane, text) {
   if (!pane.logEl) return;
   const div = document.createElement('div');
   div.className = 'pane-line';
-  div.textContent = text;
+  appendTextWithLinks(div, text);
   pane.logEl.appendChild(div);
   detectYouTube(pane, text);
   pane.logEl.scrollTop = pane.logEl.scrollHeight;
@@ -1139,7 +1168,94 @@ async function pollPanes() {
     agIn.onkeydown = async (e) => { if (agComposing || e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') { e.preventDefault(); await submitAgentUi(); } };
   }
   if (agBtn) agBtn.onclick = submitAgentUi;
-  document.getElementById('btnCloseSearch').onclick = () => document.getElementById('searchBar').classList.remove('open');
+  let searchHits = [];
+  let searchHitIdx = -1;
+
+  const clearSearchHighlights = () => {
+    document.querySelectorAll('.search-hit').forEach(mark => {
+      const parent = mark.parentNode;
+      if (!parent) return;
+      parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
+      parent.normalize();
+    });
+    searchHits = [];
+    searchHitIdx = -1;
+    const cnt = document.getElementById('searchCount');
+    if (cnt) cnt.textContent = '0/0';
+  };
+
+  const focusSearchHit = (idx) => {
+    if (searchHits.length === 0) {
+      searchHitIdx = -1;
+      const cnt = document.getElementById('searchCount');
+      if (cnt) cnt.textContent = '0/0';
+      return;
+    }
+    searchHitIdx = ((idx % searchHits.length) + searchHits.length) % searchHits.length;
+    searchHits.forEach((el, i) => el.classList.toggle('current', i === searchHitIdx));
+    const active = searchHits[searchHitIdx];
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'center' });
+    const cnt = document.getElementById('searchCount');
+    if (cnt) cnt.textContent = (searchHitIdx + 1) + '/' + searchHits.length;
+  };
+
+  const runTerminalSearch = () => {
+    clearSearchHighlights();
+    const q = (document.getElementById('searchInput').value || '').trim();
+    const pane = getActivePane();
+    if (!q || !pane || !pane.logEl) return;
+    const ql = q.toLowerCase();
+    const walker = document.createTreeWalker(pane.logEl, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    let cur;
+    while ((cur = walker.nextNode())) {
+      if (cur.nodeValue && cur.nodeValue.toLowerCase().indexOf(ql) >= 0) nodes.push(cur);
+    }
+    for (const tn of nodes) {
+      const text = tn.nodeValue || '';
+      const low = text.toLowerCase();
+      const frag = document.createDocumentFragment();
+      let pos = 0;
+      let idx = low.indexOf(ql, pos);
+      while (idx >= 0) {
+        if (idx > pos) frag.appendChild(document.createTextNode(text.slice(pos, idx)));
+        const mark = document.createElement('mark');
+        mark.className = 'search-hit';
+        mark.textContent = text.slice(idx, idx + q.length);
+        frag.appendChild(mark);
+        searchHits.push(mark);
+        pos = idx + q.length;
+        idx = low.indexOf(ql, pos);
+      }
+      if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+      if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+    }
+    focusSearchHit(0);
+  };
+
+  const openSearchBar = () => {
+    const bar = document.getElementById('searchBar');
+    const inp = document.getElementById('searchInput');
+    bar.classList.add('open');
+    if (inp) { inp.focus(); inp.select(); runTerminalSearch(); }
+  };
+
+  const closeSearchBar = () => {
+    document.getElementById('searchBar').classList.remove('open');
+    clearSearchHighlights();
+  };
+
+  const searchInp = document.getElementById('searchInput');
+  if (searchInp) {
+    searchInp.oninput = runTerminalSearch;
+    searchInp.onkeydown = (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); focusSearchHit(searchHitIdx + (ev.shiftKey ? -1 : 1)); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); closeSearchBar(); }
+    };
+  }
+  document.getElementById('btnNextSearch').onclick = () => focusSearchHit(searchHitIdx + 1);
+  document.getElementById('btnPrevSearch').onclick = () => focusSearchHit(searchHitIdx - 1);
+  document.getElementById('btnCloseSearch').onclick = closeSearchBar;
 
   document.querySelectorAll('#appIconGrid .icon-opt').forEach(btn => {
     btn.onclick = () => applyAppIcon(btn.getAttribute('data-icon'), '');
@@ -1214,6 +1330,37 @@ async function pollPanes() {
       document.getElementById('shellContextMenu').classList.remove('open');
       document.getElementById('drawer').classList.remove('open');
       document.getElementById('lightbox').classList.remove('open');
+      closeSearchBar();
+      return;
+    }
+    if (mod && !e.shiftKey && k === 'f') { e.preventDefault(); recordMem('keybind', 'search:toggle'); openSearchBar(); return; }
+    if (mod && e.shiftKey && k === 'a') {
+      e.preventDefault();
+      recordMem('keybind', 'agent:toggleSplit');
+      const el = document.getElementById('agentSplit');
+      el.classList.toggle('open');
+      if (el.classList.contains('open')) document.getElementById('agentPromptInput').focus();
+      return;
+    }
+    if (e.altKey && !mod && e.key >= '1' && e.key <= '9') {
+      const idx = parseInt(e.key, 10) - 1;
+      if (idx >= 0 && idx < tabs.length) { e.preventDefault(); selectTab(tabs[idx].id); }
+      return;
+    }
+    if (e.ctrlKey && e.key === 'Tab' && tabs.length > 1) {
+      e.preventDefault();
+      const curIdx = tabs.findIndex(t => t.id === activeTabId);
+      const nextIdx = (curIdx + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length;
+      selectTab(tabs[nextIdx].id);
+      return;
+    }
+    if (e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
+      const p = getActivePane();
+      if (p && p.logEl) {
+        e.preventDefault();
+        const delta = Math.max(80, p.logEl.clientHeight - 32);
+        p.logEl.scrollTop += (e.key === 'PageUp' ? -delta : delta);
+      }
       return;
     }
     if (mod && !e.shiftKey && k === 'd') { e.preventDefault(); recordMem('keybind', 'pane:splitRight'); await splitActiveTab('row'); return; }

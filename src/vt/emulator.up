@@ -1,4 +1,4 @@
-# upterm/src/vt/emulator.up - VT100/ANSI/256-color/TrueColor/OSC terminal emulator with scrollback and inline media signals
+# upterm/src/vt/emulator.up - VT100/ANSI/256-color/TrueColor/OSC terminal emulator with batched UTF-8 parser, hyperlinks, scrollback viewport, and multi-hit search
 
 enum VtParseState {
     Normal = 0
@@ -50,6 +50,24 @@ class SearchHit {
         this.lineIdx = lineIdx
         this.colIdx = colIdx
         this.length = length
+    }
+}
+
+class HyperlinkSpan {
+    url: str
+    text: str
+    lineIdx: int
+    startCol: int
+    endCol: int
+    isExplicit: bool
+
+    func init(url: str, text: str, lineIdx: int, startCol: int, endCol: int, isExplicit: bool) {
+        this.url = url
+        this.text = text
+        this.lineIdx = lineIdx
+        this.startCol = startCol
+        this.endCol = endCol
+        this.isExplicit = isExplicit
     }
 }
 
@@ -139,6 +157,184 @@ func ansi256ToHex(n: int) -> str {
     return "rgb(" + str(r) + "," + str(g) + "," + str(b) + ")"
 }
 
+func utf8SeqLen(leadByte: int) -> int {
+    if leadByte < 128 { return 1 }
+    if leadByte >= 240 { return 4 }
+    if leadByte >= 224 { return 3 }
+    if leadByte >= 192 { return 2 }
+    return 1
+}
+
+func utf8CharCount(s: str) -> int {
+    n = len(s)
+    count = 0
+    i = 0
+    while i < n {
+        step = utf8SeqLen(s.byteAt(i))
+        i += step
+        count += 1
+    }
+    return count
+}
+
+func utf8ByteOffsetForChar(s: str, charIdx: int) -> int {
+    if charIdx <= 0 { return 0 }
+    n = len(s)
+    i = 0
+    c = 0
+    while i < n && c < charIdx {
+        i += utf8SeqLen(s.byteAt(i))
+        c += 1
+    }
+    if i > n { return n }
+    return i
+}
+
+func isAsciiOnly(s: str) -> bool {
+    n = len(s)
+    for i in range(n) {
+        if s.byteAt(i) >= 128 { return false }
+    }
+    return true
+}
+
+func vtIndexOfFrom(s: str, needle: str, startPos: int) -> int {
+    n = len(s)
+    if startPos < 0 || startPos >= n { return -1 }
+    if startPos == 0 { return s.indexOf(needle) }
+    sub = s.slice(startPos, n)
+    rel = sub.indexOf(needle)
+    if rel < 0 { return -1 }
+    return startPos + rel
+}
+
+func isUrlBodyByte(b: int) -> bool {
+    if b <= 32 || b >= 127 { return false }
+    # Exclude whitespace, angle brackets, quotes, backtick
+    if b == 34 || b == 60 || b == 62 || b == 96 { return false }
+    return true
+}
+
+func isTrailingUrlPunct(b: int) -> bool {
+    # . , ; : ) ] } ' ! ?
+    return b == 46 || b == 44 || b == 59 || b == 58 || b == 41 || b == 93 || b == 125 || b == 39 || b == 33 || b == 63
+}
+
+func extractImplicitUrlsOnLine(lineIdx: int, ln: str, out: List<HyperlinkSpan>) -> nil {
+    n = len(ln)
+    if n < 10 { return }
+    pos = 0
+    while pos < n {
+        idxHttps = vtIndexOfFrom(ln, "https://", pos)
+        idxHttp = vtIndexOfFrom(ln, "http://", pos)
+        idx = -1
+        if idxHttps >= 0 && idxHttp >= 0 {
+            if idxHttps < idxHttp { idx = idxHttps } else { idx = idxHttp }
+        } else if idxHttps >= 0 {
+            idx = idxHttps
+        } else if idxHttp >= 0 {
+            idx = idxHttp
+        }
+        if idx < 0 { break }
+        endPos = idx
+        while endPos < n && isUrlBodyByte(ln.byteAt(endPos)) {
+            endPos += 1
+        }
+        while endPos > idx && isTrailingUrlPunct(ln.byteAt(endPos - 1)) {
+            endPos -= 1
+        }
+        minLen = 10
+        if endPos - idx >= minLen {
+            url = ln.readN(idx, endPos - idx).toStr()
+            out.push(HyperlinkSpan(url, url, lineIdx, idx, endPos, false))
+        }
+        if endPos > idx {
+            pos = endPos
+        } else {
+            pos = idx + 7
+        }
+    }
+}
+
+func asciiLowerByte(b: int) -> int {
+    if b >= 65 && b <= 90 { return b + 32 }
+    return b
+}
+
+func findHitsOnLine(lineIdx: int, ln: str, q: str, qLen: int, qAscii: bool, caseSensitive: bool, hits: List<SearchHit>) -> nil {
+    hLen = len(ln)
+    if hLen < qLen { return }
+    if caseSensitive {
+        first = ln.indexOf(q)
+        if first < 0 { return }
+        hits.push(SearchHit(lineIdx, first, qLen))
+        pos = first + qLen
+        q0 = q.byteAt(0)
+        limit = hLen - qLen
+        while pos <= limit {
+            if ln.byteAt(pos) == q0 {
+                matched = true
+                for j in range(1, qLen) {
+                    if ln.byteAt(pos + j) != q.byteAt(j) {
+                        matched = false
+                        break
+                    }
+                }
+                if matched {
+                    hits.push(SearchHit(lineIdx, pos, qLen))
+                    pos += qLen
+                    continue
+                }
+            }
+            pos += 1
+        }
+        return
+    }
+    if qAscii {
+        q0 = q.byteAt(0)
+        limit = hLen - qLen
+        pos = 0
+        while pos <= limit {
+            if asciiLowerByte(ln.byteAt(pos)) == q0 {
+                matched = true
+                for j in range(1, qLen) {
+                    if asciiLowerByte(ln.byteAt(pos + j)) != q.byteAt(j) {
+                        matched = false
+                        break
+                    }
+                }
+                if matched {
+                    hits.push(SearchHit(lineIdx, pos, qLen))
+                    pos += qLen
+                    continue
+                }
+            }
+            pos += 1
+        }
+        return
+    }
+    hay = ln.toLower()
+    pos = 0
+    while pos + qLen <= len(hay) {
+        idx = vtIndexOfFrom(hay, q, pos)
+        if idx < 0 { break }
+        hits.push(SearchHit(lineIdx, idx, qLen))
+        pos = idx + qLen
+    }
+}
+
+func searchNextIndex(hitCount: int, currentIdx: int) -> int {
+    if hitCount <= 0 { return -1 }
+    if currentIdx < 0 || currentIdx + 1 >= hitCount { return 0 }
+    return currentIdx + 1
+}
+
+func searchPrevIndex(hitCount: int, currentIdx: int) -> int {
+    if hitCount <= 0 { return -1 }
+    if currentIdx <= 0 || currentIdx >= hitCount { return hitCount - 1 }
+    return currentIdx - 1
+}
+
 class VtEmulator {
     cols: int
     rows: int
@@ -147,6 +343,7 @@ class VtEmulator {
     cursorCol: int
     savedRow: int
     savedCol: int
+    scrollOffset: int
     cursorVisible: bool
     bracketedPaste: bool
     altScreenActive: bool
@@ -159,8 +356,11 @@ class VtEmulator {
     csiBuf: str
     oscBuf: str
     screen: List<str>
+    screenAscii: List<bool>
     altBackup: List<str>
     scrollback: List<str>
+    hyperlinkSpans: List<HyperlinkSpan>
+    promptLines: List<int>
     mediaSignals: List<OscMediaSignal>
     richSignals: List<OscRichSignal>
     commandSignals: List<OscCommandSignal>
@@ -174,6 +374,7 @@ class VtEmulator {
         this.cursorCol = 0
         this.savedRow = 0
         this.savedCol = 0
+        this.scrollOffset = 0
         this.cursorVisible = true
         this.bracketedPaste = false
         this.altScreenActive = false
@@ -186,14 +387,25 @@ class VtEmulator {
         this.csiBuf = ""
         this.oscBuf = ""
         this.screen = List<str>()
+        this.screenAscii = List<bool>()
         this.altBackup = List<str>()
         this.scrollback = List<str>()
+        this.hyperlinkSpans = List<HyperlinkSpan>()
+        this.promptLines = List<int>()
         this.mediaSignals = List<OscMediaSignal>()
         this.richSignals = List<OscRichSignal>()
         this.commandSignals = List<OscCommandSignal>()
         this.notifySignals = List<OscNotifySignal>()
         for r in range(this.rows) {
             this.screen.push("")
+            this.screenAscii.push(true)
+        }
+    }
+
+    func rebuildScreenAsciiFlags() -> nil {
+        this.screenAscii.clear()
+        for r in range(len(this.screen)) {
+            this.screenAscii.push(isAsciiOnly(this.screen[r]))
         }
     }
 
@@ -202,29 +414,81 @@ class VtEmulator {
         nr = max(4, newRows)
         while len(this.screen) < nr {
             this.screen.push("")
+            this.screenAscii.push(true)
         }
         while len(this.screen) > nr {
             topLine = this.screen.remove(0)
+            this.screenAscii.remove(0)
             if !this.altScreenActive { this.pushScrollback(topLine) }
         }
         this.rows = nr
         this.cursorRow = clamp(this.cursorRow, 0, this.rows - 1)
         this.cursorCol = clamp(this.cursorCol, 0, this.cols - 1)
+        this.scrollOffset = clamp(this.scrollOffset, 0, len(this.scrollback))
+    }
+
+    func shiftAnnotationsAfterEvict() -> nil {
+        if len(this.hyperlinkSpans) > 0 {
+            kept = List<HyperlinkSpan>()
+            for i in range(len(this.hyperlinkSpans)) {
+                sp = this.hyperlinkSpans[i]
+                if sp.lineIdx > 0 {
+                    kept.push(HyperlinkSpan(sp.url, sp.text, sp.lineIdx - 1, sp.startCol, sp.endCol, sp.isExplicit))
+                }
+            }
+            this.hyperlinkSpans = kept
+        }
+        if len(this.promptLines) > 0 {
+            keptP = List<int>()
+            for i in range(len(this.promptLines)) {
+                if this.promptLines[i] > 0 {
+                    keptP.push(this.promptLines[i] - 1)
+                }
+            }
+            this.promptLines = keptP
+        }
     }
 
     func pushScrollback(line: str) -> nil {
         this.scrollback.push(line)
         if len(this.scrollback) > this.maxScrollback {
             this.scrollback.remove(0)
+            this.shiftAnnotationsAfterEvict()
+        } else if this.scrollOffset > 0 {
+            this.scrollOffset = min(len(this.scrollback), this.scrollOffset + 1)
         }
     }
 
     func clearScreen() -> nil {
         for r in range(this.rows) {
             this.screen[r] = ""
+            this.screenAscii[r] = true
         }
         this.cursorRow = 0
         this.cursorCol = 0
+    }
+
+    func scrollUpLines(count: int) -> nil {
+        n = clamp(count, 1, this.rows)
+        for k in range(n) {
+            topLine = this.screen.remove(0)
+            this.screenAscii.remove(0)
+            if !this.altScreenActive {
+                this.pushScrollback(topLine)
+            }
+            this.screen.push("")
+            this.screenAscii.push(true)
+        }
+    }
+
+    func scrollDownLines(count: int) -> nil {
+        n = clamp(count, 1, this.rows)
+        for k in range(n) {
+            this.screen.remove(len(this.screen) - 1)
+            this.screenAscii.remove(len(this.screenAscii) - 1)
+            this.screen.insert(0, "")
+            this.screenAscii.insert(0, true)
+        }
     }
 
     func newLine() -> nil {
@@ -233,34 +497,88 @@ class VtEmulator {
             this.cursorRow += 1
         } else {
             topLine = this.screen.remove(0)
+            this.screenAscii.remove(0)
             if !this.altScreenActive {
                 this.pushScrollback(topLine)
             }
             this.screen.push("")
+            this.screenAscii.push(true)
+        }
+    }
+
+    func recordExplicitHyperlink(run: str, lineIdx: int, startCol: int, endCol: int) -> nil {
+        if this.activeHyperlink == "" || run == "" { return }
+        nSpans = len(this.hyperlinkSpans)
+        if nSpans > 0 {
+            last = this.hyperlinkSpans[nSpans - 1]
+            if last.isExplicit && last.lineIdx == lineIdx && last.url == this.activeHyperlink && last.endCol == startCol {
+                last.text = last.text + run
+                last.endCol = endCol
+                return
+            }
+        }
+        this.hyperlinkSpans.push(HyperlinkSpan(this.activeHyperlink, run, lineIdx, startCol, endCol, true))
+    }
+
+    func putRunAtCursor(run: str, runChars: int, runAscii: bool) -> nil {
+        if runChars <= 0 { return }
+        if this.cursorCol >= this.cols {
+            this.newLine()
+        }
+        startCol = this.cursorCol
+        rowText = this.screen[this.cursorRow]
+        rowAscii = this.screenAscii[this.cursorRow]
+        if !runAscii {
+            this.screenAscii[this.cursorRow] = false
+        }
+
+        if rowAscii && runAscii {
+            rlen = len(rowText)
+            if startCol == 0 && rlen == 0 {
+                this.screen[this.cursorRow] = run
+            } else if startCol >= rlen {
+                if startCol > rlen {
+                    this.screen[this.cursorRow] = rowText + " ".repeat(startCol - rlen) + run
+                } else {
+                    this.screen[this.cursorRow] = rowText + run
+                }
+            } else {
+                pre = rowText.slice(0, startCol)
+                post = ""
+                if startCol + runChars < rlen {
+                    post = rowText.slice(startCol + runChars, rlen)
+                }
+                this.screen[this.cursorRow] = pre + run + post
+            }
+        } else {
+            rChars = utf8CharCount(rowText)
+            if startCol == 0 && rChars == 0 {
+                this.screen[this.cursorRow] = run
+            } else if startCol >= rChars {
+                if startCol > rChars {
+                    this.screen[this.cursorRow] = rowText + " ".repeat(startCol - rChars) + run
+                } else {
+                    this.screen[this.cursorRow] = rowText + run
+                }
+            } else {
+                bStart = utf8ByteOffsetForChar(rowText, startCol)
+                pre = rowText.slice(0, bStart)
+                post = ""
+                if startCol + runChars < rChars {
+                    bEnd = utf8ByteOffsetForChar(rowText, startCol + runChars)
+                    post = rowText.slice(bEnd, len(rowText))
+                }
+                this.screen[this.cursorRow] = pre + run + post
+            }
+        }
+        this.cursorCol = startCol + runChars
+        if this.activeHyperlink != "" {
+            this.recordExplicitHyperlink(run, len(this.scrollback) + this.cursorRow, startCol, this.cursorCol)
         }
     }
 
     func putCharAtCursor(ch: str) -> nil {
-        if this.cursorCol >= this.cols {
-            this.newLine()
-        }
-        rowText = this.screen[this.cursorRow]
-        rlen = len(rowText)
-        if this.cursorCol >= rlen {
-            if this.cursorCol > rlen {
-                pad = " ".repeat(this.cursorCol - rlen)
-                rowText = rowText + pad
-            }
-            this.screen[this.cursorRow] = rowText + ch
-        } else {
-            pre = rowText.slice(0, this.cursorCol)
-            post = ""
-            if this.cursorCol + 1 < rlen {
-                post = rowText.slice(this.cursorCol + 1, rlen)
-            }
-            this.screen[this.cursorRow] = pre + ch + post
-        }
-        this.cursorCol += 1
+        this.putRunAtCursor(ch, 1, isAsciiOnly(ch))
     }
 
     func applySgr(params: List<int>) -> nil {
@@ -316,6 +634,28 @@ class VtEmulator {
         return out
     }
 
+    func rowSlicePrefix(rowIdx: int, col: int) -> str {
+        cur = this.screen[rowIdx]
+        if this.screenAscii[rowIdx] {
+            if col >= len(cur) { return cur }
+            return cur.slice(0, col)
+        }
+        bOff = utf8ByteOffsetForChar(cur, col)
+        if bOff >= len(cur) { return cur }
+        return cur.slice(0, bOff)
+    }
+
+    func rowSliceFrom(rowIdx: int, col: int) -> str {
+        cur = this.screen[rowIdx]
+        if this.screenAscii[rowIdx] {
+            if col >= len(cur) { return "" }
+            return cur.slice(col, len(cur))
+        }
+        bOff = utf8ByteOffsetForChar(cur, col)
+        if bOff >= len(cur) { return "" }
+        return cur.slice(bOff, len(cur))
+    }
+
     func handleCsi(finalByte: int) -> nil {
         raw = this.csiBuf
         isPrivate = raw.startsWith("?")
@@ -342,6 +682,7 @@ class VtEmulator {
                 } else if !enable && this.altScreenActive {
                     this.screen = this.altBackup.clone()
                     this.altBackup.clear()
+                    this.rebuildScreenAsciiFlags()
                     this.cursorRow = clamp(this.savedRow, 0, this.rows - 1)
                     this.cursorCol = clamp(this.savedCol, 0, this.cols - 1)
                     this.altScreenActive = false
@@ -372,28 +713,85 @@ class VtEmulator {
             this.cursorCol = clamp(cc, 0, this.cols - 1)
         } else if finalByte == 71 { # 'G' horizontal abs
             this.cursorCol = clamp(max(1, p0) - 1, 0, this.cols - 1)
+        } else if finalByte == 100 { # 'd' VPA vertical line abs
+            this.cursorRow = clamp(max(1, p0) - 1, 0, this.rows - 1)
+        } else if finalByte == 115 { # 's' save cursor
+            this.savedRow = this.cursorRow
+            this.savedCol = this.cursorCol
+        } else if finalByte == 117 { # 'u' restore cursor
+            this.cursorRow = clamp(this.savedRow, 0, this.rows - 1)
+            this.cursorCol = clamp(this.savedCol, 0, this.cols - 1)
+        } else if finalByte == 83 { # 'S' scroll up
+            this.scrollUpLines(max(1, p0))
+        } else if finalByte == 84 { # 'T' scroll down
+            this.scrollDownLines(max(1, p0))
+        } else if finalByte == 80 { # 'P' DCH delete N chars
+            nDel = max(1, p0)
+            pre = this.rowSlicePrefix(this.cursorRow, this.cursorCol)
+            post = this.rowSliceFrom(this.cursorRow, this.cursorCol + nDel)
+            this.screen[this.cursorRow] = pre + post
+        } else if finalByte == 88 { # 'X' ECH erase N chars
+            nErase = max(1, p0)
+            pre = this.rowSlicePrefix(this.cursorRow, this.cursorCol)
+            post = this.rowSliceFrom(this.cursorRow, this.cursorCol + nErase)
+            if post != "" {
+                this.screen[this.cursorRow] = pre + " ".repeat(nErase) + post
+            } else {
+                this.screen[this.cursorRow] = pre
+            }
+        } else if finalByte == 64 { # '@' ICH insert N blanks
+            nIns = max(1, p0)
+            pre = this.rowSlicePrefix(this.cursorRow, this.cursorCol)
+            post = this.rowSliceFrom(this.cursorRow, this.cursorCol)
+            combined = pre + " ".repeat(nIns) + post
+            if this.screenAscii[this.cursorRow] {
+                if len(combined) > this.cols { combined = combined.slice(0, this.cols) }
+            } else {
+                bMax = utf8ByteOffsetForChar(combined, this.cols)
+                if bMax < len(combined) { combined = combined.slice(0, bMax) }
+            }
+            this.screen[this.cursorRow] = combined
         } else if finalByte == 74 { # 'J' erase display
             if p0 == 2 {
                 this.clearScreen()
             } else if p0 == 3 {
                 this.scrollback.clear()
+                this.hyperlinkSpans.clear()
+                this.promptLines.clear()
+                this.scrollOffset = 0
                 this.clearScreen()
-            } else if p0 == 0 {
-                cur = this.screen[this.cursorRow]
-                if this.cursorCol < len(cur) { this.screen[this.cursorRow] = cur.slice(0, this.cursorCol) }
-                for r in range(this.cursorRow + 1, this.rows) { this.screen[r] = "" }
-            }
-        } else if finalByte == 75 { # 'K' erase line
-            cur = this.screen[this.cursorRow]
-            if p0 == 2 {
-                this.screen[this.cursorRow] = ""
-            } else if p0 == 0 {
-                if this.cursorCol < len(cur) { this.screen[this.cursorRow] = cur.slice(0, this.cursorCol) }
             } else if p0 == 1 {
-                if this.cursorCol < len(cur) {
-                    this.screen[this.cursorRow] = " ".repeat(this.cursorCol) + cur.slice(this.cursorCol, len(cur))
+                for r in range(this.cursorRow) {
+                    this.screen[r] = ""
+                    this.screenAscii[r] = true
+                }
+                post = this.rowSliceFrom(this.cursorRow, this.cursorCol)
+                if post != "" {
+                    this.screen[this.cursorRow] = " ".repeat(this.cursorCol) + post
                 } else {
                     this.screen[this.cursorRow] = ""
+                    this.screenAscii[this.cursorRow] = true
+                }
+            } else if p0 == 0 {
+                this.screen[this.cursorRow] = this.rowSlicePrefix(this.cursorRow, this.cursorCol)
+                for r in range(this.cursorRow + 1, this.rows) {
+                    this.screen[r] = ""
+                    this.screenAscii[r] = true
+                }
+            }
+        } else if finalByte == 75 { # 'K' erase line
+            if p0 == 2 {
+                this.screen[this.cursorRow] = ""
+                this.screenAscii[this.cursorRow] = true
+            } else if p0 == 0 {
+                this.screen[this.cursorRow] = this.rowSlicePrefix(this.cursorRow, this.cursorCol)
+            } else if p0 == 1 {
+                post = this.rowSliceFrom(this.cursorRow, this.cursorCol)
+                if post != "" {
+                    this.screen[this.cursorRow] = " ".repeat(this.cursorCol) + post
+                } else {
+                    this.screen[this.cursorRow] = ""
+                    this.screenAscii[this.cursorRow] = true
                 }
             }
         }
@@ -444,6 +842,11 @@ class VtEmulator {
             if len(parts) >= 1 { phase = parts[0].trim().toUpper() }
             rc = 0
             if len(parts) >= 2 && parts[1].trim() != "" { rc = parts[1].trim().toInt() }
+            if phase == "A" {
+                if len(this.promptLines) == 0 || this.promptLines[len(this.promptLines) - 1] != linePos {
+                    this.promptLines.push(linePos)
+                }
+            }
             if phase == "A" || phase == "B" || phase == "C" || phase == "D" {
                 this.commandSignals.push(OscCommandSignal(phase, rc, linePos))
             }
@@ -472,26 +875,51 @@ class VtEmulator {
     }
 
     func feed(chunk: str) -> nil {
-        chs = chunk.chars()
-        for i in range(len(chs)) {
-            ch = chs[i]
-            b = ord(ch)
+        n = len(chunk)
+        i = 0
+        while i < n {
+            b = chunk.byteAt(i)
             if this.state == VtParseState.Normal {
-                if b == 27 {
-                    this.state = VtParseState.Esc
-                } else if b == 13 {
-                    this.cursorCol = 0
-                } else if b == 10 {
-                    this.newLine()
-                } else if b == 8 {
-                    if this.cursorCol > 0 { this.cursorCol -= 1 }
-                } else if b == 9 {
-                    nextTab = ((this.cursorCol // 8) + 1) * 8
-                    this.cursorCol = min(this.cols - 1, nextTab)
-                } else if b == 7 {
-                    this.bellCount += 1
-                } else if b >= 32 {
-                    this.putCharAtCursor(ch)
+                if b >= 32 {
+                    if this.cursorCol >= this.cols {
+                        this.newLine()
+                    }
+                    remCols = this.cols - this.cursorCol
+                    start = i
+                    runChars = 0
+                    runAscii = true
+                    while i < n && runChars < remCols {
+                        cb = chunk.byteAt(i)
+                        if cb < 32 { break }
+                        if cb < 128 {
+                            i += 1
+                            runChars += 1
+                        } else {
+                            step = utf8SeqLen(cb)
+                            i = min(n, i + step)
+                            runChars += 1
+                            runAscii = false
+                        }
+                    }
+                    if i > start {
+                        this.putRunAtCursor(chunk.readN(start, i - start).toStr(), runChars, runAscii)
+                    }
+                } else {
+                    if b == 27 {
+                        this.state = VtParseState.Esc
+                    } else if b == 13 {
+                        this.cursorCol = 0
+                    } else if b == 10 {
+                        this.newLine()
+                    } else if b == 8 {
+                        if this.cursorCol > 0 { this.cursorCol -= 1 }
+                    } else if b == 9 {
+                        nextTab = ((this.cursorCol // 8) + 1) * 8
+                        this.cursorCol = min(this.cols - 1, nextTab)
+                    } else if b == 7 {
+                        this.bellCount += 1
+                    }
+                    i += 1
                 }
             } else if this.state == VtParseState.Esc {
                 if b == 91 { # '['
@@ -500,32 +928,204 @@ class VtEmulator {
                 } else if b == 93 { # ']'
                     this.oscBuf = ""
                     this.state = VtParseState.Osc
+                } else if b == 55 { # '7' DECSC save cursor
+                    this.savedRow = this.cursorRow
+                    this.savedCol = this.cursorCol
+                    this.state = VtParseState.Normal
+                } else if b == 56 { # '8' DECRC restore cursor
+                    this.cursorRow = clamp(this.savedRow, 0, this.rows - 1)
+                    this.cursorCol = clamp(this.savedCol, 0, this.cols - 1)
+                    this.state = VtParseState.Normal
                 } else {
                     this.state = VtParseState.Normal
                 }
+                i += 1
             } else if this.state == VtParseState.Csi {
-                if b >= 64 && b <= 126 {
-                    this.handleCsi(b)
+                start = i
+                while i < n {
+                    cb = chunk.byteAt(i)
+                    if cb >= 64 && cb <= 126 { break }
+                    i += 1
+                }
+                if i > start {
+                    part = chunk.readN(start, i - start).toStr()
+                    if this.csiBuf == "" { this.csiBuf = part } else { this.csiBuf = this.csiBuf + part }
+                }
+                if i < n {
+                    this.handleCsi(chunk.byteAt(i))
                     this.state = VtParseState.Normal
-                } else {
-                    this.csiBuf = this.csiBuf + ch
+                    i += 1
                 }
             } else if this.state == VtParseState.Osc {
-                if b == 7 {
-                    this.handleOsc(this.oscBuf)
-                    this.state = VtParseState.Normal
-                } else if b == 27 {
-                    this.state = VtParseState.OscEsc
-                } else {
-                    this.oscBuf = this.oscBuf + ch
+                start = i
+                while i < n {
+                    cb = chunk.byteAt(i)
+                    if cb == 7 || cb == 27 { break }
+                    i += 1
+                }
+                if i > start {
+                    part = chunk.readN(start, i - start).toStr()
+                    if this.oscBuf == "" { this.oscBuf = part } else { this.oscBuf = this.oscBuf + part }
+                }
+                if i < n {
+                    cb = chunk.byteAt(i)
+                    if cb == 7 {
+                        this.handleOsc(this.oscBuf)
+                        this.state = VtParseState.Normal
+                    } else {
+                        this.state = VtParseState.OscEsc
+                    }
+                    i += 1
                 }
             } else if this.state == VtParseState.OscEsc {
                 if b == 92 { # '\\'
                     this.handleOsc(this.oscBuf)
                 }
                 this.state = VtParseState.Normal
+                i += 1
             }
         }
+    }
+
+    func totalLineCount() -> int {
+        return len(this.scrollback) + len(this.screen)
+    }
+
+    func lineAt(absIdx: int) -> str {
+        sbLen = len(this.scrollback)
+        if absIdx < 0 { return "" }
+        if absIdx < sbLen { return this.scrollback[absIdx] }
+        r = absIdx - sbLen
+        if r >= 0 && r < len(this.screen) { return this.screen[r] }
+        return ""
+    }
+
+    func scrollUp(lines: int) -> int {
+        if lines <= 0 { return this.scrollOffset }
+        this.scrollOffset = clamp(this.scrollOffset + lines, 0, len(this.scrollback))
+        return this.scrollOffset
+    }
+
+    func scrollDown(lines: int) -> int {
+        if lines <= 0 { return this.scrollOffset }
+        this.scrollOffset = clamp(this.scrollOffset - lines, 0, len(this.scrollback))
+        return this.scrollOffset
+    }
+
+    func scrollToTop() -> int {
+        this.scrollOffset = len(this.scrollback)
+        return this.scrollOffset
+    }
+
+    func scrollToBottom() -> int {
+        this.scrollOffset = 0
+        return 0
+    }
+
+    func isScrolledUp() -> bool {
+        return this.scrollOffset > 0
+    }
+
+    func viewportTopLine() -> int {
+        return max(0, len(this.scrollback) - this.scrollOffset)
+    }
+
+    func visibleLines() -> List<str> {
+        out = List<str>()
+        top = this.viewportTopLine()
+        for r in range(this.rows) {
+            out.push(this.lineAt(top + r))
+        }
+        return out
+    }
+
+    func jumpToPrevPrompt(fromLine: int) -> int {
+        i = len(this.promptLines) - 1
+        while i >= 0 {
+            if this.promptLines[i] < fromLine {
+                return this.promptLines[i]
+            }
+            i -= 1
+        }
+        return -1
+    }
+
+    func jumpToNextPrompt(fromLine: int) -> int {
+        for i in range(len(this.promptLines)) {
+            if this.promptLines[i] > fromLine {
+                return this.promptLines[i]
+            }
+        }
+        return -1
+    }
+
+    func scrollToPrevPrompt() -> int {
+        target = this.jumpToPrevPrompt(this.viewportTopLine())
+        if target < 0 { return -1 }
+        this.scrollOffset = clamp(len(this.scrollback) - target, 0, len(this.scrollback))
+        return target
+    }
+
+    func scrollToNextPrompt() -> int {
+        if this.scrollOffset <= 0 { return -1 }
+        target = this.jumpToNextPrompt(this.viewportTopLine())
+        if target < 0 {
+            this.scrollOffset = 0
+            return -1
+        }
+        this.scrollOffset = clamp(len(this.scrollback) - target, 0, len(this.scrollback))
+        return target
+    }
+
+    func extractHyperlinks() -> List<HyperlinkSpan> {
+        out = List<HyperlinkSpan>()
+        for i in range(len(this.hyperlinkSpans)) {
+            sp = this.hyperlinkSpans[i]
+            out.push(HyperlinkSpan(sp.url, sp.text, sp.lineIdx, sp.startCol, sp.endCol, sp.isExplicit))
+        }
+        implicit = List<HyperlinkSpan>()
+        sbLen = len(this.scrollback)
+        for i in range(sbLen) {
+            extractImplicitUrlsOnLine(i, this.scrollback[i], implicit)
+        }
+        for r in range(len(this.screen)) {
+            extractImplicitUrlsOnLine(sbLen + r, this.screen[r], implicit)
+        }
+        for i in range(len(implicit)) {
+            cand = implicit[i]
+            covered = false
+            for j in range(len(this.hyperlinkSpans)) {
+                ex = this.hyperlinkSpans[j]
+                if ex.lineIdx == cand.lineIdx && cand.startCol >= ex.startCol && cand.startCol < ex.endCol {
+                    covered = true
+                    break
+                }
+            }
+            if !covered {
+                out.push(cand)
+            }
+        }
+        return out
+    }
+
+    func hyperlinkAt(lineIdx: int, col: int) -> str {
+        for i in range(len(this.hyperlinkSpans)) {
+            sp = this.hyperlinkSpans[i]
+            if sp.lineIdx == lineIdx && col >= sp.startCol && col < sp.endCol {
+                return sp.url
+            }
+        }
+        ln = this.lineAt(lineIdx)
+        if ln == "" { return "" }
+        implicit = List<HyperlinkSpan>()
+        extractImplicitUrlsOnLine(lineIdx, ln, implicit)
+        for i in range(len(implicit)) {
+            sp = implicit[i]
+            if col >= sp.startCol && col < sp.endCol {
+                return sp.url
+            }
+        }
+        return ""
     }
 
     func allLines() -> List<str> {
@@ -540,34 +1140,34 @@ class VtEmulator {
     }
 
     func snapshotText() -> str {
-        lines = this.allLines()
-        lastNonEmpty = len(lines) - 1
-        while lastNonEmpty >= 0 && lines[lastNonEmpty].trim() == "" {
+        sbLen = len(this.scrollback)
+        total = sbLen + len(this.screen)
+        lastNonEmpty = total - 1
+        while lastNonEmpty >= 0 && this.lineAt(lastNonEmpty).trim() == "" {
             lastNonEmpty -= 1
         }
         if lastNonEmpty < 0 { return "" }
         sb = StrBuf()
         for i in range(lastNonEmpty + 1) {
             if i > 0 { sb.append("\n") }
-            sb.append(lines[i])
+            sb.append(this.lineAt(i))
         }
         return sb.str()
     }
 
     func search(query: str, caseSensitive: bool) -> List<SearchHit> {
         hits = List<SearchHit>()
-        if query == "" { return hits }
+        qLen = len(query)
+        if qLen == 0 { return hits }
         q = query
         if !caseSensitive { q = query.toLower() }
-        lines = this.allLines()
-        for i in range(len(lines)) {
-            ln = lines[i]
-            hay = ln
-            if !caseSensitive { hay = ln.toLower() }
-            idx = hay.indexOf(q)
-            if idx >= 0 {
-                hits.push(SearchHit(i, idx, len(query)))
-            }
+        qAscii = isAsciiOnly(q)
+        sbLen = len(this.scrollback)
+        for i in range(sbLen) {
+            findHitsOnLine(i, this.scrollback[i], q, qLen, qAscii, caseSensitive, hits)
+        }
+        for r in range(len(this.screen)) {
+            findHitsOnLine(sbLen + r, this.screen[r], q, qLen, qAscii, caseSensitive, hits)
         }
         return hits
     }

@@ -111,3 +111,67 @@ test "agent bottom split uses frameless icon-only send button and wires enter/cl
     assertTrue(hRes.finalAnswer.contains("UPTERM_DIRECT_AGENT_OK"))
     app.shutdown()
 }
+
+test "desktop UI wires interactive search, clickable hyperlinks, and ergonomic keybindings with UptermApp" {
+    app = UptermApp("", "extensions")
+    doc = buildDesktopHtml(app.themes, app.shells, "mono-dark", "upx-sandbox")
+    assertTrue(doc.contains("runTerminalSearch") && doc.contains("openSearchBar") && doc.contains("clearSearchHighlights"))
+    assertTrue(doc.contains("appendTextWithLinks") && doc.contains("className = 'term-link'"))
+    assertTrue(doc.contains("Alt+1..9") && doc.contains("Shift+PgUp/Dn"))
+    assertTrue(doc.contains("e.key === 'PageUp'") && doc.contains("e.key === 'Tab'"))
+    assertFalse(doc.contains("box-shadow"))
+
+    # UptermApp search, hyperlink resolution, tab jump/cycle, scrollback, and prompt navigation
+    t1 = app.openNewTab(app.settings.defaultShellId, file.tempDir(), false)
+    t2 = app.openNewTab(app.settings.defaultShellId, file.tempDir(), false)
+    assertEq(app.workspace.activeTabId, t2)
+    assertTrue(app.dispatchAction("tab:prev"))
+    assertEq(app.workspace.activeTabId, t1)
+    assertTrue(app.dispatchAction("tab:next"))
+    assertEq(app.workspace.activeTabId, t2)
+    assertTrue(app.dispatchAction("tab:index:0"))
+    assertEq(app.workspace.activeTabId, t1)
+
+    pid = app.workspace.activePaneId()
+    sess = app.sessions[pid]
+    esc = chr(27)
+    bel = chr(7)
+    for i in range(40) {
+        if i == 5 || i == 25 {
+            sess.vt.feed(esc + "]133;A" + bel + "$ check https://upterm.uplang.dev/release-" + str(i) + " target target\r\n")
+        } else {
+            sess.vt.feed("build line " + str(i) + "\r\n")
+        }
+    }
+
+    # Multi-hit search + wrap-around navigation + viewport auto-scroll
+    hits = app.searchActivePane("target", false)
+    assertEq(len(hits), 4)
+    assertEq(app.searchMatchIndex, 0)
+    assertTrue(app.dispatchAction("search:next"))
+    assertEq(app.searchMatchIndex, 1)
+    assertTrue(app.dispatchAction("search:prev"))
+    assertEq(app.searchMatchIndex, 0)
+    assertTrue(app.dispatchAction("search:prev"))
+    assertEq(app.searchMatchIndex, 3)
+
+    # Hyperlink lookup via UptermApp
+    assertTrue(app.activePaneHyperlinkAt(hits[0].lineIdx, 12).startsWith("https://upterm.uplang.dev/release-"))
+
+    # Scrollback and prompt jump actions
+    assertTrue(app.dispatchAction("scroll:pageUp"))
+    assertTrue(sess.vt.isScrolledUp())
+    assertTrue(app.dispatchAction("scroll:pageDown"))
+    assertTrue(app.dispatchAction("scroll:bottom"))
+    assertFalse(sess.vt.isScrolledUp())
+    assertTrue(app.dispatchAction("prompt:prev"))
+    assertTrue(app.dispatchAction("prompt:next"))
+    assertFalse(app.dispatchAction("prompt:next"))
+
+    # Empty search miss resets searchMatchIndex cleanly
+    assertEq(len(app.searchActivePane("nonexistent-token-xyz", true)), 0)
+    assertEq(app.searchMatchIndex, -1)
+    assertFalse(app.dispatchAction("search:next"))
+
+    app.shutdown()
+}
