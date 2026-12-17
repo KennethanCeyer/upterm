@@ -206,14 +206,14 @@ test "inline media manager: clipboard image/audio/video, file attach, OSC 1337, 
     # Mixed text line MUST NOT inject inline images (prevents line shift)
     assertEq(len(mm.itemsForPane("pane-2")), 3)
 
-    # Comma-only (no spaces) and non-ASCII multibyte suffix glued directly after extension (.png—)
+    # Comma-only (no spaces) and Korean postposition glued directly after extension (.png에서)
     rComma = classifyOutputImageLine(imgA + "," + imgB)
     assertEq(rComma.mode, ImagePathDisplayMode.Inline)
     assertEq(len(rComma.paths), 2)
 
-    rNonAscii = classifyOutputImageLine("Saved output files " + imgA + ", " + imgB + "—ready to inspect.")
-    assertEq(rNonAscii.mode, ImagePathDisplayMode.LinkPreview)
-    assertEq(len(rNonAscii.paths), 2)
+    rKo = classifyOutputImageLine("저장된 개별 파일은 " + imgA + ", " + imgB + "에서 바로 확인할 수 있습니다.")
+    assertEq(rKo.mode, ImagePathDisplayMode.LinkPreview)
+    assertEq(len(rKo.paths), 2)
 
     rNone = classifyOutputImageLine("plain text with no image path")
     assertEq(rNone.mode, ImagePathDisplayMode.None)
