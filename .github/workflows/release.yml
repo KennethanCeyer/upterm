@@ -16,6 +16,9 @@ permissions:
   id-token: write
   attestations: write
 
+env:
+  UP_VERSION: "0.3.0"
+
 jobs:
   build-binaries:
     runs-on: ubuntu-latest
@@ -38,19 +41,21 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
-      - name: Install Zig 0.13.0 (LLVM 18 driver)
+      - name: Install standalone up v0.3.0
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/KennethanCeyer/up/v${UP_VERSION}/install.sh" | UP_VERSION="v${UP_VERSION}" sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/up" version --verbose
+          "$HOME/.local/bin/up" version | grep -q "up ${UP_VERSION}"
+
+      - name: Install Zig 0.13.0 (cross-compilation sysroot for aarch64-linux-gnu)
         run: |
           mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
           curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz \
             | tar -xJ -C "$HOME/.local/opt"
           ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Install released up compiler
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/up" version
 
       - name: Fetch upkit and cross-compile all platform binaries
         run: |
@@ -59,15 +64,15 @@ jobs:
 
           git clone --depth 1 --branch main https://github.com/KennethanCeyer/upkit.git ../upkit
 
-          up build -O2 -o /tmp/upterm-linux-x86_64 src/main.up
+          up build -O3 --no-cache -o /tmp/upterm-linux-x86_64 src/main.up
           /tmp/upterm-linux-x86_64 --version
           /tmp/upterm-linux-x86_64 --no-gui
 
-          up build -O2 --target aarch64-linux-gnu -o /tmp/upterm-linux-aarch64 src/main.up
-          up build -O2 --target aarch64-macos -o /tmp/upterm-darwin-arm64 src/main.up
-          up build -O2 --target x86_64-macos -o /tmp/upterm-darwin-x86_64 src/main.up
-          up build -O2 --target x86_64-windows-gnu -o /tmp/upterm-windows-x86_64.exe src/main.up
-          up build -O2 --target x86_64-windows-gnu -o /tmp/embed_win_icon.exe scripts/embed_win_icon.up
+          up build -O3 --no-cache --target aarch64-linux-gnu -o /tmp/upterm-linux-aarch64 src/main.up
+          up build -O3 --no-cache --target aarch64-macos -o /tmp/upterm-darwin-arm64 src/main.up
+          up build -O3 --no-cache --target x86_64-macos -o /tmp/upterm-darwin-x86_64 src/main.up
+          up build -O3 --no-cache --target x86_64-windows-gnu -o /tmp/upterm-windows-x86_64.exe src/main.up
+          up build -O3 --no-cache --target x86_64-windows-gnu -o /tmp/embed_win_icon.exe scripts/embed_win_icon.up
 
           mkdir -p dist/release \
             dist/staging/darwin-arm64/bin \

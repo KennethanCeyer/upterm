@@ -4,7 +4,7 @@ This guide explains how `upterm` connects interactive PTY shells, VT100 emulatio
 
 ## 1. Module Layout
 
-`upterm` depends on `upkit` via `upkg.toml` (`upkit = "../upkit"`) and separates its terminal logic into focused modules:
+`upterm` pins the standalone `up v0.3.0` toolchain (`[toolchain] up = "0.3.0"`) and depends on `upkit` via `upkg.toml` (`upkit = "../upkit"`), separating its terminal logic into focused modules:
 
 - `src/vt/emulator.up`: Byte-level ANSI, CSI, SGR (16, 256, and 24-bit RGB), alternate screen, bracketed paste, and OSC (`0`, `2`, `7`, `8`, `9`, `133`, `777`, `1337`, `7770`, `7771`) emulator with bounded scrollback and search.
 - `src/shell/profiles.up`: Automatic discovery of `zsh`, `bash`, `fish`, `sh`, `PowerShell 7`, `Windows PowerShell`, `cmd.exe`, and `WSL` distributions.

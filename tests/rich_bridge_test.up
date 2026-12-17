@@ -86,4 +86,68 @@ test "RichRendererRegistry extensibility and syntax highlighter (ANSI and HTML)"
     assert(htmlOut.contains("<span class=\"tok-kw\">func</span>"))
     assert(htmlOut.contains("<span class=\"tok-str\">&quot;ok&quot;</span>"))
     assert(htmlOut.contains("<span class=\"tok-com\"># compute</span>"))
+
+    # Plain mode (ansi=false), Python, SQL, JS/Rust keywords, escaped strings, // comments
+    assertEq(highlightCodeAnsi("def f(): pass", "python", false), "def f(): pass")
+    pyAnsi = highlightCodeAnsi("def run():\n    # py\n    return \"a\\\"b\" + str(1.5)\n", "python", true)
+    assert(pyAnsi.contains("\u001b[1;36mdef\u001b[0m"))
+    assert(pyAnsi.contains("\u001b[34mrun\u001b[0m"))
+    sqlAnsi = highlightCodeAnsi("SELECT id FROM metrics WHERE count > 10", "sql", true)
+    assert(sqlAnsi.contains("\u001b[1;36mSELECT\u001b[0m"))
+    jsHtml = highlightCodeHtml("// comment\nconst s = 'x\\'y'\ncall(42)", "js")
+    assert(jsHtml.contains("<span class=\"tok-com\">// comment</span>"))
+    assert(jsHtml.contains("<span class=\"tok-kw\">const</span>"))
+    assert(jsHtml.contains("<span class=\"tok-fn\">call</span>"))
+    assert(jsHtml.contains("<span class=\"tok-num\">42</span>"))
+}
+
+test "RichBridge and RichRendererRegistry cover all MIME fallbacks, widget kinds, ANSI rendering, and malformed payloads" {
+    bridge = RichBridge()
+    bridge.registerRenderer("application/vnd.custom.log+json", "Custom Log View", 150, false)
+
+    # UPNOTE_MIME edge cases: ignored line, missing separator, widget line, non-JSON payload
+    assert(!bridge.ingestUpnoteLine("p1", 1, "plain stdout line"))
+    assert(!bridge.ingestUpnoteLine("p1", 2, "UPNOTE_MIME:nocolon"))
+    assert(bridge.ingestUpnoteLine("p1", 3, "UPNOTE_MIME:application/vnd.up.widget+json:{\"id\":\"sel_mode\",\"kind\":\"select\",\"label\":\"Mode\",\"value\":\"fast\",\"options\":[\"fast\",\"accurate\"]}"))
+    assert(bridge.ingestUpnoteLine("p1", 4, "UPNOTE_MIME:text/plain:hello raw payload"))
+
+    # Update existing widget via ingestWidgetOsc and test all widget kinds & value types
+    _ = bridge.ingestWidgetOsc("p1", 5, "{\"widgetId\":\"sel_mode\",\"kind\":\"select\",\"label\":\"Mode\",\"value\":\"accurate\",\"options\":[\"fast\",\"accurate\"]}")
+    _ = bridge.ingestWidgetOsc("p1", 6, "{\"widgetId\":\"chk_on\",\"kind\":\"checkbox\",\"label\":\"Auto\",\"value\":true}")
+    _ = bridge.ingestWidgetOsc("p1", 7, "{\"widgetId\":\"chk_off\",\"kind\":\"toggle\",\"label\":\"Verbose\",\"value\":false}")
+    _ = bridge.ingestWidgetOsc("p1", 8, "{\"widgetId\":\"btn_go\",\"kind\":\"button\",\"label\":\"Run\",\"value\":1}")
+    _ = bridge.ingestWidgetOsc("p1", 9, "{\"widgetId\":\"txt_lr\",\"kind\":\"text\",\"label\":\"Rate\",\"value\":0.5}")
+    _ = bridge.ingestWidgetOsc("p1", 10, "{not valid json")
+
+    # Unknown widget change returns empty frame
+    assertEq(bridge.dispatchWidgetChange("nonexistent", "1"), "")
+
+    # Rich envelopes covering table cell types, tensor/audio/image/ml branches, custom fallback, and invalid JSON
+    _ = bridge.ingestRichOsc("p1", 11, "{\"mime\":\"application/vnd.up.table+json\",\"columns\":[{\"name\":\"s\"},{\"name\":\"i\"},{\"name\":\"f\"},{\"name\":\"b1\"},{\"name\":\"b2\"}],\"rows\":[{\"s\":\"ok\",\"i\":7,\"f\":1.25,\"b1\":true,\"b2\":false}]}")
+    _ = bridge.ingestRichOsc("p1", 12, "{\"mime\":\"application/vnd.up.tensor+json\",\"svg\":\"<svg/>\"}")
+    _ = bridge.ingestRichOsc("p1", 13, "{\"mime\":\"application/vnd.up.audio+json\",\"summary\":\"44.1kHz stereo\"}")
+    _ = bridge.ingestRichOsc("p1", 14, "{\"mime\":\"application/vnd.up.image+json\",\"w\":64,\"h\":64}")
+    _ = bridge.ingestRichOsc("p1", 15, "{\"mime\":\"application/vnd.custom.log+json\",\"msg\":\"done\"}")
+    _ = bridge.ingestRichOsc("p1", 16, "{broken json")
+
+    html = bridge.renderPaneOverlayHtml("p1")
+    assert(html.contains("<select>"))
+    assert(html.contains(" selected>accurate</option>"))
+    assert(html.contains("type=\"checkbox\" checked"))
+    assert(html.contains("<button type=\"button\">Run</button>"))
+    assert(html.contains("type=\"text\" value=\"0.5\""))
+    assert(html.contains("upterm-rich-media"))
+    assert(html.contains("44.1kHz stereo"))
+    assert(html.contains("upterm-rich-json"))
+
+    # ANSI rendering for code (with/without ANSI & bad JSON) and non-code envelopes
+    codeEnv = bridge.ingestRichOsc("p1", 17, "{\"mime\":\"application/vnd.up.code+json\",\"lang\":\"up\",\"code\":\"func f() { return 1 }\"}")
+    ansiCode = bridge.registry.renderAnsi(codeEnv, true)
+    assert(ansiCode.contains("\u001b[1;36m"))
+    plainCode = bridge.registry.renderAnsi(codeEnv, false)
+    assert(plainCode.contains("func f()"))
+    badCodeEnv = bridge.ingestRichOsc("p1", 18, "{\"mime\":\"application/vnd.up.code+json\"}")
+    assert(bridge.registry.renderAnsi(badCodeEnv, false).contains("────"))
+    plainEnv = bridge.ingestRichOsc("p1", 19, "{\"mime\":\"text/plain\",\"title\":\"Summary\"}")
+    assert(bridge.registry.renderAnsi(plainEnv, true).contains("Summary"))
 }

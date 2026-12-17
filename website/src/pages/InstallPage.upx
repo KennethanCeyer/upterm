@@ -14,7 +14,7 @@ const OS_TABS = [
     { id: "linux", label: "Linux", icon: "ri-ubuntu-line" }
 ]
 
-const SOURCE_CMD = "git clone https://github.com/KennethanCeyer/upkit.git\ngit clone https://github.com/KennethanCeyer/upterm.git\ncd upterm\nup build -O2 -o upterm src/main.up"
+const SOURCE_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=v0.3.0 sh\ngit clone https://github.com/KennethanCeyer/upkit.git\ngit clone https://github.com/KennethanCeyer/upterm.git\ncd upterm\nup build -O3 -o upterm src/main.up"
 
 const INSTALL_GUIDES = {
     macos: {
@@ -613,7 +613,7 @@ export func InstallPage({ navigate, theme }) {
             <section className="dl-section">
                 <h2 className="dl-section-title">Build from Source</h2>
                 <p className="dl-section-desc" style={{ marginBottom: "16px" }}>
-                    upterm compiles as 100% pure up code alongside upkit with zero custom C build steps.
+                    upterm pins standalone up v0.3.0 in upkg.toml and compiles as 100% pure up code alongside upkit with zero external Zig or C build steps.
                 </p>
                 <CodeBlock title="source build" lang="bash" code={SOURCE_CMD} />
 

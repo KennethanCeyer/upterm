@@ -222,3 +222,35 @@ To uninstall cleanly:
 - **SELinux (Fedora / RHEL / Rocky)**: `install_linux.sh` automatically runs `restorecon -RF` on the installed binary, shared library, and `.desktop` file so unconfined user transitions and icon loading work under enforcing mode.
 - **Wayland and X11**: `upterm` uses native GTK3 CSD windows on both Wayland and X11. If an older compositor clips CSD shadows or drag handles, launch with `GDK_BACKEND=x11 upterm`.
 - **Local LLM Agent Isolation**: When `@agent` is enabled, session memory stays strictly in volatile RAM for the lifetime of the terminal session and is cleared on pane close. Guardrail rules in `@agent config` block destructive commands (`rm -rf`, `DROP TABLE`, force flags) and optionally block outbound network tools (`curl`, `wget`).
+
+---
+
+## 4. Building from Source (Standalone `up v0.3.0`)
+
+`upterm` pins `[toolchain] up = "0.3.0"` in [`upkg.toml`](../upkg.toml). Because standalone `up v0.3.0` embeds in-process LLVM 18 and LLD 18, building native `-O3` binaries on Linux, macOS, and Windows requires no external Zig or C compiler:
+
+```bash
+# 1. Install standalone up v0.3.0 (macOS / Linux)
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=v0.3.0 sh
+up version --verbose
+
+# 2. Clone upkit + upterm side by side and build native -O3 binary
+git clone https://github.com/KennethanCeyer/upkit.git
+git clone https://github.com/KennethanCeyer/upterm.git
+cd upterm
+up build -O3 --no-cache -o upterm src/main.up
+
+# 3. Verify lint, >=95% test coverage, and 0-byte memory leaks (Linux)
+up lint src/ tests/
+up test --coverage --min-coverage 95 --no-cache tests/
+UP_LEAK_STRICT=1 bash scripts/check_leaks.sh src/main.up tests/*_test.up
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:UP_VERSION = "v0.3.0"
+irm https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.ps1 | iex
+up version --verbose
+up build -O3 --no-cache -o upterm.exe src/main.up
+```

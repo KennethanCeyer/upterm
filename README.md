@@ -53,13 +53,14 @@ Pin a release or choose another directory:
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | UPTERM_VERSION=v0.1.0 UPTERM_INSTALL_DIR=~/.local/bin sh
 ```
 
-Build manually from source alongside [`upkit`](https://github.com/KennethanCeyer/upkit) (requires [`up`](https://uplang.dev/install) and `git`):
+Build manually from source alongside [`upkit`](https://github.com/KennethanCeyer/upkit) using the standalone [`up` v0.3.0](https://uplang.dev/install) toolchain (pinned via `[toolchain] up = "0.3.0"` in [`upkg.toml`](./upkg.toml); embedded LLVM 18 + LLD 18 requires zero external Zig or C compiler):
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=v0.3.0 sh
 git clone https://github.com/KennethanCeyer/upkit.git
 git clone https://github.com/KennethanCeyer/upterm.git
 cd upterm
-up build -O2 -o upterm src/main.up
+up build -O3 -o upterm src/main.up
 ```
 
 </details>

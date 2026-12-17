@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$ROOT/dist/linux-x64" "$ROOT/dist/windows-x64"
 
 echo "[1/4] Building pure-up Linux single-binary upterm (GTK3+Cairo+POSIX PTY)..."
-up build -O2 -o "$ROOT/dist/linux-x64/upterm" "$ROOT/src/main.up"
+up build -O3 -o "$ROOT/dist/linux-x64/upterm" "$ROOT/src/main.up"
 cp -r "$ROOT/themes" "$ROOT/dist/linux-x64/"
 cp -r "$ROOT/extensions" "$ROOT/dist/linux-x64/"
 if [ -f "$ROOT/docs/assets/upterm.png" ]; then
@@ -25,16 +25,16 @@ fi
 echo "[2/4] Building pure-up Windows single-binary upterm.exe (Win32+DWM+ConPTY + embedded .ico/.manifest)..."
 WIN_OUT="$ROOT/dist/windows-x64/upterm.exe"
 TMP_WIN_EXE="$(mktemp /tmp/upterm_win.XXXXXX.exe)"
-up build --target x86_64-windows-gnu -O2 -o "$TMP_WIN_EXE" "$ROOT/src/main.up"
+up build --target x86_64-windows-gnu -O3 -o "$TMP_WIN_EXE" "$ROOT/src/main.up"
 if [ -f "$ROOT/docs/assets/upterm.ico" ] && [ -f "$ROOT/scripts/embed_win_icon.up" ]; then
   if [ -d "/mnt/c/Users/Public" ] && command -v wslpath >/dev/null 2>&1; then
-    STAGE="/mnt/c/Users/Public/upterm_stage_$$"
+    STAGE="/mnt/c/Users/Public/upterm_stage_$"
     mkdir -p "$STAGE"
     trap 'rm -rf "$STAGE"' EXIT
     cp "$TMP_WIN_EXE" "$STAGE/upterm.exe"
     cp "$ROOT/docs/assets/upterm.ico" "$STAGE/upterm.ico"
     cp "$ROOT/scripts/upterm.manifest" "$STAGE/upterm.manifest"
-    up build --target x86_64-windows-gnu -O2 -o "$STAGE/embed_win_icon.exe" "$ROOT/scripts/embed_win_icon.up"
+    up build --target x86_64-windows-gnu -O3 -o "$STAGE/embed_win_icon.exe" "$ROOT/scripts/embed_win_icon.up"
     W_EXE="$(wslpath -w "$STAGE/upterm.exe")"
     W_ICO="$(wslpath -w "$STAGE/upterm.ico")"
     W_MAN="$(wslpath -w "$STAGE/upterm.manifest")"
