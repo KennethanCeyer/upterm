@@ -195,6 +195,8 @@ def trim_outer_transparent(img):
 def load_font(size, bold=True):
     candidates = (
         [
+            os.path.expanduser("~/.local/share/fonts/gilroy/Gilroy-Bold.ttf"),
+            "/Library/Fonts/Gilroy-Bold.ttf",
             "/System/Library/Fonts/SFNS.ttf",
             "/System/Library/Fonts/HelveticaNeue.ttc",
             "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
@@ -202,6 +204,8 @@ def load_font(size, bold=True):
         ]
         if bold
         else [
+            os.path.expanduser("~/.local/share/fonts/gilroy/Gilroy-Regular.ttf"),
+            "/Library/Fonts/Gilroy-Regular.ttf",
             "/System/Library/Fonts/SFNS.ttf",
             "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",

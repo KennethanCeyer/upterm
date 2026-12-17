@@ -56,7 +56,7 @@ func buildDesktopHtml(themes: ThemeRegistry, shells: ShellProfileManager, defaul
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" />
 <style>
 :root {
-  --font-sans: 'Gilroy', 'Plus Jakarta Sans', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'Roboto Mono', 'Menlo', 'Meslo LG M', 'DejaVu Sans Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
   --bg-canvas: #0B0B0C; --bg-subtle: #141416; --bg-elevated: #1D1D20; --bg-active: #27272B;
   --text-primary: #F4F4F5; --text-secondary: #A1A1AA; --text-tertiary: #6E6E77;
