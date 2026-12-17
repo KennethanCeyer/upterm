@@ -5,50 +5,46 @@ import { TerminalScrollShowcase } from '../components/TerminalScrollShowcase.upx
 
 const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | sh"
 
-const HERO_MAC_SCENES = [
+const HERO_SCENES = [
     {
-        id: "live",
-        label: "Live",
-        icon: "ri-play-circle-line",
-        badge: "Live macOS Video",
-        srcDark: "/images/hero_mac_live_dark.webp?v=2",
-        srcLight: "/images/hero_mac_live_light.webp?v=2",
-        alt: "Real-time recording of upterm running natively on macOS Apple Silicon"
+        id: "terminal",
+        label: "Terminal",
+        icon: "ri-terminal-line",
+        srcDark: "/images/hero_mac_live_dark.webp?v=3",
+        srcLight: "/images/hero_mac_live_light.webp?v=3",
+        alt: "upterm terminal session with live shell control and telemetry status bar"
     },
     {
         id: "splits",
         label: "Splits",
         icon: "ri-layout-column-line",
-        badge: "Nested Splits",
-        srcDark: "/images/hero_mac_split_dark.webp?v=2",
-        srcLight: "/images/hero_mac_split_light.webp?v=2",
-        alt: "upterm nested split panes with live telemetry status bar on macOS"
+        srcDark: "/images/hero_mac_split_dark.webp?v=3",
+        srcLight: "/images/hero_mac_split_light.webp?v=3",
+        alt: "upterm nested split panes with live telemetry status bar"
     },
     {
         id: "themes",
         label: "Themes",
         icon: "ri-palette-line",
-        badge: "Tabbed Settings",
-        srcDark: "/images/hero_mac_themes_dark.webp?v=2",
-        srcLight: "/images/hero_mac_themes_light.webp?v=2",
-        alt: "upterm tabbed Settings window with live Theme dropdown on macOS"
+        srcDark: "/images/hero_mac_themes_dark.webp?v=3",
+        srcLight: "/images/hero_mac_themes_light.webp?v=3",
+        alt: "upterm tabbed Settings window with live Theme dropdown"
     },
     {
         id: "agent",
         label: "Agent",
         icon: "ri-sparkling-line",
-        badge: "Bottom Agent Split",
-        srcDark: "/images/hero_mac_agent_dark.webp?v=2",
-        srcLight: "/images/hero_mac_agent_light.webp?v=2",
-        alt: "upterm full-width bottom Agent split and safety guardrail on macOS"
+        srcDark: "/images/hero_mac_agent_dark.webp?v=3",
+        srcLight: "/images/hero_mac_agent_light.webp?v=3",
+        alt: "upterm full-width bottom Agent split and safety guardrail"
     },
     {
-        id: "light",
-        label: "Light",
-        icon: "ri-sun-line",
-        badge: "Light Mode",
-        src: "/images/hero_mac_live_light.webp?v=2",
-        alt: "Real-time recording of upterm in Mono Light mode on macOS"
+        id: "search",
+        label: "Search",
+        icon: "ri-search-line",
+        srcDark: "/images/hero_mac_search_dark.webp?v=3",
+        srcLight: "/images/hero_mac_search_light.webp?v=3",
+        alt: "upterm inline search bar with match counter and live telemetry"
     }
 ]
 
@@ -201,7 +197,7 @@ export func HomePage({ navigate, theme }) {
                     </div>
 
                     <HeroMacShowcase
-                        scenes={HERO_MAC_SCENES}
+                        scenes={HERO_SCENES}
                         activeScene={activeHeroScene}
                         onSelectScene={setActiveHeroScene}
                         theme={theme}

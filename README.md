@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" width="840" alt="upterm live macOS Retina feature tour: nested splits, tabbed settings and themes, bottom agent split, and search with live telemetry (dark)" />
-  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" width="840" alt="upterm live macOS Retina feature tour: nested splits, tabbed settings and themes, bottom agent split, and search with live telemetry (light)" />
+  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" width="840" alt="upterm feature tour: nested splits, tabbed settings and themes, bottom agent split, and search with live telemetry (dark)" />
+  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" width="840" alt="upterm feature tour: nested splits, tabbed settings and themes, bottom agent split, and search with live telemetry (light)" />
 </p>
 
 ## Install

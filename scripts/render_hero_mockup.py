@@ -842,7 +842,7 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
             return smootherstep((total_n - i) / float(fade_frames + 1))
         return 1.0
 
-    # --- Chapter 0: Live Terminal Demo (36 frames, 3.6s, completely steady & uncropped) ---
+    # --- Chapter 0: 01 · Live Terminal & Telemetry (36 frames, 3.6s, completely steady & uncropped) ---
     n0 = 36
     for i in range(n0):
         img = live_seq[i]
@@ -851,12 +851,12 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
             img = blend_rgba(img, split_img, cf)
         timeline.append({
             "img": img,
-            "badge_num": "LIVE",
-            "badge_text": "macOS Retina · Cocoa",
+            "badge_num": "01",
+            "badge_text": "Shell & Live Telemetry",
             "badge_opacity": badge_env(i, n0),
         })
 
-    # --- Chapter 1: 01 · Nested Splits (22 frames, 2.2s) ---
+    # --- Chapter 1: 02 · Nested Splits (22 frames, 2.2s) ---
     n1 = 22
     for i in range(n1):
         img = split_img
@@ -865,12 +865,12 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
             img = blend_rgba(img, themes_img, cf)
         timeline.append({
             "img": img,
-            "badge_num": "01",
+            "badge_num": "02",
             "badge_text": "Nested Splits",
             "badge_opacity": badge_env(i, n1),
         })
 
-    # --- Chapter 2: 02 · Tabbed Settings & Themes (24 frames, 2.4s) ---
+    # --- Chapter 2: 03 · Tabbed Settings & Themes (24 frames, 2.4s) ---
     n2 = 24
     for i in range(n2):
         if i < 10:
@@ -884,12 +884,12 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
             img = blend_rgba(img, agent_img, cf)
         timeline.append({
             "img": img,
-            "badge_num": "02",
+            "badge_num": "03",
             "badge_text": "Tabbed Settings & Themes",
             "badge_opacity": badge_env(i, n2),
         })
 
-    # --- Chapter 3: 03 · Bottom Agent Split (22 frames, 2.2s) ---
+    # --- Chapter 3: 04 · Bottom Agent Split (22 frames, 2.2s) ---
     n3 = 22
     for i in range(n3):
         img = agent_img
@@ -898,12 +898,12 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
             img = blend_rgba(img, search_img, cf)
         timeline.append({
             "img": img,
-            "badge_num": "03",
+            "badge_num": "04",
             "badge_text": "Bottom Agent Split",
             "badge_opacity": badge_env(i, n3),
         })
 
-    # --- Chapter 4: 04 · Search & Live Telemetry (24 frames, 2.4s) ---
+    # --- Chapter 4: 05 · Search & Live Telemetry (24 frames, 2.4s) ---
     n4 = 24
     for i in range(n4):
         img = search_img
@@ -912,7 +912,7 @@ def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
             img = blend_rgba(search_img, live_seq[0], cf)
         timeline.append({
             "img": img,
-            "badge_num": "04",
+            "badge_num": "05",
             "badge_text": "Search & Live Telemetry",
             "badge_opacity": badge_env(i, n4 - 2) if i < n4 - 2 else 0.0,
         })

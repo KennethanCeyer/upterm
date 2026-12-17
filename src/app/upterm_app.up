@@ -29,30 +29,30 @@ import NotificationDispatcher, TaskCompletionEvent, NotificationRecord from app.
 
 func registerUpLightThemes(reg: ThemeRegistry) -> nil {
     dk = ThemeSpec("uplight-dark", "UpLight Dark", ThemeMode.Dark)
-    dk.bgCanvas = "#111318"
-    dk.bgSubtle = "#151820"
-    dk.bgElevated = "#1C202B"
-    dk.bgActive = "#252B39"
-    dk.textPrimary = "#ECEFF4"
-    dk.textSecondary = "#9BA4B5"
-    dk.textTertiary = "#5D677A"
-    dk.borderSubtle = "#1F2430"
-    dk.borderFocus = "#3B4760"
-    dk.accent = "#60A5FA"
-    dk.accentSoft = "#1D2C44"
-    dk.accentContrast = "#111318"
-    dk.statusSuccess = "#34D399"
-    dk.statusWarning = "#FBBF24"
-    dk.statusDanger = "#F87171"
-    dk.termBg = "#111318"
-    dk.termFg = "#ECEFF4"
-    dk.termCursor = "#60A5FA"
-    dk.termSelection = "#26344E"
+    dk.bgCanvas = "#0A0C10"
+    dk.bgSubtle = "#101217"
+    dk.bgElevated = "#161920"
+    dk.bgActive = "#1F242D"
+    dk.textPrimary = "#F2F5FA"
+    dk.textSecondary = "#AAB4C4"
+    dk.textTertiary = "#7A8496"
+    dk.borderSubtle = "#1C2028"
+    dk.borderFocus = "#3A4E6E"
+    dk.accent = "#6EB8FF"
+    dk.accentSoft = "#162942"
+    dk.accentContrast = "#0A0C10"
+    dk.statusSuccess = "#82E5B4"
+    dk.statusWarning = "#F7DA8C"
+    dk.statusDanger = "#F7969B"
+    dk.termBg = "#0A0C10"
+    dk.termFg = "#F2F5FA"
+    dk.termCursor = "#6EB8FF"
+    dk.termSelection = "#1A3252"
     dk.ansiPalette = [
-        "#1C202B", "#F87171", "#4ADE80", "#FBBF24",
-        "#60A5FA", "#C084FC", "#38BDF8", "#D8DEE9",
-        "#4C566A", "#FCA5A5", "#86EFAC", "#FDE047",
-        "#93C5FD", "#D8B4FE", "#7DD3FC", "#F8FAFC"
+        "#1A1E26", "#F7969B", "#A6E89F", "#F7DA8C",
+        "#6EB8FF", "#F7A6BE", "#7FE5F2", "#E2E8F2",
+        "#768092", "#FBB5B9", "#C2F2BC", "#FCE8AD",
+        "#99CEFF", "#FBC4D4", "#A8F0F8", "#F7FAFE"
     ]
     reg.register(dk)
 
@@ -60,78 +60,88 @@ func registerUpLightThemes(reg: ThemeRegistry) -> nil {
     lt.id = "uplight-light"
     lt.name = "UpLight Light"
     lt.bgCanvas = "#FFFFFF"
-    lt.bgSubtle = "#F7F8FA"
-    lt.bgElevated = "#ECEFF4"
-    lt.bgActive = "#E2E6EE"
-    lt.textPrimary = "#12161F"
-    lt.textSecondary = "#525C6E"
-    lt.textTertiary = "#8A94A6"
-    lt.borderSubtle = "#E5E8EF"
-    lt.borderFocus = "#94A3B8"
-    lt.accent = "#2563EB"
-    lt.accentSoft = "#E8F0FE"
+    lt.bgSubtle = "#F3F4F6"
+    lt.bgElevated = "#E8EAEE"
+    lt.bgActive = "#DCE0E6"
+    lt.textPrimary = "#0E131B"
+    lt.textSecondary = "#3D4858"
+    lt.textTertiary = "#596577"
+    lt.borderSubtle = "#DFE2E7"
+    lt.borderFocus = "#7FA4D4"
+    lt.accent = "#1864CF"
+    lt.accentSoft = "#E6F0FF"
     lt.accentContrast = "#FFFFFF"
-    lt.statusSuccess = "#059669"
-    lt.statusWarning = "#B45309"
-    lt.statusDanger = "#DC2626"
+    lt.statusSuccess = "#13734A"
+    lt.statusWarning = "#9A5D06"
+    lt.statusDanger = "#BE3445"
     lt.termBg = "#FFFFFF"
-    lt.termFg = "#12161F"
-    lt.termCursor = "#2563EB"
-    lt.termSelection = "#D6E4FF"
+    lt.termFg = "#0E131B"
+    lt.termCursor = "#1864CF"
+    lt.termSelection = "#CCE2FF"
     lt.ansiPalette = [
-        "#1E2430", "#DC2626", "#15803D", "#B45309",
-        "#1D4ED8", "#7C3AED", "#0369A1", "#E2E8F0",
-        "#64748B", "#EF4444", "#16A34A", "#D97706",
-        "#2563EB", "#9333EA", "#0284C7", "#0F172A"
+        "#171D26", "#BE3445", "#1E753E", "#9A5D06",
+        "#1864CF", "#AE3762", "#07718A", "#E6E8EC",
+        "#5B6778", "#D44859", "#288D4E", "#B4710E",
+        "#327BE6", "#C54E78", "#108AA6", "#0E131B"
     ]
     reg.register(lt)
 
     du = ThemeSpec("uplight-dusk", "UpLight Dusk", ThemeMode.Dark)
-    du.bgCanvas = "#161925"
-    du.bgSubtle = "#1B1F2E"
-    du.bgElevated = "#23283B"
-    du.bgActive = "#2D344C"
-    du.textPrimary = "#ECEFF4"
-    du.textSecondary = "#9BA4B5"
-    du.textTertiary = "#5D677A"
-    du.borderSubtle = "#262C40"
-    du.borderFocus = "#4B587C"
-    du.accent = "#60A5FA"
-    du.accentSoft = "#1D2C44"
-    du.accentContrast = "#111318"
-    du.statusSuccess = "#34D399"
-    du.statusWarning = "#FBBF24"
-    du.statusDanger = "#F87171"
-    du.termBg = "#161925"
-    du.termFg = "#ECEFF4"
-    du.termCursor = "#60A5FA"
-    du.termSelection = "#314166"
-    du.ansiPalette = dk.ansiPalette.clone()
+    du.bgCanvas = "#11141B"
+    du.bgSubtle = "#161A23"
+    du.bgElevated = "#1D222D"
+    du.bgActive = "#262D3B"
+    du.textPrimary = "#F3F6FC"
+    du.textSecondary = "#AEB8C8"
+    du.textTertiary = "#808B9E"
+    du.borderSubtle = "#222836"
+    du.borderFocus = "#445A7D"
+    du.accent = "#7EC2FF"
+    du.accentSoft = "#1B304D"
+    du.accentContrast = "#11141B"
+    du.statusSuccess = "#90ECBF"
+    du.statusWarning = "#FAE19B"
+    du.statusDanger = "#F9A3A8"
+    du.termBg = "#11141B"
+    du.termFg = "#F3F6FC"
+    du.termCursor = "#7EC2FF"
+    du.termSelection = "#20395C"
+    du.ansiPalette = [
+        "#202530", "#F9A3A8", "#B2EDA9", "#FAE19B",
+        "#7EC2FF", "#F9B4C9", "#8AEAF6", "#E5ECF6",
+        "#7C879B", "#FCC0C4", "#CCF5C5", "#FDECB8",
+        "#A6D6FF", "#FDD0DF", "#B2F2FA", "#F7FAFE"
+    ]
     reg.register(du)
 
     pa = themeMonoLight()
     pa.id = "uplight-paper"
     pa.name = "UpLight Paper"
     pa.bgCanvas = "#FAF8F5"
-    pa.bgSubtle = "#F6F3EE"
-    pa.bgElevated = "#ECE7DF"
-    pa.bgActive = "#E2DCD2"
-    pa.textPrimary = "#1C1917"
-    pa.textSecondary = "#57534E"
-    pa.textTertiary = "#8A8279"
-    pa.borderSubtle = "#E6E0D6"
-    pa.borderFocus = "#A89F91"
-    pa.accent = "#2563EB"
-    pa.accentSoft = "#E8F0FE"
+    pa.bgSubtle = "#F1EFE9"
+    pa.bgElevated = "#E6E3DB"
+    pa.bgActive = "#DAD6CC"
+    pa.textPrimary = "#131820"
+    pa.textSecondary = "#414A59"
+    pa.textTertiary = "#5C6675"
+    pa.borderSubtle = "#DFDBD2"
+    pa.borderFocus = "#8A9AB2"
+    pa.accent = "#1760C6"
+    pa.accentSoft = "#E5EFFD"
     pa.accentContrast = "#FFFFFF"
-    pa.statusSuccess = "#059669"
-    pa.statusWarning = "#B45309"
-    pa.statusDanger = "#DC2626"
+    pa.statusSuccess = "#126E47"
+    pa.statusWarning = "#945906"
+    pa.statusDanger = "#B73242"
     pa.termBg = "#FAF8F5"
-    pa.termFg = "#1C1917"
-    pa.termCursor = "#2563EB"
-    pa.termSelection = "#DCE7F9"
-    pa.ansiPalette = lt.ansiPalette.clone()
+    pa.termFg = "#131820"
+    pa.termCursor = "#1760C6"
+    pa.termSelection = "#CFE2FA"
+    pa.ansiPalette = [
+        "#1E242E", "#B73242", "#1C703B", "#945906",
+        "#1760C6", "#A8355E", "#076C84", "#E8E4DC",
+        "#5C6675", "#CE4858", "#27884B", "#AE6E0E",
+        "#3178DC", "#BE4D75", "#1185A0", "#131820"
+    ]
     reg.register(pa)
 }
 
