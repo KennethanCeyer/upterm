@@ -18,34 +18,59 @@ const SOURCE_CMD = "git clone https://github.com/KennethanCeyer/upkit.git\ngit c
 
 const INSTALL_GUIDES = {
     macos: {
-        title: "macOS Installation Guide",
-        lead: "Drag upterm.app to Applications from the Apple Silicon or Intel .dmg disk image, or install the CLI into ~/.local/bin.",
+        title: "macOS (.dmg) Installation Guide",
+        lead: "Drag upterm.app to Applications from the Apple Silicon or Intel .dmg disk image, optionally install the CLI into ~/.local/bin, and launch natively on Cocoa + CoreText.",
         cast: UPTERM_INSTALL_MACOS_CAST,
         castTitle: "Terminal (zsh) - macOS",
         realShot: null,
         steps: [
             {
-                title: "Open the .dmg image and drag upterm.app to Applications",
-                text: "Download upterm-v0.1.0-darwin-arm64.dmg (Apple Silicon) or darwin-x86_64.dmg (Intel), mount it in Finder, and drag upterm.app into Applications. To also run upterm from your shell, double-click Install upterm CLI.command."
+                title: "Mount the .dmg disk image in Finder",
+                text: "Download upterm-v0.1.0-darwin-arm64.dmg (Apple Silicon) or darwin-x86_64.dmg (Intel) and double-click it to mount the volume in Finder. The disk image contains upterm.app, an Applications shortcut, and Install upterm CLI.command.",
+                shot: {
+                    src: "/assets/install/macos_dmg_step1_mount.webp",
+                    alt: "macOS Finder window showing mounted upterm v0.1.0 DMG volume with upterm.app and Applications shortcut",
+                    caption: "Step 1: Mounted upterm .dmg volume in macOS Finder."
+                }
             },
             {
-                title: "Approve Gatekeeper on first launch if prompted",
-                text: "Right-click upterm.app and select Open, or clear the quarantine attribute with xattr -dr com.apple.quarantine /Applications/upterm.app."
+                title: "Drag upterm.app into Applications",
+                text: "Drag upterm.app onto the Applications folder shortcut to install /Applications/upterm.app with all 88 built-in themes and sandboxed extensions bundled inside Contents/Resources.",
+                shot: {
+                    src: "/assets/install/macos_dmg_step2_applications.webp",
+                    alt: "macOS Finder Applications folder showing upterm.app installed",
+                    caption: "Step 2: upterm.app installed cleanly in /Applications."
+                }
             },
             {
-                title: "Verify checksum and launch",
-                text: "Compare shasum -a 256 against the inline SHA-256 checksum above, then open upterm from Spotlight or run upterm --version in Terminal."
+                title: "Verify checksum, code signature, and optional CLI install",
+                text: "Compare shasum -a 256 against the inline checksum above, verify the bundle signature, and optionally double-click Install upterm CLI.command to place upterm into ~/.local/bin. If Gatekeeper prompts on an ad-hoc signed build, right-click upterm.app and choose Open or run xattr -dr com.apple.quarantine /Applications/upterm.app.",
+                shot: {
+                    src: "/assets/install/macos_dmg_step3_cli_verify.webp",
+                    alt: "macOS terminal verifying SHA-256 checksum, codesign status, upterm --version, and shell profiles",
+                    caption: "Step 3: SHA-256 checksum, bundle signature, and CLI verification."
+                }
+            },
+            {
+                title: "Launch upterm from Spotlight or Applications",
+                text: "Eject the .dmg volume and open upterm from Spotlight, Launchpad, or /Applications/upterm.app. Native Cocoa + CoreText Retina rendering, zsh PTY, Korean/CJK IME, and 88 themes are ready immediately.",
+                shot: {
+                    src: "/assets/install/macos_dmg_step4_launch.webp",
+                    alt: "Native macOS upterm window running after DMG installation with Retina text and box drawing",
+                    caption: "Step 4: Native /Applications/upterm.app running on macOS Apple Silicon."
+                }
             }
         ],
         verifyTitle: "zsh (macOS)",
         verifyLang: "bash",
-        verifyCode: `# Compare SHA-256 against the package checksum listed above
+        verifyCode: `# 1. Compare SHA-256 against the package checksum listed above
 shasum -a 256 upterm-v0.1.0-darwin-arm64.dmg
 
-# Clear quarantine flag if Gatekeeper blocks first launch
+# 2. Verify installed bundle signature (clear quarantine if Gatekeeper prompts)
+codesign --verify --deep --strict /Applications/upterm.app
 xattr -dr com.apple.quarantine /Applications/upterm.app
 
-# Confirm installation and native shell profiles
+# 3. Confirm CLI installation and native shell profiles
 upterm --version
 upterm --profiles`
     },
@@ -461,6 +486,18 @@ export func InstallPage({ navigate, theme }) {
                         <div className="dl-step-body">
                             <h3 className="dl-step-title">{st.title}</h3>
                             <p className="dl-step-text">{st.text}</p>
+                            {st.shot && <figure className="dl-step-shot">
+                                <div className="dl-step-shot-frame">
+                                    <img
+                                        src={st.shot.src}
+                                        alt={st.shot.alt}
+                                        className="dl-step-shot-img"
+                                        loading="lazy"
+                                        decoding="async"
+                                    />
+                                </div>
+                                <figcaption className="dl-guide-cap">{st.shot.caption}</figcaption>
+                            </figure>}
                         </div>
                     </li>)}
                 </ol>

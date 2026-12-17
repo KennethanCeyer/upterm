@@ -34,25 +34,25 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout upterm repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: upterm
 
       - name: Checkout upkit sibling dependency
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: KennethanCeyer/upkit
           ref: main
           path: upkit
 
       - name: Checkout up compiler core
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: KennethanCeyer/up
           path: _up_core
 
       - name: Checkout upx sandbox runtime
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: KennethanCeyer/upx
           ref: main
@@ -262,3 +262,37 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\upterm.exe --module-invoke status
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  website-verify:
+    name: Build & Verify Website & Docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "website/package-lock.json"
+
+      - name: Install website dependencies
+        working-directory: website
+        run: npm ci
+
+      - name: Install uptrans compiler
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.1.0/uptrans-linux-x86_64" \
+            -o "$HOME/.local/bin/uptrans"
+          chmod +x "$HOME/.local/bin/uptrans"
+          echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+          echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+
+      - name: Build static site and verify routes, assets, and snippets
+        working-directory: website
+        run: |
+          npm run build
+          npm test
+          test -f dist/index.html

@@ -1,9 +1,55 @@
 import { useState } from 'react'
 import { AsciiHeroCanvas } from '../components/AsciiHeroCanvas.upx'
-import { TerminalSimulator } from '../components/TerminalSimulator.upx'
+import { HeroMacShowcase } from '../components/HeroMacShowcase.upx'
 import { TerminalScrollShowcase } from '../components/TerminalScrollShowcase.upx'
 
 const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upterm/main/install.sh | sh"
+
+const HERO_MAC_SCENES = [
+    {
+        id: "live",
+        label: "Live",
+        icon: "ri-play-circle-line",
+        badge: "Live macOS Video",
+        srcDark: "/images/hero_mac_live_dark.webp",
+        srcLight: "/images/hero_mac_live_light.webp",
+        alt: "Real-time recording of upterm running natively on macOS Apple Silicon"
+    },
+    {
+        id: "splits",
+        label: "Splits",
+        icon: "ri-layout-column-line",
+        badge: "Nested Splits",
+        srcDark: "/images/feat_split_dark.webp",
+        srcLight: "/images/feat_split_light.webp",
+        alt: "upterm nested split panes and drag-to-split layout"
+    },
+    {
+        id: "themes",
+        label: "Themes",
+        icon: "ri-palette-line",
+        badge: "88 Live Themes",
+        srcDark: "/images/feat_themes_dark.webp",
+        srcLight: "/images/feat_themes_light.webp",
+        alt: "upterm live 88-theme Settings drawer cycling palettes"
+    },
+    {
+        id: "agent",
+        label: "Agent",
+        icon: "ri-sparkling-line",
+        badge: "Local @agent",
+        src: "/images/hero_mac_agent_dark.webp",
+        alt: "upterm standalone @agent harness and safety guardrail on macOS"
+    },
+    {
+        id: "light",
+        label: "Light",
+        icon: "ri-sun-line",
+        badge: "Light Mode",
+        src: "/images/hero_mac_live_light.webp",
+        alt: "Real-time recording of upterm in Mono Light mode on macOS"
+    }
+]
 
 const THEME_CAPTURES = [
     {
@@ -93,6 +139,7 @@ const FEATURES = [
 export func HomePage({ navigate, theme }) {
     const [copiedInstall, setCopiedInstall] = useState(false)
     const [selectedThemeShot, setSelectedThemeShot] = useState("")
+    const [activeHeroScene, setActiveHeroScene] = useState(0)
 
     const copyInstall = () => {
         if typeof navigator !== "undefined" && navigator.clipboard {
@@ -152,9 +199,12 @@ export func HomePage({ navigate, theme }) {
                         </div>
                     </div>
 
-                    <div className="hero-term-col">
-                        <TerminalSimulator compact={true} siteTheme={theme} showControls={true} />
-                    </div>
+                    <HeroMacShowcase
+                        scenes={HERO_MAC_SCENES}
+                        activeScene={activeHeroScene}
+                        onSelectScene={setActiveHeroScene}
+                        theme={theme}
+                    />
                 </div>
             </div>
         </section>

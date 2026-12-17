@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://upterm.uplang.dev"><img src="https://img.shields.io/badge/website-upterm.uplang.dev-555555?style=flat&labelColor=222222" alt="Website" /></a>
   <a href="https://github.com/KennethanCeyer/upterm/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KennethanCeyer/upterm/ci.yml?branch=main&style=flat&label=CI&labelColor=222222" alt="CI" /></a>
   <a href="https://github.com/KennethanCeyer/upterm/releases"><img src="https://img.shields.io/github/v/release/KennethanCeyer/upterm?style=flat&label=release&labelColor=222222&color=555555" alt="Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/KennethanCeyer/upterm?style=flat&label=license&labelColor=222222&color=555555" alt="License" /></a>
@@ -17,8 +18,8 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" width="760" alt="upterm native desktop window demo" />
-  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" width="760" alt="upterm native desktop window demo" />
+  <img src="./docs/assets/hero_dark.webp#gh-dark-mode-only" width="820" alt="upterm real-time macOS live demo (3D rounded mockup, dark)" />
+  <img src="./docs/assets/hero_light.webp#gh-light-mode-only" width="820" alt="upterm real-time macOS live demo (3D rounded mockup, light)" />
 </p>
 
 ## Install
@@ -63,7 +64,7 @@ up build -O2 -o upterm src/main.up
 
 </details>
 
-For platform-specific security verification, Authenticode code signing, SmartScreen handling, SHA-256 checksums, and user-scoped Windows/Linux installers, see the [Installation and Security Guide](./docs/INSTALL.md).
+For step-by-step macOS `.dmg` installation screenshots, Gatekeeper and SmartScreen handling, Authenticode signing, SHA-256 checksums, and user-scoped Windows/Linux installers, see the [Installation and Security Guide](./docs/INSTALL.md).
 
 ## Quick Start
 
@@ -147,6 +148,7 @@ Type multibyte [IME](https://en.wikipedia.org/wiki/Input_method) scripts such as
 
 ## Guides
 
+- [Installation & Verification Guide](./docs/INSTALL.md): step-by-step macOS `.dmg` walkthrough with captures, Windows `.msi`, Linux `.deb`, and SHA-256 verification
 - [User & Architecture Guide](./docs/GUIDE.md): shells, split views, inline media lightbox, and settings
 - [UpStudio ModuleBus Integration](./docs/UPSTUDIO_MODULE.md): mounting `builtin.upterm-pane` with multi-shell dock tabs and inline media preview
 - [Extensions Guide](./docs/EXTENSIONS.md): sandboxed `.up` (`upx`) & JS extension hooks and built-in previews

@@ -1,14 +1,81 @@
-# Installing and Verifying upterm on Windows and Linux
+# Installing and Verifying upterm on macOS, Windows, and Linux
 
-This guide covers safe user-scoped installation, integrity verification, operating system security prompts, and code signing for both end users and release maintainers on Windows and Linux.
+This guide covers native `.dmg`, `.msi`, and `.deb` installation, SHA-256 integrity verification, operating system security prompts (Gatekeeper and SmartScreen), and code signing for both end users and release maintainers across macOS, Windows, and Linux.
 
 ---
 
-## 1. Windows Installation and Security
+## 1. macOS Installation (`.dmg` Step-by-Step)
+
+`upterm` ships as a native Mach-O single-binary macOS application bundle (`upterm.app`) built with Cocoa + CoreText Retina rendering, zero third-party `.dylib` dependencies, and bundled `themes/` and `extensions/` inside `upterm.app/Contents/Resources`. Separate `.dmg` disk images are provided for Apple Silicon (`arm64`) and Intel (`x86_64`).
+
+### 1.1 Download and Verify the `.dmg` Checksum
+
+Download `upterm-v0.1.0-darwin-arm64.dmg` (Apple Silicon) or `upterm-v0.1.0-darwin-x86_64.dmg` (Intel) from [upterm.uplang.dev/downloads](https://upterm.uplang.dev/downloads) or [GitHub Releases](https://github.com/KennethanCeyer/upterm/releases), then verify its SHA-256 checksum against `SHA256SUMS.txt`:
+
+```bash
+shasum -a 256 upterm-v0.1.0-darwin-arm64.dmg
+grep darwin-arm64.dmg SHA256SUMS.txt
+```
+
+### 1.2 Step 1 — Mount the `.dmg` Disk Image in Finder
+
+Double-click the downloaded `.dmg` file to mount the `upterm` volume in Finder. The disk image contains `upterm.app`, an `Applications` folder shortcut, `Install upterm CLI.command`, and `README.txt`.
+
+![Step 1: Mounted upterm .dmg volume in macOS Finder](./assets/install/macos_dmg_step1_mount.webp)
+
+### 1.3 Step 2 — Drag `upterm.app` into `/Applications`
+
+Drag `upterm.app` onto the `Applications` shortcut inside the mounted `.dmg` window to install `/Applications/upterm.app`. You can also copy it from the command line when automating workstation provisioning:
+
+```bash
+cp -R "/Volumes/upterm v0.1.0/upterm.app" /Applications/upterm.app
+```
+
+![Step 2: upterm.app installed in /Applications](./assets/install/macos_dmg_step2_applications.webp)
+
+### 1.4 Step 3 — Optional CLI Install, Signature Check, and Gatekeeper
+
+To also run `upterm` from any shell (`zsh`, `bash`, `fish`), double-click `Install upterm CLI.command` inside the `.dmg` volume. It installs the binary to `~/.local/bin/upterm`, copies themes and extensions to `~/.local/share/upterm`, and appends `~/.local/bin` to `~/.zshrc` if needed.
+
+Verify the installed bundle signature and CLI output:
+
+```bash
+codesign --verify --deep --strict /Applications/upterm.app
+which upterm && upterm --version
+upterm --profiles
+```
+
+If macOS Gatekeeper warns on first launch for an ad-hoc signed pre-release build after you have verified the SHA-256 checksum, either right-click `/Applications/upterm.app` and select **Open**, or clear the quarantine extended attribute only on the verified bundle:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/upterm.app
+```
+
+![Step 3: Verifying DMG checksum, code signature, and CLI install on macOS](./assets/install/macos_dmg_step3_cli_verify.webp)
+
+### 1.5 Step 4 — Eject `.dmg` and Launch `upterm`
+
+Eject the mounted `upterm` volume in Finder (or run `hdiutil detach "/Volumes/upterm v0.1.0"`), then launch `upterm` from Spotlight, Launchpad, or `/Applications/upterm.app`.
+
+![Step 4: Native /Applications/upterm.app running on macOS Apple Silicon](./assets/install/macos_dmg_step4_launch.webp)
+
+### 1.6 Uninstall on macOS
+
+Remove the application bundle and optional CLI/data directories:
+
+```bash
+rm -rf /Applications/upterm.app ~/.local/bin/upterm ~/.local/share/upterm
+# Optional: remove saved settings
+rm -rf "$HOME/Library/Application Support/upterm"
+```
+
+---
+
+## 2. Windows Installation and Security
 
 Windows applies several security checks to downloaded native executables: Mark of the Web (`Zone.Identifier`), Defender SmartScreen reputation checks, Authenticode signature validation, User Account Control heuristics, and PowerShell script execution policies. `upterm` ships with an embedded `asInvoker` application manifest and multi-resolution PE icon so installation never requires Administrator privileges.
 
-### 1.1 Verify Checksums Before Running
+### 2.1 Verify Checksums Before Running
 
 `upterm` ships as a single self-contained pure-`up` executable (`upterm.exe`) with no external DLL sidecars. Before running or unblocking a downloaded release archive, verify `upterm.exe` against `SHA256SUMS.txt` from the release page:
 
@@ -19,7 +86,7 @@ Get-Content .\dist\SHA256SUMS.txt
 
 Confirm that the hash matches `SHA256SUMS.txt` exactly before continuing.
 
-### 1.2 Check Authenticode Signature Status
+### 2.2 Check Authenticode Signature Status
 
 To inspect the Authenticode signature on any binary:
 
@@ -30,7 +97,7 @@ Get-AuthenticodeSignature .\dist\windows-x64\upterm.exe | Format-List Status, Si
 - If `Status` is `Valid`, Windows recognizes the publisher certificate and timestamp.
 - For locally built or pre-release unsigned binaries, `Status` is `NotSigned`. Windows Defender SmartScreen may display a prompt on first launch because files downloaded from a browser carry the `Zone.Identifier` alternate data stream (Mark of the Web).
 
-### 1.3 Handling SmartScreen and Mark of the Web Safely
+### 2.3 Handling SmartScreen and Mark of the Web Safely
 
 Do not disable Windows Defender globally. Once you have verified the SHA-256 hashes above, remove the download zone flag only on the verified `upterm` files:
 
@@ -40,7 +107,7 @@ Unblock-File -Path .\dist\windows-x64\upterm.exe
 
 If SmartScreen still prompts on an unsigned local build, select **More info** and then **Run anyway** only after matching the SHA-256 checksum.
 
-### 1.4 User-Scoped Installation (No Administrator Required)
+### 2.4 User-Scoped Installation (No Administrator Required)
 
 Run the bundled installer script to verify checksums, clear Mark of the Web on verified binaries, copy files to `%LOCALAPPDATA%\upterm`, add the directory to your user `PATH`, and create a Start Menu shortcut using the embedded icon:
 
@@ -54,7 +121,7 @@ Using `-ExecutionPolicy Bypass` for this single command avoids changing your mac
 powershell -ExecutionPolicy Bypass -File .\scripts\install_windows.ps1 -Uninstall
 ```
 
-### 1.5 Release Maintainer Code Signing (Authenticode + RFC 3161)
+### 2.5 Release Maintainer Code Signing (Authenticode + RFC 3161)
 
 Release builds should sign `upterm.exe` with SHA-256 and an RFC 3161 timestamp so signatures remain valid after certificate expiration. Use [`scripts/sign_windows.ps1`](../scripts/sign_windows.ps1) with one of three supported credential modes:
 
@@ -80,11 +147,11 @@ The Windows build pipeline automatically embeds [`scripts/upterm.manifest`](../s
 
 ---
 
-## 2. Linux Installation and Security
+## 3. Linux Installation and Security
 
 Linux does not use Windows Authenticode, so supply-chain trust relies on SHA-256 checksums, detached cryptographic signatures (GPG or Sigstore Cosign), strict file permissions, and user-scoped XDG installation paths that never require `sudo`.
 
-### 2.1 Verify Checksums and Signatures
+### 3.1 Verify Checksums and Signatures
 
 Verify the downloaded binaries against `SHA256SUMS.txt`:
 
@@ -108,7 +175,7 @@ cosign verify-blob \
   SHA256SUMS.txt
 ```
 
-### 2.2 Runtime Dependencies
+### 3.2 Runtime Dependencies
 
 `upterm` loads GTK3, Cairo, Pango, GdkPixbuf (for local image inline previews and lightbox), and JavaScriptCore dynamically at runtime with zero compile-time header coupling. Install the standard desktop libraries if they are not already present:
 
@@ -125,7 +192,7 @@ cosign verify-blob \
   sudo pacman -S --needed gtk3 cairo pango gdk-pixbuf2 webkit2gtk-4.1
   ```
 
-### 2.3 User-Scoped Installation (Zero Root Required)
+### 3.3 User-Scoped Installation (Zero Root Required)
 
 Run [`scripts/install_linux.sh`](../scripts/install_linux.sh) to verify SHA-256 checksums and install into `~/.local`:
 
@@ -149,7 +216,7 @@ To uninstall cleanly:
 ./scripts/install_linux.sh --uninstall
 ```
 
-### 2.4 Linux Security and Sandbox Notes
+### 3.4 Linux Security and Sandbox Notes
 
 - **Executable permissions and `noexec` mounts**: Ensure `~/.local/bin` is not mounted with `noexec`. If your home directory is mounted `noexec`, pass a custom executable prefix such as `UPTERM_PREFIX=/opt/upterm ./scripts/install_linux.sh`.
 - **SELinux (Fedora / RHEL / Rocky)**: `install_linux.sh` automatically runs `restorecon -RF` on the installed binary, shared library, and `.desktop` file so unconfined user transitions and icon loading work under enforcing mode.

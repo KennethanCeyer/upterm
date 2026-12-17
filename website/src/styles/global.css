@@ -4123,6 +4123,304 @@ pre {
   color: var(--text-secondary);
 }
 
+.dl-step-shot {
+  margin: 14px 0 4px 0;
+}
+
+.dl-step-shot-frame {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  padding: 12px;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+}
+
+.dl-step-shot-img {
+  display: block;
+  max-width: 100%;
+  max-height: 540px;
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+}
+
+/* ============================================================================
+   Milo-style 3D Rounded Live macOS Hero Showcase
+   ============================================================================ */
+
+.hero-mac-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.hero-mac-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 14px 18px 26px;
+  perspective: 1400px;
+  perspective-origin: 50% 48%;
+}
+
+.hero-mac-aura {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 78%;
+  height: 34px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(16, 18, 22, 0.24) 0%, rgba(16, 18, 22, 0.08) 48%, rgba(16, 18, 22, 0) 76%);
+  filter: blur(10px);
+  pointer-events: none;
+  animation: hero-mac-aura-pulse 7.5s ease-in-out infinite;
+}
+
+html[data-theme="dark"] .hero-mac-aura {
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 52%, rgba(255, 255, 255, 0) 78%);
+}
+
+.hero-mac-3d {
+  position: relative;
+  width: 100%;
+  max-width: 620px;
+  transform-style: preserve-3d;
+  transform: rotateY(-8.5deg) rotateX(4.2deg) translateY(0px);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: hero-mac-float 7.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.hero-mac-3d.is-interactive {
+  animation: none;
+  transition: transform 0.14s ease-out;
+}
+
+.hero-mac-edge {
+  position: absolute;
+  inset: 1px -3px 1px -3px;
+  border-radius: 22px;
+  background: linear-gradient(145deg, #4b4d55 0%, #1c1d21 38%, #2e3036 68%, #111215 100%);
+  transform: translateZ(-12px) translateX(7px) translateY(5px);
+  pointer-events: none;
+}
+
+html[data-theme="dark"] .hero-mac-edge {
+  background: linear-gradient(145deg, #52555f 0%, #1f2025 42%, #3a3c44 72%, #18191d 100%);
+}
+
+.hero-mac-device {
+  position: relative;
+  width: 100%;
+  border-radius: 22px;
+  padding: 6px;
+  border: 1.5px solid rgba(113, 113, 122, 0.52);
+  background: linear-gradient(155deg, #27272a 0%, #111215 48%, #202126 100%);
+  overflow: hidden;
+  transform: translateZ(0);
+}
+
+html[data-theme="dark"] .hero-mac-device {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: linear-gradient(155deg, #2b2c32 0%, #101114 52%, #1d1e23 100%);
+}
+
+.hero-mac-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1120 / 720;
+  border-radius: 16px;
+  overflow: hidden;
+  background-color: #09090b;
+}
+
+.hero-mac-screen {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.012);
+  transition: opacity 0.42s ease, transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-mac-screen.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.hero-mac-glare {
+  position: absolute;
+  inset: 6px;
+  border-radius: 16px;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    radial-gradient(circle at var(--glare-x, 28%) var(--glare-y, 18%), rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 36%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(122deg, rgba(255, 255, 255, 0) 24%, rgba(255, 255, 255, 0.07) 46%, rgba(255, 255, 255, 0) 64%);
+  background-size: 100% 100%, 220% 220%;
+  animation: hero-mac-glare-sweep 9s ease-in-out infinite;
+}
+
+.hero-mac-stage.is-hovering .hero-mac-glare {
+  animation: none;
+}
+
+.hero-mac-chip {
+  position: absolute;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateZ(34px);
+}
+
+html[data-theme="dark"] .hero-mac-chip {
+  background-color: rgba(16, 17, 20, 0.9);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.hero-mac-chip.is-top {
+  top: -12px;
+  right: -12px;
+}
+
+.hero-mac-chip.is-bottom {
+  bottom: -12px;
+  left: -12px;
+}
+
+.hero-mac-chip i {
+  font-size: 12px;
+}
+
+.hero-mac-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--text-primary);
+  animation: hero-mac-dot-pulse 2.4s ease-in-out infinite;
+}
+
+.hero-mac-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+}
+
+.hero-mac-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.hero-mac-tab:hover {
+  color: var(--text-primary);
+}
+
+.hero-mac-tab.is-active {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+@keyframes hero-mac-float {
+  0%, 100% {
+    transform: rotateY(-8.5deg) rotateX(4.2deg) translateY(0px);
+  }
+  50% {
+    transform: rotateY(-5.2deg) rotateX(5.4deg) translateY(-7px);
+  }
+}
+
+@keyframes hero-mac-aura-pulse {
+  0%, 100% {
+    transform: translateX(-50%) scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateX(-50%) scale(0.92);
+    opacity: 0.62;
+  }
+}
+
+@keyframes hero-mac-glare-sweep {
+  0%, 100% {
+    background-position: 0% 0%, 0% 0%;
+  }
+  50% {
+    background-position: 0% 0%, 100% 100%;
+  }
+}
+
+@keyframes hero-mac-dot-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+@media (max-width: 900px) {
+  .hero-mac-3d {
+    transform: rotateY(-4deg) rotateX(2.5deg);
+    animation: none;
+  }
+  .hero-mac-chip.is-top {
+    right: 6px;
+  }
+  .hero-mac-chip.is-bottom {
+    left: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-mac-3d,
+  .hero-mac-aura,
+  .hero-mac-glare,
+  .hero-mac-chip-dot {
+    animation: none;
+  }
+}
+
 @media (max-width: 640px) {
   .dl-hero-card {
     padding: var(--space-4);

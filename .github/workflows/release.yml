@@ -24,7 +24,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Resolve release tag and semver
         id: meta
@@ -183,13 +183,13 @@ jobs:
           ls -lh dist/release/
 
       - name: Upload Linux & macOS archive release files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-base
           path: dist/release/*
 
       - name: Upload macOS staging
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: staging-macos
           path: |
@@ -197,7 +197,7 @@ jobs:
             dist/staging/darwin-x86_64
 
       - name: Upload Windows staging
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: staging-windows
           path: dist/staging/windows-x86_64
@@ -207,10 +207,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout icon assets
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download macOS staging
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: staging-macos
           path: staging
@@ -265,7 +265,7 @@ jobs:
           for ARCH in arm64 x86_64; do
             STAGE="dmg-${ARCH}"
             APP="${STAGE}/upterm.app"
-            mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" "${STAGE}/bin"
+            mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
 
             cp "staging/darwin-${ARCH}/bin/upterm" "${APP}/Contents/MacOS/upterm"
             chmod 755 "${APP}/Contents/MacOS/upterm"
@@ -306,27 +306,28 @@ jobs:
 
             if [ "$SIGN_READY" = "1" ]; then
               codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "${APP}"
+            else
+              codesign --force --deep --sign - "${APP}"
             fi
 
             ln -s /Applications "${STAGE}/Applications"
-
-            cp "staging/darwin-${ARCH}/bin/upterm" "${STAGE}/bin/upterm"
-            chmod 755 "${STAGE}/bin/upterm"
-            cp -R "staging/darwin-${ARCH}/themes" "${STAGE}/themes"
-            cp -R "staging/darwin-${ARCH}/extensions" "${STAGE}/extensions"
 
             cat > "${STAGE}/Install upterm CLI.command" <<'INSTALL_EOF'
           #!/bin/bash
           set -euo pipefail
           SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+          APP_DIR="$SRC_DIR/upterm.app"
+          if [ ! -d "$APP_DIR" ] && [ -d "/Applications/upterm.app" ]; then
+            APP_DIR="/Applications/upterm.app"
+          fi
           TARGET_BIN="$HOME/.local/bin"
           TARGET_SHARE="$HOME/.local/share/upterm"
           mkdir -p "$TARGET_BIN" "$TARGET_SHARE"
-          cp -f "$SRC_DIR/bin/upterm" "$TARGET_BIN/upterm"
+          cp -f "$APP_DIR/Contents/MacOS/upterm" "$TARGET_BIN/upterm"
           chmod 755 "$TARGET_BIN/upterm"
           rm -rf "$TARGET_SHARE/themes" "$TARGET_SHARE/extensions"
-          cp -R "$SRC_DIR/themes" "$TARGET_SHARE/themes"
-          cp -R "$SRC_DIR/extensions" "$TARGET_SHARE/extensions"
+          cp -R "$APP_DIR/Contents/Resources/themes" "$TARGET_SHARE/themes"
+          cp -R "$APP_DIR/Contents/Resources/extensions" "$TARGET_SHARE/extensions"
           echo "Installed upterm CLI to $TARGET_BIN/upterm"
           echo "Assets copied to $TARGET_SHARE"
           if [[ ":$PATH:" != *":$TARGET_BIN:"* ]]; then
@@ -341,10 +342,11 @@ jobs:
           upterm ${TAG} (macOS ${ARCH})
           =============================
 
-          Drag upterm.app into Applications to launch from Spotlight or Dock,
-          or double-click "Install upterm CLI.command" to install upterm into ~/.local/bin/upterm.
+          1. Drag upterm.app into Applications to install.
+          2. Optionally double-click "Install upterm CLI.command" to install upterm into ~/.local/bin/upterm.
+          3. Launch upterm from Spotlight, Launchpad, or /Applications/upterm.app.
 
-          Website: https://upterm.uplang.dev/install
+          Docs & Checksums: https://upterm.uplang.dev/downloads
           EOF
 
             DMG_PATH="out/upterm-${TAG}-darwin-${ARCH}.dmg"
@@ -354,6 +356,7 @@ jobs:
               -ov \
               -format UDZO \
               "$DMG_PATH"
+            hdiutil verify "$DMG_PATH"
 
             if [ "$SIGN_READY" = "1" ]; then
               codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG_PATH"
@@ -370,13 +373,13 @@ jobs:
           ls -lh out/ shots/
 
       - name: Upload macOS DMG packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-macos-dmg
           path: out/*.dmg
 
       - name: Upload macOS native capture
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macos-captures
           path: shots/*
@@ -387,10 +390,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout packaging assets
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download Windows staging
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: staging-windows
           path: staging
@@ -589,7 +592,7 @@ jobs:
           & "C:\Program Files\upterm\bin\upterm.exe" --no-gui
 
       - name: Upload Windows MSI and ZIP packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-windows
           path: |
@@ -597,7 +600,7 @@ jobs:
             out/*.zip
 
       - name: Upload real Windows MSI screenshot
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: real-screenshots
           path: shots/*
@@ -608,7 +611,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download all release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: release-*
           path: collected

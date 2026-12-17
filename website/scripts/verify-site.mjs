@@ -211,7 +211,7 @@ async function verifyPrerenderRoutesAndSnippets() {
         try {
           execFileSync(upxBin, ["check", target], { stdio: ["ignore", "pipe", "pipe"] });
           const srcText = item.filePath ? fs.readFileSync(target, "utf8") : item.code;
-          const isNativeHostPkg = /\bfrom\s+(?:upkit|upterm)\./.test(srcText);
+          const isNativeHostPkg = /\b(?:from|import)\s+(?:upkit|upterm|rich|module|app|vt|pty|agent|workspace)\./.test(srcText);
           if (!isNativeHostPkg) {
             execFileSync(upxBin, ["run", "--sandbox", "--max-steps", "50000", target], {
               stdio: ["ignore", "pipe", "pipe"],

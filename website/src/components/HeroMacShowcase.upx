@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from 'react'
+
+const AUTO_CYCLE_MS = 7500
+
+export func HeroMacShowcase({ scenes, activeScene, onSelectScene, theme }) {
+    const stageRef = useRef(null)
+    const [hovering, setHovering] = useState(false)
+    const [manualPinned, setManualPinned] = useState(false)
+    const [tilt, setTilt] = useState({ rx: 4.2, ry: -8.5, gx: 30, gy: 22 })
+
+    useEffect(() => {
+        if typeof window === "undefined" || hovering || manualPinned { return }
+        let reduced = false
+        try {
+            reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        } catch (e) {}
+        if reduced { return }
+
+        const timer = window.setInterval(() => {
+            onSelectScene((prev) => (prev + 1) % scenes.length)
+        }, AUTO_CYCLE_MS)
+        return () => window.clearInterval(timer)
+    }, [hovering, manualPinned, scenes.length, onSelectScene])
+
+    const handlePointerEnter = (e) => {
+        if e.pointerType === "touch" { return }
+        setHovering(true)
+    }
+
+    const handlePointerMove = (e) => {
+        if e.pointerType === "touch" || !stageRef.current { return }
+        const rect = stageRef.current.getBoundingClientRect()
+        if rect.width <= 0 || rect.height <= 0 { return }
+        const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1))
+        const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1))
+        const ry = Math.round((-3 + nx * 10) * 10) / 10
+        const rx = Math.round((2 - ny * 7) * 10) / 10
+        const gx = Math.round(50 + nx * 36)
+        const gy = Math.round(50 + ny * 36)
+        setTilt({ rx, ry, gx, gy })
+    }
+
+    const handlePointerLeave = () => {
+        setHovering(false)
+        setTilt({ rx: 4.2, ry: -8.5, gx: 30, gy: 22 })
+    }
+
+    const handleSelect = (idx) => {
+        setManualPinned(true)
+        onSelectScene(idx)
+    }
+
+    const current = scenes[activeScene] || scenes[0]
+    const dynamicStyle = hovering ? {
+        transform: "rotateY(" + tilt.ry + "deg) rotateX(" + tilt.rx + "deg) translateY(-4px)",
+        "--glare-x": tilt.gx + "%",
+        "--glare-y": tilt.gy + "%"
+    } : {
+        "--glare-x": "28%",
+        "--glare-y": "18%"
+    }
+
+    return <div className="hero-mac-col">
+        <div
+            ref={stageRef}
+            className={"hero-mac-stage" + (hovering ? " is-hovering" : "") + (theme === "dark" ? " is-dark" : "")}
+            onPointerEnter={handlePointerEnter}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={handlePointerLeave}
+        >
+            <div className="hero-mac-aura" aria-hidden="true" />
+
+            <div
+                className={"hero-mac-3d" + (hovering ? " is-interactive" : "")}
+                style={dynamicStyle}
+            >
+                <div className="hero-mac-edge" aria-hidden="true" />
+
+                <div className="hero-mac-device">
+                    <div className="hero-mac-viewport">
+                        {scenes.map((s, idx) => {
+                            const src = s.src
+                                ? s.src
+                                : (theme === "dark" ? s.srcDark : s.srcLight)
+                            return <img
+                                key={s.id}
+                                src={src}
+                                alt={s.alt}
+                                className={"hero-mac-screen" + (idx === activeScene ? " is-visible" : "")}
+                                loading={idx === 0 ? "eager" : "lazy"}
+                                decoding="async"
+                            />
+                        })}
+                    </div>
+
+                    <div className="hero-mac-glare" aria-hidden="true" />
+                </div>
+
+                <div className="hero-mac-chip is-top" aria-hidden="true">
+                    <span className="hero-mac-chip-dot" />
+                    <span>{current.badge}</span>
+                </div>
+
+                <div className="hero-mac-chip is-bottom" aria-hidden="true">
+                    <i className="ri-apple-line" />
+                    <span>macOS Retina · Cocoa</span>
+                </div>
+            </div>
+        </div>
+
+        <div className="hero-mac-tabs" role="tablist" aria-label="upterm live macOS captures">
+            {scenes.map((s, idx) => <button
+                key={s.id}
+                type="button"
+                role="tab"
+                aria-selected={activeScene === idx}
+                className={"hero-mac-tab" + (activeScene === idx ? " is-active" : "")}
+                onClick={() => handleSelect(idx)}
+            >
+                <i className={s.icon} aria-hidden="true" />
+                <span>{s.label}</span>
+            </button>)}
+        </div>
+    </div>
+}
