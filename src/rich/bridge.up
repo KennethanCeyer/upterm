@@ -1,7 +1,7 @@
 # upterm/src/rich/bridge.up - Interface Adapter Layer coordinating VT OSC signals, UPNOTE_MIME streams, widget state, and PTY feedback
 
-import rich.protocol
-import rich.registry
+import MIME_UP_WIDGET, RichEnvelope, RichWidgetSpec, RichInteractionEvent, parseRichEnvelope, parseRichWidget, richEscapeJson from rich.protocol
+import RichRendererRegistry from rich.registry
 
 ## Stateful Clean Architecture adapter bridging PTY rich streams, renderer registry, and interactive widget feedback.
 class RichBridge {

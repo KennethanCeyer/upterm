@@ -1,7 +1,7 @@
 # upterm/src/rich/registry.up - Extensible MIME renderer registry, syntax highlighter, and dual HTML/ANSI output adapters
 
 import json
-import rich.protocol
+import MIME_UP_PLOT, MIME_UP_TABLE, MIME_UP_TENSOR, MIME_UP_AUDIO, MIME_UP_IMAGE, MIME_UP_ML, MIME_UP_CODE, MIME_UP_WIDGET, RichEnvelope, RichWidgetSpec, richEscapeHtml from rich.protocol
 
 ## Metadata descriptor for a registered MIME or custom widget renderer plugin.
 class RendererDescriptor {

@@ -1,9 +1,9 @@
 # Tests for upterm Clean Architecture Rich Output & Interactive Widget Bridge (OSC 7770 / 7771 / 7772)
 
-import vt.emulator
-import rich.protocol
-import rich.registry
-import rich.bridge
+import VtEmulator from vt.emulator
+import OSC_RICH_OUTPUT, OSC_RICH_WIDGET, MIME_UP_PLOT, MIME_UP_TENSOR, MIME_UP_AUDIO, MIME_UP_IMAGE, MIME_UP_ML from rich.protocol
+import RichRendererRegistry, highlightCodeAnsi, highlightCodeHtml from rich.registry
+import RichBridge from rich.bridge
 
 test "VT emulator captures OSC 7770 rich outputs and OSC 7771 widgets and RichBridge renders web-grade HTML and PTY feedback" {
     vt = VtEmulator(120, 40, 500)

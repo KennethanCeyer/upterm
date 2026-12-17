@@ -103,6 +103,8 @@ test "agent bottom split uses frameless icon-only send button and wires enter/cl
     assertTrue(html.contains("ri-send-plane-2-line"))
     assertFalse(html.contains("id=\"btnAgentSend\">Send</button>"))
     assertTrue(html.contains("submitAgentUi"))
+    assertTrue(html.contains("e.isComposing"))
+    assertTrue(html.contains("compositionstart"))
     assertTrue(app.agent.selectModel("qwen2.5:3b"))
     hRes = app.agent.runHarness("echo UPTERM_DIRECT_AGENT_OK", os.cwd(), "", true)
     assertTrue(hRes.ok)

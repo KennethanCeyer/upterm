@@ -774,7 +774,11 @@ function buildPaneElement(tab, pane) {
   pane.history = [];
   pane.histIdx = 0;
 
+  let inpComposing = false;
+  inp.addEventListener('compositionstart', () => { inpComposing = true; });
+  inp.addEventListener('compositionend', () => { inpComposing = false; });
   inp.addEventListener('keydown', async (ev) => {
+    if (inpComposing || ev.isComposing || ev.keyCode === 229) return;
     if (ev.ctrlKey && !ev.shiftKey && ev.key.toLowerCase() === 'c' && inp.selectionStart === inp.selectionEnd) {
       ev.preventDefault();
       await sendPty(pane, ETX);
@@ -1128,8 +1132,11 @@ async function pollPanes() {
     }
   };
   if (agIn) {
+    let agComposing = false;
+    agIn.addEventListener('compositionstart', () => { agComposing = true; });
+    agIn.addEventListener('compositionend', () => { agComposing = false; if (agBtn) agBtn.classList.toggle('ready', agIn.value.trim().length > 0); });
     agIn.oninput = () => { if (agBtn) agBtn.classList.toggle('ready', agIn.value.trim().length > 0); };
-    agIn.onkeydown = async (e) => { if (e.key === 'Enter') { e.preventDefault(); await submitAgentUi(); } };
+    agIn.onkeydown = async (e) => { if (agComposing || e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') { e.preventDefault(); await submitAgentUi(); } };
   }
   if (agBtn) agBtn.onclick = submitAgentUi;
   document.getElementById('btnCloseSearch').onclick = () => document.getElementById('searchBar').classList.remove('open');
@@ -1200,6 +1207,7 @@ async function pollPanes() {
   });
 
   window.addEventListener('keydown', async (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (e.key === 'Escape') {
