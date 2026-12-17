@@ -80,6 +80,7 @@ upterm color theme uplight-light
 upterm font family "MesloLGS NF"
 upterm font size 15
 upterm pref opacity 95
+upterm pref statusbar on
 upterm pref settings open appearance
 upterm layout split right
 upterm layout agent open
@@ -106,9 +107,9 @@ Each capture below is recorded directly from the native `upterm` desktop window 
 Expand any section below to view a recording captured directly from the native `upterm` desktop window.
 
 <details>
-<summary>Tabs, nested split panes, and drag-to-split</summary>
+<summary>Tabs, drag-to-reorder, nested split panes, and live telemetry status bar</summary>
 
-Open multiple shell profiles (`zsh`, `bash`, `fish`, [PowerShell](https://github.com/PowerShell/PowerShell), [WSL](https://github.com/microsoft/WSL)), switch tabs with `Alt+1..9`, and drag any tab or split header to arrange horizontal and vertical panes with inactive-pane dimming.
+Open multiple shell profiles (`zsh`, `bash`, `fish`, [PowerShell](https://github.com/PowerShell/PowerShell), [WSL](https://github.com/microsoft/WSL)), switch tabs with `Alt+1..9`, **drag tabs smoothly to reorder** without moving the window, split via `Cmd+D` / `Cmd+Shift+D`, and monitor real-time **CPU sparkline**, **MEM range mini-chart**, **Battery gauge**, and clickable **Agent activity spark** in the 1px-hairline bottom status bar—with every UI icon aligned to **Remix Icon v4.6**.
 
 <img src="./docs/assets/feat_split_dark.webp#gh-dark-mode-only" width="760" alt="Tabs and nested split panes" />
 <img src="./docs/assets/feat_split_light.webp#gh-light-mode-only" width="760" alt="Tabs and nested split panes" />

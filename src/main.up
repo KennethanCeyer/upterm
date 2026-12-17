@@ -89,6 +89,7 @@ func syncNativeAppState(app: UptermApp, explicitCwd: str, persistPath: str) -> n
     app.host.appSetAppIcon(appIconPresetIndex(app.settings.appIcon), "")
     app.host.appSetFont(app.settings.fontFamily, app.settings.fontSize, int(app.settings.lineHeight * 100.0 + 0.5))
     app.host.appSetPrefs(int(app.settings.opacity * 100.0 + 0.5), app.settings.paddingPx, app.settings.cursorStyle, app.settings.cursorBlink, app.settings.scrollbackLines)
+    app.host.appSetShowStatusBar(app.settings.showStatusBar)
     # Enable persistence AFTER initial state sync so test runs (persistPath=="") never mutate user config
     app.host.appSetConfigPath(persistPath)
 }
@@ -122,6 +123,7 @@ func saveNativePrefsToSettings(app: UptermApp, cfgPath: str) -> nil {
     app.settings.cursorStyle = app.host.appGetCursorStyle()
     app.settings.cursorBlink = app.host.appGetCursorBlink()
     app.settings.scrollbackLines = clamp(app.host.appGetScrollbackMax(), 200, 100000)
+    app.settings.showStatusBar = app.host.appGetShowStatusBar()
     app.settings.saveToFile(cfgPath)
 }
 

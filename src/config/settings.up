@@ -19,6 +19,7 @@ class UptermSettings {
     defaultWslDistro: str
     opacity: float
     paddingPx: int
+    showStatusBar: bool
     bellMode: str
     broadcastInput: bool
     enableInlineMedia: bool
@@ -49,6 +50,7 @@ class UptermSettings {
         this.defaultWslDistro = ""
         this.opacity = 1.0
         this.paddingPx = 10
+        this.showStatusBar = true
         this.bellMode = "visual"
         this.broadcastInput = false
         this.enableInlineMedia = true
@@ -104,6 +106,7 @@ class UptermSettings {
         obj.setStr("defaultWslDistro", this.defaultWslDistro)
         obj.setFloat("opacity", this.opacity)
         obj.setInt("paddingPx", this.paddingPx)
+        obj.setBool("showStatusBar", this.showStatusBar)
         obj.setStr("bellMode", this.bellMode)
         obj.setBool("broadcastInput", this.broadcastInput)
         obj.setBool("enableInlineMedia", this.enableInlineMedia)
@@ -141,6 +144,7 @@ class UptermSettings {
         if doc.has("defaultWslDistro") { this.defaultWslDistro = doc.get("defaultWslDistro").asStr() }
         if doc.has("opacity") { this.opacity = doc.get("opacity").asFloat() }
         if doc.has("paddingPx") { this.paddingPx = doc.get("paddingPx").asInt() }
+        if doc.has("showStatusBar") { this.showStatusBar = doc.get("showStatusBar").asBool() }
         if doc.has("bellMode") { this.bellMode = doc.get("bellMode").asStr() }
         if doc.has("broadcastInput") { this.broadcastInput = doc.get("broadcastInput").asBool() }
         if doc.has("enableInlineMedia") { this.enableInlineMedia = doc.get("enableInlineMedia").asBool() }

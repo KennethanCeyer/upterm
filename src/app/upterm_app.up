@@ -1020,6 +1020,15 @@ class UptermApp {
                 this.settings.paddingPx = clamp(val.toInt(), 4, 28)
                 return "osc:pref;padding;" + str(this.settings.paddingPx)
             }
+            if act == "statusbar" || act == "status-bar" {
+                vl = val.toLower()
+                if vl == "on" || vl == "true" || vl == "1" || vl == "show" { this.settings.showStatusBar = true }
+                else if vl == "off" || vl == "false" || vl == "0" || vl == "hide" { this.settings.showStatusBar = false }
+                else { this.settings.showStatusBar = !this.settings.showStatusBar }
+                stVal = "off"
+                if this.settings.showStatusBar { stVal = "on" }
+                return "osc:pref;statusbar;" + stVal
+            }
             if act == "scrollback" && val != "" {
                 this.settings.scrollbackLines = clamp(val.toInt(), 200, 100000)
                 return "osc:pref;scrollback;" + str(this.settings.scrollbackLines)
@@ -1276,6 +1285,19 @@ class UptermApp {
             agSplit.addChild(agHdr)
             agSplit.addChild(uiTextInput("agent-split-input", "", "Ask Agent or run guarded shell actions...", "agent:prompt"))
             root.addChild(agSplit)
+        }
+
+        # Bottom Real-Time Telemetry Status Bar (CPU sparkline, MEM range, BAT gauge, Agent status)
+        if this.settings.showStatusBar {
+            sBar = uiRow("upterm-telemetry-bar", 8)
+            sBar.setProp("class", "upterm-telemetry-bar")
+            sBar.addChild(uiBadge("sb-theme", this.settings.themeId))
+            sBar.addChild(uiSpacer("sb-spacer"))
+            sBar.addChild(uiBadge("sb-cpu", "CPU"))
+            sBar.addChild(uiBadge("sb-mem", "MEM"))
+            sBar.addChild(uiBadge("sb-bat", "BAT"))
+            sBar.addChild(uiIconButton("sb-agent-btn", "ri-sparkling-line", "Agent Status", "agent:toggleSplit"))
+            root.addChild(sBar)
         }
 
         # Dedicated Tabbed Settings Window (NOT a side drawer; Theme Dropdown + Slider & Numeric Inputs)

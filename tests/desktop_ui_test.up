@@ -12,14 +12,16 @@ test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" 
     app = UptermApp("", "extensions")
     doc = buildDesktopHtml(app.themes, app.shells, "mono-dark", app.extensions.engineName())
 
-    # Minimal native top tab bar controls (no H/V split buttons)
-    assertTrue(doc.contains("id=\"btnNewTab\""))
+    # Minimal native top tab bar controls (no H/V split buttons) + Remix Icon v4.6 alignment + Tab Drag-to-Reorder + Telemetry Status Bar
+    assertTrue(doc.contains("id=\"btnNewTab\"") && doc.contains("ri-add-line"))
     assertTrue(doc.contains("id=\"btnDefaultShell\""))
     assertTrue(doc.contains("id=\"shellContextMenu\""))
     assertTrue(doc.contains("id=\"btnToggleAgent\"") && doc.contains("id=\"agentSplit\""))
     assertTrue(doc.contains("id=\"btnMore\"") && doc.contains("ri-settings-3-line"))
-    assertTrue(doc.contains("id=\"searchBar\"") && doc.contains("id=\"btnCloseSearch\""))
-    assertTrue(doc.contains("class=\"settings-window\"") && doc.contains("id=\"fontNum\"") && doc.contains("id=\"opacityNum\""))
+    assertTrue(doc.contains("id=\"searchBar\"") && doc.contains("id=\"btnCloseSearch\"") && doc.contains("ri-arrow-up-s-line") && doc.contains("ri-arrow-down-s-line"))
+    assertTrue(doc.contains("el.draggable = true") && doc.contains("dragTabId"))
+    assertTrue(doc.contains("id=\"statusBar\"") && doc.contains("id=\"sbCpuSpark\"") && doc.contains("id=\"sbMemFill\"") && doc.contains("id=\"sbBatFill\"") && doc.contains("id=\"sbAgentBtn\"") && doc.contains("id=\"sbAgentBars\""))
+    assertTrue(doc.contains("class=\"settings-window\"") && doc.contains("id=\"fontNum\"") && doc.contains("id=\"opacityNum\"") && doc.contains("id=\"chkStatusBar\""))
     assertTrue(doc.contains("id=\"appIconGrid\"") && doc.contains("id=\"appFavicon\""))
     assertTrue(doc.contains("upterm-agent-aura"))
     assertFalse(doc.contains("border: 2px"))
@@ -31,15 +33,14 @@ test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" 
     assertTrue(doc.contains("'Roboto Mono'"))
     assertTrue(doc.contains("e.ctrlKey || e.metaKey"))
 
-    # Zero clutter, zero PTY #1 header, zero verbose statusbar, zero shadows
+    # Zero clutter, zero PTY #1 header, zero H/V buttons, zero shadows
     assertFalse(doc.contains("PTY #"))
-    assertFalse(doc.contains("class=\"statusbar\""))
     assertFalse(doc.contains("btnSplitH"))
     assertFalse(doc.contains("btnSplitV"))
     assertFalse(doc.contains("shellPick"))
     assertFalse(doc.contains("box-shadow"))
 
-    # Verify UptermApp UI tree also matches minimal layout with Tabbed Settings Window, Search Bar & Full-Width Bottom Agent Split
+    # Verify UptermApp UI tree also matches minimal layout with Tabbed Settings Window, Search Bar, Agent Split & Telemetry Status Bar
     app.openNewTab(app.settings.defaultShellId, file.tempDir(), false)
     app.settingsOpen = true
     app.searchOpen = true
@@ -51,7 +52,7 @@ test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" 
     assertTrue(html.contains("set-theme") && html.contains("set-font-num") && html.contains("set-opacity-num"))
     assertTrue(html.contains("upterm-search-bar") && html.contains("search-close"))
     assertTrue(html.contains("upterm-agent-split") && html.contains("agent-split-close"))
-    assertFalse(html.contains("upterm-statusbar"))
+    assertTrue(html.contains("upterm-telemetry-bar") && html.contains("sb-cpu") && html.contains("sb-mem") && html.contains("sb-bat") && html.contains("sb-agent-btn"))
     assertFalse(html.contains("upterm-pane-hdr"))
     assertEq(len(app.driver.auditDesignCompliance()), 0)
 
@@ -62,12 +63,16 @@ test "settings persist appIcon cleanly" {
     themes = ThemeRegistry()
     s = UptermSettings()
     assertEq(s.appIcon, "up-mark")
+    assertTrue(s.showStatusBar)
     s.appIcon = "window"
+    s.showStatusBar = false
     raw = s.toJsonString()
     assertTrue(raw.contains("\"appIcon\":\"window\""))
+    assertTrue(raw.contains("\"showStatusBar\":false"))
     s2 = UptermSettings()
     assertTrue(s2.applyJson(raw, themes))
     assertEq(s2.appIcon, "window")
+    assertFalse(s2.showStatusBar)
     s2.appIcon = ""
     s2.normalize(themes)
     assertEq(s2.appIcon, "up-mark")

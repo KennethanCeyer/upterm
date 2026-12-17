@@ -429,6 +429,15 @@ test "shell control commands (@pref, @color, @font, @layout) update preferences,
     assertFalse(app.agentSplitOpen)
     assertEq(app.handleInputLine("@pref agent close", true), "osc:pref;agent;close")
     assertFalse(app.agentSplitOpen)
+    assertTrue(app.settings.showStatusBar)
+    assertEq(app.handleInputLine("@pref statusbar off", true), "osc:pref;statusbar;off")
+    assertFalse(app.settings.showStatusBar)
+    assertEq(app.handleInputLine("@pref statusbar on", true), "osc:pref;statusbar;on")
+    assertTrue(app.settings.showStatusBar)
+    assertEq(app.handleInputLine("@pref statusbar toggle", true), "osc:pref;statusbar;off")
+    assertFalse(app.settings.showStatusBar)
+    assertEq(app.handleInputLine("@pref statusbar toggle", true), "osc:pref;statusbar;on")
+    assertTrue(app.settings.showStatusBar)
     assertTrue(app.handleInputLine("@pref badop", true).startsWith("error:"))
 
     # Layout control

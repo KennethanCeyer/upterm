@@ -130,6 +130,21 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
 .agent-split-log { flex: 1; overflow-y: auto; padding: 10px 14px; font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
 .agent-split-input-row { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: var(--term-bg); border-top: 1px solid var(--border-subtle); }
 .agent-split-input-row input { flex: 1; background: transparent; border: none; color: var(--term-fg); font-family: var(--font-sans); font-size: 12px; outline: none; caret-color: var(--term-fg); }
+.statusbar { display: flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 10px; background: var(--bg-subtle); border-top: 1px solid var(--border-subtle); font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); user-select: none; gap: 10px; }
+.statusbar.hidden { display: none; }
+.sb-left, .sb-right { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.sb-sep { width: 1px; height: 12px; background: var(--border-subtle); }
+.sb-metric { display: inline-flex; align-items: center; gap: 5px; color: var(--text-primary); }
+.sb-metric i { font-size: 12px; color: var(--text-secondary); }
+.sb-chart { display: inline-block; width: 40px; height: 14px; border: 1px solid var(--border-subtle); border-radius: 2px; background: var(--bg-canvas); vertical-align: middle; }
+.sb-range { position: relative; display: inline-flex; align-items: center; width: 38px; height: 10px; border: 1px solid var(--border-subtle); border-radius: 2px; background: var(--bg-canvas); padding: 1px; }
+.sb-range-band { position: absolute; top: 2px; bottom: 2px; background: rgba(34, 197, 94, 0.25); }
+.sb-range-fill { height: 4px; background: #22C55E; border-radius: 1px; position: relative; z-index: 1; }
+.sb-agent-btn { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 4px; background: transparent; color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; cursor: pointer; }
+.sb-agent-btn:hover, .sb-agent-btn.active { background: var(--bg-elevated); border-color: var(--border-focus); }
+.sb-agent-bars { display: inline-flex; align-items: flex-end; gap: 1px; height: 12px; }
+.sb-agent-bars span { width: 2px; background: #22C55E; border-radius: 1px; }
+.tab.dragging { opacity: 0.72; border-color: var(--border-focus); }
 .drawer-hdr { display: flex; align-items: center; justify-content: space-between; }
 .drawer-sec { display: flex; flex-direction: column; gap: 4px; }
 .drawer-lbl { font-size: 11px; color: var(--text-secondary); letter-spacing: 0.02em; }
@@ -182,11 +197,28 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
       <button class="btn" id="btnAgentSend">Send</button>
     </div>
   </div>
+  <div class="statusbar" id="statusBar" role="status" aria-label="Telemetry Status Bar">
+    <div class="sb-left">
+      <i class="ri-terminal-line"></i><span id="sbTabLabel">shell</span>
+      <span class="sb-sep"></span><span id="sbThemeLabel">uplight-dark</span>
+    </div>
+    <div class="sb-right">
+      <span class="sb-metric" title="CPU Sparkline"><i class="ri-cpu-line"></i><span id="sbCpuVal">CPU 14%</span><svg class="sb-chart" id="sbCpuSpark" viewBox="0 0 40 14"><polyline fill="none" stroke="#22C55E" stroke-width="1" points="2,11 10,9 18,10 26,7 34,8 38,6" /></svg></span>
+      <span class="sb-sep"></span>
+      <span class="sb-metric" title="Memory Range"><i class="ri-ram-line"></i><span id="sbMemVal">MEM 52%</span><span class="sb-range"><span class="sb-range-band" id="sbMemBand" style="left:40%;width:22%;"></span><span class="sb-range-fill" id="sbMemFill" style="width:52%;"></span></span></span>
+      <span class="sb-sep"></span>
+      <span class="sb-metric" title="Battery"><i class="ri-battery-2-charge-line" id="sbBatIcon"></i><span id="sbBatVal">AC</span><span class="sb-range" style="width:26px;"><span class="sb-range-fill" id="sbBatFill" style="width:100%;"></span></span></span>
+      <span class="sb-sep"></span>
+      <button class="sb-agent-btn" id="sbAgentBtn" title="Toggle Full-Width Bottom Agent Split"><i class="ri-sparkling-line"></i><span id="sbAgentStatus">READY</span><span class="sb-agent-bars" id="sbAgentBars"><span style="height:3px"></span><span style="height:5px"></span><span style="height:4px"></span><span style="height:7px"></span><span style="height:5px"></span><span style="height:6px"></span></span></button>
+    </div>
+  </div>
 </div>
 <div class="search-bar" id="searchBar" role="search">
   <i class="ri-search-line" style="color:var(--text-secondary);"></i>
   <input type="text" id="searchInput" placeholder="Find in terminal..." />
   <span class="search-count" id="searchCount">0/0</span>
+  <button class="tb-btn" id="btnPrevSearch" title="Previous Match"><i class="ri-arrow-up-s-line"></i></button>
+  <button class="tb-btn" id="btnNextSearch" title="Next Match"><i class="ri-arrow-down-s-line"></i></button>
   <button class="tb-btn" id="btnCloseSearch" title="Close Search (Esc)"><i class="ri-close-line"></i></button>
 </div>
 <div class="ctx-menu" id="shellContextMenu" role="menu"></div>
@@ -260,6 +292,10 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
         </div>
       </div>
       <div class="settings-pane" data-pane="layout">
+        <div class="drawer-sec">
+          <span class="drawer-lbl">Status Bar</span>
+          <label class="chk-row"><span>Show Telemetry Status Bar (CPU / MEM / BAT / Agent)</span><input type="checkbox" id="chkStatusBar" checked /></label>
+        </div>
         <div class="drawer-sec">
           <span class="drawer-lbl">Shortcuts</span>
           <div class="kbd-list">
@@ -475,6 +511,8 @@ function applyTheme(id) {
   r.setProperty('--term-bg', t.termBg); r.setProperty('--term-fg', t.termFg);
   const sel = document.getElementById('themeSelect');
   if (sel) sel.value = t.id;
+  const sbTh = document.getElementById('sbThemeLabel');
+  if (sbTh) sbTh.textContent = t.id;
   try { localStorage.setItem('upterm.themeId', t.id); } catch (_) {}
   return true;
 }
@@ -801,12 +839,33 @@ function buildPaneElement(tab, pane) {
   tab.viewEl.appendChild(pe);
 }
 
+let dragTabId = null;
+
 function renderTabs() {
   const tabsEl = document.getElementById('tabs');
   tabsEl.innerHTML = '';
   for (const t of tabs) {
     const el = document.createElement('div');
     el.className = 'tab' + (t.id === activeTabId ? ' active' : '');
+    el.draggable = true;
+    el.ondragstart = (e) => {
+      dragTabId = t.id;
+      el.classList.add('dragging');
+      if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.id); }
+    };
+    el.ondragend = () => { dragTabId = null; el.classList.remove('dragging'); };
+    el.ondragover = (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; };
+    el.ondrop = (e) => {
+      e.preventDefault();
+      if (!dragTabId || dragTabId === t.id) return;
+      const fromIdx = tabs.findIndex(x => x.id === dragTabId);
+      const toIdx = tabs.findIndex(x => x.id === t.id);
+      if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+        const moved = tabs.splice(fromIdx, 1)[0];
+        tabs.splice(toIdx, 0, moved);
+        renderTabs();
+      }
+    };
     const ic = document.createElement('i');
     ic.className = t.icon || 'ri-terminal-box-line';
     const title = document.createElement('span');
@@ -826,6 +885,9 @@ function renderTabs() {
     t.viewEl.classList.toggle('multi', t.panes.length > 1);
     t.viewEl.classList.toggle('col', t.splitDir === 'col');
   }
+  const sbTab = document.getElementById('sbTabLabel');
+  const cur = getActiveTab();
+  if (sbTab && cur) sbTab.textContent = cur.title;
 }
 
 function selectTab(tabId) {
@@ -1131,9 +1193,24 @@ async function pollPanes() {
   const chkAuto = document.getElementById('chkAutoUpdate');
   const chkNot = document.getElementById('chkNotifyComplete');
   const chkSnd = document.getElementById('chkNotifySound');
+  const chkSb = document.getElementById('chkStatusBar');
+  const sbAgentBtn = document.getElementById('sbAgentBtn');
   if (chkAuto) chkAuto.onchange = () => { autoUpdateEnabled = chkAuto.checked; };
   if (chkNot) chkNot.onchange = () => { notifyOnComplete = chkNot.checked; };
   if (chkSnd) chkSnd.onchange = () => { notifySoundEnabled = chkSnd.checked; };
+  if (chkSb) chkSb.onchange = () => {
+    const sb = document.getElementById('statusBar');
+    if (sb) sb.classList.toggle('hidden', !chkSb.checked);
+  };
+  if (sbAgentBtn) sbAgentBtn.onclick = () => {
+    const ag = document.getElementById('agentSplit');
+    if (ag) {
+      ag.classList.toggle('open');
+      sbAgentBtn.classList.toggle('active', ag.classList.contains('open'));
+      const st = document.getElementById('sbAgentStatus');
+      if (st) st.textContent = ag.classList.contains('open') ? 'ACTIVE' : 'READY';
+    }
+  };
   document.getElementById('btnUpdateLater').onclick = () => document.getElementById('updatePopup').classList.remove('open');
   document.getElementById('btnUpdateSkip').onclick = () => {
     try { if (latestUpdateVer) localStorage.setItem('upterm.skippedUpdateVersion', latestUpdateVer); } catch (_) {}
