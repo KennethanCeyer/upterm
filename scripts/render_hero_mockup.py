@@ -669,6 +669,218 @@ def blend_rgba(img_a, img_b, t):
     return Image.blend(img_a, img_b, clamp01(t))
 
 
+def build_macos_storyboard_timeline(assets_dir, mode="dark", fps=10):
+    """Build a silky 12.4s seamless-looping 3D feature tour from unified 1120x720 real macOS Retina captures.
+
+    Every chapter uses exact 14:9 (1120x720) macOS Cocoa Retina captures in matching theme colors
+    (mono-dark for dark mode, mono-light for light mode) with zero awkward cropping and zero
+    dark-theme flashes in light mode.
+    """
+    suf = "dark" if mode == "dark" else "light"
+    p_live = os.path.join(assets_dir, f"hero_mac_live_{suf}.webp")
+    p_split = os.path.join(assets_dir, f"hero_mac_split_{suf}.webp")
+    p_themes = os.path.join(assets_dir, f"hero_mac_themes_{suf}.webp")
+    p_typo = os.path.join(assets_dir, f"hero_mac_typography_{suf}.webp")
+    p_agent = os.path.join(assets_dir, f"hero_mac_agent_{suf}.webp")
+    p_search = os.path.join(assets_dir, f"hero_mac_search_{suf}.webp")
+
+    # Fallback to website/public/images for hero_mac_live_* if called with docs/assets
+    if not os.path.exists(p_live):
+        alt_live = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(assets_dir))), "website", "public", "images", f"hero_mac_live_{suf}.webp")
+        if os.path.exists(alt_live):
+            p_live = alt_live
+
+    live_im = Image.open(p_live)
+    n_live = getattr(live_im, "n_frames", 1)
+    # Sample early live typing frames for establishing shot
+    live_idxs = [int(round(i * min(n_live - 1, max(1, int(n_live * 0.55))) / 15.0)) for i in range(16)]
+    live_seq = load_webp_frames(p_live, live_idxs)
+
+    split_img = load_webp_frames(p_split, [0])[0]
+    themes_img = load_webp_frames(p_themes, [0])[0]
+    typo_img = load_webp_frames(p_typo, [0])[0] if os.path.exists(p_typo) else themes_img
+    agent_img = load_webp_frames(p_agent, [0])[0]
+    search_img = load_webp_frames(p_search, [0])[0]
+
+    timeline = []
+
+    def pick_seq(seq, u):
+        idx = int(round(clamp01(u) * (len(seq) - 1)))
+        return seq[idx]
+
+    def badge_env(u, start=0.12, end=0.88):
+        if u < start or u > end:
+            return 0.0
+        fade = 0.14
+        if u < start + fade:
+            return smootherstep((u - start) / fade)
+        if u > end - fade:
+            return smootherstep((end - u) / fade)
+        return 1.0
+
+    # --- Chapter 0: Establishing 3D Overview (14 frames, 1.4s, full uncropped 14:9 frame) ---
+    n0 = 14
+    for i in range(n0):
+        u = i / float(n0)
+        s = smootherstep(u)
+        img = pick_seq(live_seq, u)
+        if i >= n0 - 4:
+            cf = smootherstep((i - (n0 - 4) + 1) / 5.0)
+            img = blend_rgba(img, split_img, cf)
+        timeline.append({
+            "img": img,
+            "yaw": lerp(-7.6, -4.2, s),
+            "pitch": lerp(-5.8, -5.2, s),
+            "dolly": lerp(1.00, 1.012, s),
+            "zoom": 1.00,
+            "fx": 0.50,
+            "fy": 0.50,
+            "badge_num": "",
+            "badge_text": "",
+            "badge_opacity": 0.0,
+        })
+
+    # --- Chapter 1: 01 · Nested Splits (22 frames, 2.2s) ---
+    # Keep wide uncropped framing (zoom max 1.05 centered at 0.50, 0.50) so BOTH panes,
+    # the 1px vertical divider, titlebar, and live telemetry status bar stay 100% visible!
+    n1 = 22
+    for i in range(n1):
+        u = i / float(n1)
+        if u < 0.28:
+            z_env = smootherstep(u / 0.28)
+        elif u < 0.74:
+            z_env = 1.0
+        else:
+            z_env = 1.0 - smootherstep((u - 0.74) / 0.26)
+        s = smootherstep(u)
+        img = split_img
+        if i >= n1 - 4:
+            cf = smootherstep((i - (n1 - 4) + 1) / 5.0)
+            img = blend_rgba(img, themes_img, cf)
+        timeline.append({
+            "img": img,
+            "yaw": lerp(-4.2, 7.2, s),
+            "pitch": lerp(-5.2, -4.6, s),
+            "dolly": 1.01 + 0.024 * z_env,
+            "zoom": 1.00 + 0.05 * z_env,
+            "fx": 0.50,
+            "fy": 0.50,
+            "badge_num": "01",
+            "badge_text": "Nested Splits",
+            "badge_opacity": badge_env(u),
+        })
+
+    # --- Chapter 2: 02 · Tabbed Settings & Themes (22 frames, 2.2s) ---
+    n2 = 22
+    for i in range(n2):
+        u = i / float(n2)
+        if u < 0.24:
+            z_env = smootherstep(u / 0.24)
+        elif u < 0.76:
+            z_env = 1.0
+        else:
+            z_env = 1.0 - smootherstep((u - 0.76) / 0.24)
+        s = smootherstep(u)
+        if u < 0.44:
+            img = themes_img
+        elif u < 0.58:
+            img = blend_rgba(themes_img, typo_img, smootherstep((u - 0.44) / 0.14))
+        else:
+            img = typo_img
+        if i >= n2 - 4:
+            cf = smootherstep((i - (n2 - 4) + 1) / 5.0)
+            img = blend_rgba(img, agent_img, cf)
+        timeline.append({
+            "img": img,
+            "yaw": lerp(7.2, -7.0, s),
+            "pitch": lerp(-4.6, -5.8, s),
+            "dolly": 1.01 + 0.028 * z_env,
+            "zoom": 1.00 + 0.14 * z_env,
+            "fx": 0.50,
+            "fy": 0.50,
+            "badge_num": "02",
+            "badge_text": "Tabbed Settings & Themes",
+            "badge_opacity": badge_env(u),
+        })
+
+    # --- Chapter 3: 03 · Full-Width Agent Split (22 frames, 2.2s) ---
+    n3 = 22
+    for i in range(n3):
+        u = i / float(n3)
+        if u < 0.24:
+            z_env = smootherstep(u / 0.24)
+        elif u < 0.76:
+            z_env = 1.0
+        else:
+            z_env = 1.0 - smootherstep((u - 0.76) / 0.24)
+        s = smootherstep(u)
+        img = agent_img
+        if i >= n3 - 4:
+            cf = smootherstep((i - (n3 - 4) + 1) / 5.0)
+            img = blend_rgba(img, search_img, cf)
+        timeline.append({
+            "img": img,
+            "yaw": lerp(-7.0, 6.8, s),
+            "pitch": lerp(-5.8, -4.8, s),
+            "dolly": 1.01 + 0.028 * z_env,
+            "zoom": 1.00 + 0.13 * z_env,
+            "fx": 0.50,
+            "fy": lerp(0.50, 0.64, z_env),
+            "badge_num": "03",
+            "badge_text": "Bottom Agent Split",
+            "badge_opacity": badge_env(u),
+        })
+
+    # --- Chapter 4: 04 · Search, Powerlevel10k & Live Telemetry (24 frames, 2.4s) ---
+    n4 = 24
+    for i in range(n4):
+        u = i / float(n4)
+        s = smootherstep(u)
+        if u < 0.76:
+            u_sub = u / 0.76
+            if u_sub < 0.28:
+                z_env = smootherstep(u_sub / 0.28)
+            elif u_sub < 0.75:
+                z_env = 1.0
+            else:
+                z_env = 1.0 - smootherstep((u_sub - 0.75) / 0.25)
+            img = search_img
+            z_t = 1.00 + 0.13 * z_env
+            fy_t = lerp(0.50, 0.36, z_env)
+            b_txt = "Search & Live Telemetry"
+            b_op = badge_env(u, start=0.10, end=0.72)
+        else:
+            u_out = (u - 0.76) / 0.24
+            out_s = smootherstep(u_out)
+            img = blend_rgba(search_img, live_seq[0], out_s)
+            z_t = 1.00
+            fy_t = 0.50
+            b_txt = ""
+            b_op = 0.0
+
+        dolly_val = 1.00 + 0.026 * clamp01((z_t - 1.00) / 0.14)
+        timeline.append({
+            "img": img,
+            "yaw": lerp(6.8, -7.6, s),
+            "pitch": lerp(-4.8, -5.8, s),
+            "dolly": dolly_val,
+            "zoom": z_t,
+            "fx": 0.50,
+            "fy": fy_t,
+            "badge_num": "04",
+            "badge_text": b_txt,
+            "badge_opacity": b_op,
+        })
+
+    total = len(timeline)
+    for idx, step in enumerate(timeline):
+        phase = (idx / float(total)) * 2.0 * math.pi
+        step["roll"] = step["yaw"] * 0.085
+        step["float_y"] = math.sin(phase * 2.0) * 4.2
+
+    return timeline
+
+
 def build_storyboard_timeline(assets_dir, mode="dark", fps=12):
     """Build a silky ~13.2s seamless-looping 3D feature close-up tour from real native captures.
 
@@ -689,20 +901,15 @@ def build_storyboard_timeline(assets_dir, mode="dark", fps=12):
         # Cycle Mono Dark -> Brogrammer -> Dracula -> Tokyo Night -> Catppuccin -> Nord -> Mono Dark
         themes_seq = load_webp_frames(p_themes, [1, 2, 3, 4, 5, 6, 7, 1])
     else:
-        # Smooth, refined light-mode palette showcase: Mono Light -> gentle Nord preview -> Mono Light
-        # (with gradual crossfade interpolation so there is never an abrupt dark flash!)
+        # Keep Light-mode hero strictly light (never flash dark themes!)
         t_light_a = load_webp_frames(p_themes, [0, 1, 8, 9])
-        t_nord = load_webp_frames(p_themes, [7])[0]
-        t_tokyo = load_webp_frames(p_themes, [5])[0]
         themes_seq = [
             t_light_a[0],
             t_light_a[1],
-            blend_rgba(t_light_a[1], t_nord, 0.45),
-            t_nord,
-            t_tokyo,
-            blend_rgba(t_tokyo, t_light_a[2], 0.50),
             t_light_a[2],
             t_light_a[3],
+            t_light_a[2],
+            t_light_a[1],
         ]
 
     agent_seq = load_webp_frames(p_agent, [7, 8, 9, 10, 11, 12, 15, 18, 19, 21, 23, 24])
@@ -763,10 +970,10 @@ def build_storyboard_timeline(assets_dir, mode="dark", fps=12):
             "img": img,
             "yaw": lerp(-4.5, 7.8, s),
             "pitch": lerp(-5.4, -4.6, s),
-            "dolly": 1.01 + 0.032 * z_env,
-            "zoom": 1.04 + 0.42 * z_env,
-            "fx": lerp(0.42, 0.34, z_env) + 0.06 * s,
-            "fy": lerp(0.44, 0.42, z_env),
+            "dolly": 1.01 + 0.025 * z_env,
+            "zoom": 1.00 + 0.08 * z_env,
+            "fx": 0.50,
+            "fy": 0.50,
             "badge_num": "01",
             "badge_text": "Nested Splits",
             "badge_opacity": badge_env(u),
@@ -1027,6 +1234,7 @@ def main():
     ap = argparse.ArgumentParser(description="Render studio 3D + soft drop-shadow & rounded upterm captures")
     ap.add_argument("--frames-dir", help="Directory containing sequential frame_*.png files")
     ap.add_argument("--storyboard-dir", help="Directory containing feat_{split,themes,agent,media}_{dark,light}.webp")
+    ap.add_argument("--macos-storyboard-dir", help="Directory containing unified 1120x720 macOS hero_mac_{live,split,themes,typography,agent,search}_{dark,light}.webp")
     ap.add_argument("--still", help="Single PNG input to convert to rounded WebP")
     ap.add_argument("--out-still", help="Output WebP path for --still")
     ap.add_argument("--rounded-webp", help="Output clean rounded live animated WebP (for website 3D stage)")
@@ -1040,6 +1248,51 @@ def main():
     if args.still and args.out_still:
         encode_single_webp_ffmpeg(args.still, args.out_still, target_w=args.width, radius=args.radius)
         print(f"still -> {args.out_still} ({os.path.getsize(args.out_still)} B)")
+        return
+
+    if args.macos_storyboard_dir:
+        if not HAS_PIL:
+            sys.exit("error: Pillow is required for --macos-storyboard-dir")
+        timeline = build_macos_storyboard_timeline(args.macos_storyboard_dir, mode=args.mode, fps=args.fps)
+        print(f"Rendering {len(timeline)}-frame macOS Retina 3D feature tour (mode={args.mode}, fps={args.fps})...")
+
+        if args.mockup_webp:
+            tmp_m = tempfile.mkdtemp(prefix="upterm_mac_sb_3d_")
+            try:
+                composer = Studio3DComposer(
+                    canvas_w=1240,
+                    canvas_h=850,
+                    screen_w=840,
+                    screen_h=540,
+                    radius=16,
+                    mode=args.mode,
+                )
+
+                def _render_mac_one(item):
+                    idx, step = item
+                    out = composer.render_frame(
+                        step["img"],
+                        yaw_deg=step["yaw"],
+                        pitch_deg=step["pitch"],
+                        roll_deg=step["roll"],
+                        dolly_scale=step["dolly"],
+                        float_y=step["float_y"],
+                        zoom=step["zoom"],
+                        fx=step["fx"],
+                        fy=step["fy"],
+                        badge_num=step["badge_num"],
+                        badge_text=step["badge_text"],
+                        badge_opacity=step["badge_opacity"],
+                    )
+                    out.save(os.path.join(tmp_m, f"f_{idx:04d}.png"), "PNG", compress_level=1)
+
+                workers = min(4, max(1, os.cpu_count() or 2))
+                with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+                    list(ex.map(_render_mac_one, enumerate(timeline, 1)))
+                sz, q = encode_webp_anim(tmp_m, args.mockup_webp, fps=args.fps, quality=70, max_bytes=4500000)
+                print(f"mockup-webp -> {args.mockup_webp} ({sz} B, q={q}, frames={len(timeline)})")
+            finally:
+                shutil.rmtree(tmp_m, ignore_errors=True)
         return
 
     if args.storyboard_dir:

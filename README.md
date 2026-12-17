@@ -131,7 +131,7 @@ Open the dedicated tabbed **Settings** window (`Cmd+,` / `Ctrl+,` or gear button
 
 Toggle the spacious **full-width bottom Agent split** (`Cmd+Shift+A` / `Ctrl+Shift+A`, toolbar sparkle icon, or `upterm layout agent open`) with a draggable 1px split divider, inline prompt input, and context-aware safety guardrail blocking destructive commands like `rm -rf` while allowing safe flags such as `tail -f`.
 
-<img src="./docs/assets/hero_mac_agent_dark.webp#gh-dark-mode-only" width="760" alt="Full-width bottom Agent split and safety guardrail" />
+<img src="./docs/assets/feat_agent_dark.webp#gh-dark-mode-only" width="760" alt="Full-width bottom Agent split and safety guardrail" />
 <img src="./docs/assets/feat_agent_light.webp#gh-light-mode-only" width="760" alt="Full-width bottom Agent split and safety guardrail" />
 
 </details>

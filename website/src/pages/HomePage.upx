@@ -11,8 +11,8 @@ const HERO_MAC_SCENES = [
         label: "Live",
         icon: "ri-play-circle-line",
         badge: "Live macOS Video",
-        srcDark: "/images/hero_mac_live_dark.webp",
-        srcLight: "/images/hero_mac_live_light.webp",
+        srcDark: "/images/hero_mac_live_dark.webp?v=2",
+        srcLight: "/images/hero_mac_live_light.webp?v=2",
         alt: "Real-time recording of upterm running natively on macOS Apple Silicon"
     },
     {
@@ -20,34 +20,34 @@ const HERO_MAC_SCENES = [
         label: "Splits",
         icon: "ri-layout-column-line",
         badge: "Nested Splits",
-        srcDark: "/images/feat_split_dark.webp",
-        srcLight: "/images/feat_split_light.webp",
-        alt: "upterm nested split panes and drag-to-split layout"
+        srcDark: "/images/hero_mac_split_dark.webp?v=2",
+        srcLight: "/images/hero_mac_split_light.webp?v=2",
+        alt: "upterm nested split panes with live telemetry status bar on macOS"
     },
     {
         id: "themes",
         label: "Themes",
         icon: "ri-palette-line",
-        badge: "88 Live Themes",
-        srcDark: "/images/feat_themes_dark.webp",
-        srcLight: "/images/feat_themes_light.webp",
-        alt: "upterm live 88-theme Settings drawer cycling palettes"
+        badge: "Tabbed Settings",
+        srcDark: "/images/hero_mac_themes_dark.webp?v=2",
+        srcLight: "/images/hero_mac_themes_light.webp?v=2",
+        alt: "upterm tabbed Settings window with live Theme dropdown on macOS"
     },
     {
         id: "agent",
         label: "Agent",
         icon: "ri-sparkling-line",
-        badge: "Local @agent",
-        srcDark: "/images/feat_agent_dark.webp",
-        srcLight: "/images/feat_agent_light.webp",
-        alt: "upterm standalone @agent harness and safety guardrail"
+        badge: "Bottom Agent Split",
+        srcDark: "/images/hero_mac_agent_dark.webp?v=2",
+        srcLight: "/images/hero_mac_agent_light.webp?v=2",
+        alt: "upterm full-width bottom Agent split and safety guardrail on macOS"
     },
     {
         id: "light",
         label: "Light",
         icon: "ri-sun-line",
         badge: "Light Mode",
-        src: "/images/hero_mac_live_light.webp",
+        src: "/images/hero_mac_live_light.webp?v=2",
         alt: "Real-time recording of upterm in Mono Light mode on macOS"
     }
 ]

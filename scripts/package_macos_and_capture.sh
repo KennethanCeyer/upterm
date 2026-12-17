@@ -6,8 +6,15 @@ set -euo pipefail
 #
 # Usage on macOS (Apple Silicon arm64 or Intel x86_64):
 #   ./scripts/package_macos_and_capture.sh v0.1.0
+#   ./scripts/package_macos_and_capture.sh v0.1.0 --capture-only
 
 TAG="${1:-v0.1.0}"
+CAPTURE_ONLY=0
+for arg in "$@"; do
+  if [ "$arg" = "--capture-only" ]; then
+    CAPTURE_ONLY=1
+  fi
+done
 VER="${TAG#v}"
 ARCH="$(uname -m)"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,6 +48,7 @@ trap cleanup EXIT
 
 mkdir -p "$ROOT_DIR/dist" "$ROOT_DIR/docs/assets/install" "$ROOT_DIR/website/public/assets/install" "$ROOT_DIR/website/public/images" /tmp/upterm_dmg_shots
 
+if [ "$CAPTURE_ONLY" = "0" ]; then
 echo "[upterm-mac] 1/5 building native Mach-O ${ARCH} binary..."
 UP_BIN_OUT="$ROOT_DIR/dist/upterm-darwin-${ARCH}"
 up build -O2 --no-cache -o "$UP_BIN_OUT" src/main.up
@@ -145,6 +153,13 @@ hdiutil create -volname "${VOL_NAME}" -srcfolder /tmp/upterm_dmg_stage -ov -form
 hdiutil verify "$DMG_OUT"
 DMG_SHA="$(shasum -a 256 "$DMG_OUT" | awk '{print $1}')"
 echo "[upterm-mac] DMG built & verified: $DMG_OUT (sha256=$DMG_SHA)"
+else
+  echo "[upterm-mac] --capture-only mode: reusing installed /Applications/upterm.app"
+  if [ ! -x "/Applications/upterm.app/Contents/MacOS/upterm" ]; then
+    echo "error: /Applications/upterm.app not installed; run without --capture-only first"
+    exit 1
+  fi
+fi
 
 # Compile Swift window-ID lookup helper (by PID or by Owner + Title)
 cat > /tmp/upterm_wid.swift <<'SWIFT'
@@ -233,6 +248,7 @@ find_python_with_pil() {
 PY_BIN="$(find_python_with_pil)"
 echo "[upterm-mac] using Python: $PY_BIN (PIL=$( "$PY_BIN" -c 'import PIL; print("yes")' 2>/dev/null || echo "no" ))"
 
+if [ "$CAPTURE_ONLY" = "0" ]; then
 echo "[upterm-mac] 3/5 running end-to-end .dmg install and capturing steps 1-4..."
 
 # Step 1: Mount .dmg and capture Finder DMG volume window (sidebar hidden for clean public capture)
@@ -288,6 +304,7 @@ fi
 # Close Finder windows and eject DMG cleanly
 osascript -e 'tell application "Finder" to close every window' 2>/dev/null || true
 hdiutil detach "/Volumes/${VOL_NAME}" -force 2>/dev/null || true
+fi
 
 # Helper: run /Applications/upterm.app with a live ZDOTDIR demo script and capture still or multi-frame live video
 run_upterm_capture() {
@@ -298,13 +315,13 @@ run_upterm_capture() {
   local duration_sec="$5"
   local post_cmd_keys="${6:-}"
 
-  local active_theme="uplight-dark"
+  local active_theme="mono-dark"
   if [ "$mode" = "light" ]; then
-    active_theme="uplight-light"
+    active_theme="mono-light"
   fi
   write_settings "$active_theme"
 
-  local zdir="/tmp/upterm_zdot_${mode}_${kind}_$"
+  local zdir="/tmp/upterm_zdot_${mode}_${kind}_$_${RANDOM}"
   mkdir -p "$zdir"
   cat > "$zdir/.zshrc" <<'ZSH_HEAD'
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
@@ -320,11 +337,11 @@ type_cmd() {
   local len=${#cmd}
   while [ $i -lt $len ]; do
     printf '%s' "${cmd:$i:1}"
-    sleep 0.022
+    sleep 0.015
     i=$((i + 1))
   done
   printf '\n'
-  sleep 0.08
+  sleep 0.06
 }
 clear
 ZSH_HEAD
@@ -382,6 +399,7 @@ ZSH_HEAD
   rm -rf "$zdir"
 }
 
+if [ "$CAPTURE_ONLY" = "0" ]; then
 # Step 3 still: CLI & checksum verification inside native upterm (PII-scrubbed ~ paths)
 STEP3_SCRIPT=$(cat <<EOF
 printf '\033[1m# 1. Verify DMG SHA-256 checksum\033[0m\n'
@@ -413,48 +431,44 @@ printf '└───────────────────────
 EOF
 )
 run_upterm_capture "dark" "still" "$STEP4_SCRIPT" /tmp/upterm_dmg_shots/step4_launch.png 2.2
+fi
 
-echo "[upterm-mac] 4/5 recording REAL-TIME live macOS video (Dark & Light) + scene stills..."
+echo "[upterm-mac] 4/5 recording REAL-TIME live macOS video (Dark & Light) + Dark & Light scene stills..."
 
 LIVE_DEMO_SCRIPT=$(cat <<'EOF'
 if [ ! -f "$ZDOTDIR/.live_once" ]; then
   touch "$ZDOTDIR/.live_once"
-  sleep 0.25
+  sleep 0.2
   type_cmd 'upterm --version'
   upterm --version
   sleep 0.35
-  type_cmd 'upterm font size 15 --no-persist'
-  upterm font size 15 --no-persist
-  sleep 0.45
   type_cmd 'upterm pref search upterm --no-persist'
   upterm pref search upterm --no-persist
-  sleep 0.95
+  sleep 1.1
   upterm pref search close --no-persist >/dev/null
   type_cmd 'upterm layout agent open --no-persist'
   upterm layout agent open --no-persist
-  sleep 1.15
+  sleep 1.2
   upterm layout agent close --no-persist >/dev/null
   type_cmd 'upterm pref settings open appearance --no-persist'
   upterm pref settings open appearance --no-persist
-  sleep 1.1
-  upterm pref settings open typography --no-persist >/dev/null
-  sleep 1.1
+  sleep 1.2
   upterm pref settings close --no-persist >/dev/null
   type_cmd 'upterm layout split right --no-persist'
   upterm layout split right --no-persist
-  sleep 1.1
+  sleep 1.4
 else
   p10k_prompt
-  printf 'upterm --version\n'
-  upterm --version
+  printf 'upterm --no-gui\n'
+  upterm --no-gui
 fi
 EOF
 )
 
-run_upterm_capture "dark" "live" "$LIVE_DEMO_SCRIPT" /tmp/upterm_live_dark 9.2
-run_upterm_capture "light" "live" "$LIVE_DEMO_SCRIPT" /tmp/upterm_live_light 9.2
+run_upterm_capture "dark" "live" "$LIVE_DEMO_SCRIPT" /tmp/upterm_live_dark 9.5
+run_upterm_capture "light" "live" "$LIVE_DEMO_SCRIPT" /tmp/upterm_live_light 9.5
 
-# Dedicated high-res Retina stills for website showcase tabs & README feature demos
+# Dedicated high-res Retina stills for website showcase tabs & README feature demos (BOTH Dark & Light!)
 SPLIT_SCRIPT=$(cat <<'EOF'
 if [ ! -f "$ZDOTDIR/.split_once" ]; then
   touch "$ZDOTDIR/.split_once"
@@ -476,7 +490,6 @@ else
 fi
 EOF
 )
-run_upterm_capture "dark" "still" "$SPLIT_SCRIPT" /tmp/upterm_dmg_shots/scene_split_dark.png 2.4
 
 THEMES_SCRIPT=$(cat <<'EOF'
 p10k_prompt
@@ -484,7 +497,6 @@ printf 'upterm pref settings open appearance --no-persist\n'
 upterm pref settings open appearance --no-persist
 EOF
 )
-run_upterm_capture "dark" "still" "$THEMES_SCRIPT" /tmp/upterm_dmg_shots/scene_themes_dark.png 2.2
 
 TYPO_SCRIPT=$(cat <<'EOF'
 p10k_prompt
@@ -492,7 +504,6 @@ printf 'upterm pref settings open typography --no-persist\n'
 upterm pref settings open typography --no-persist
 EOF
 )
-run_upterm_capture "dark" "still" "$TYPO_SCRIPT" /tmp/upterm_dmg_shots/scene_typography_dark.png 2.2
 
 SEARCH_SCRIPT=$(cat <<'EOF'
 p10k_prompt
@@ -504,7 +515,6 @@ printf 'upterm pref search upterm --no-persist\n'
 upterm pref search upterm --no-persist
 EOF
 )
-run_upterm_capture "dark" "still" "$SEARCH_SCRIPT" /tmp/upterm_dmg_shots/scene_search_dark.png 2.2
 
 AGENT_SCRIPT=$(cat <<'EOF'
 p10k_prompt
@@ -516,11 +526,19 @@ printf 'upterm layout agent open --no-persist\n'
 upterm layout agent open --no-persist
 EOF
 )
-run_upterm_capture "dark" "still" "$AGENT_SCRIPT" /tmp/upterm_dmg_shots/scene_agent_dark.png 2.2
+
+for MODE in dark light; do
+  run_upterm_capture "$MODE" "still" "$SPLIT_SCRIPT" "/tmp/upterm_dmg_shots/scene_split_${MODE}.png" 2.4
+  run_upterm_capture "$MODE" "still" "$THEMES_SCRIPT" "/tmp/upterm_dmg_shots/scene_themes_${MODE}.png" 2.2
+  run_upterm_capture "$MODE" "still" "$TYPO_SCRIPT" "/tmp/upterm_dmg_shots/scene_typography_${MODE}.png" 2.2
+  run_upterm_capture "$MODE" "still" "$SEARCH_SCRIPT" "/tmp/upterm_dmg_shots/scene_search_${MODE}.png" 2.2
+  run_upterm_capture "$MODE" "still" "$AGENT_SCRIPT" "/tmp/upterm_dmg_shots/scene_agent_${MODE}.png" 2.2
+done
 
 echo "[upterm-mac] 5/5 rendering rounded live animated WebPs, 3D README mockups, and step-by-step DMG WebPs..."
 
-# Step-by-step DMG install captures
+# Step-by-step DMG install captures (when not --capture-only)
+if [ "$CAPTURE_ONLY" = "0" ]; then
 for PAIR in \
   "step1_mount:macos_dmg_step1_mount.webp" \
   "step2_applications:macos_dmg_step2_applications.webp" \
@@ -533,32 +551,43 @@ for PAIR in \
     cp "docs/assets/install/${DST_NAME}" "website/public/assets/install/${DST_NAME}"
   fi
 done
+fi
 
-# Website showcase stills & README feature captures
-for PAIR in \
-  "scene_split_dark:hero_mac_split_dark.webp" \
-  "scene_themes_dark:hero_mac_themes_dark.webp" \
-  "scene_typography_dark:hero_mac_typography_dark.webp" \
-  "scene_search_dark:hero_mac_search_dark.webp" \
-  "scene_agent_dark:hero_mac_agent_dark.webp"; do
-  SRC="/tmp/upterm_dmg_shots/${PAIR%%:*}.png"
-  DST_NAME="${PAIR##*:}"
-  if [ -s "$SRC" ]; then
-    "$PY_BIN" scripts/render_hero_mockup.py --still "$SRC" --out-still "website/public/images/${DST_NAME}" --width 1120 --radius 20
-    cp "website/public/images/${DST_NAME}" "docs/assets/${DST_NAME}"
-  fi
+# Website showcase stills & README feature captures (BOTH Dark & Light!)
+for MODE in dark light; do
+  for PAIR in \
+    "scene_split_${MODE}:hero_mac_split_${MODE}.webp" \
+    "scene_themes_${MODE}:hero_mac_themes_${MODE}.webp" \
+    "scene_typography_${MODE}:hero_mac_typography_${MODE}.webp" \
+    "scene_search_${MODE}:hero_mac_search_${MODE}.webp" \
+    "scene_agent_${MODE}:hero_mac_agent_${MODE}.webp"; do
+    SRC="/tmp/upterm_dmg_shots/${PAIR%%:*}.png"
+    DST_NAME="${PAIR##*:}"
+    if [ -s "$SRC" ]; then
+      "$PY_BIN" scripts/render_hero_mockup.py --still "$SRC" --out-still "website/public/images/${DST_NAME}" --width 1120 --radius 20
+      cp "website/public/images/${DST_NAME}" "docs/assets/${DST_NAME}"
+    fi
+  done
+
+  # Sync unified macOS Retina feature captures to feat_*_{dark,light}.webp
+  cp "website/public/images/hero_mac_split_${MODE}.webp" "docs/assets/feat_split_${MODE}.webp"
+  cp "website/public/images/hero_mac_split_${MODE}.webp" "website/public/images/feat_split_${MODE}.webp"
+  cp "website/public/images/hero_mac_themes_${MODE}.webp" "docs/assets/feat_themes_${MODE}.webp"
+  cp "website/public/images/hero_mac_themes_${MODE}.webp" "website/public/images/feat_themes_${MODE}.webp"
+  cp "website/public/images/hero_mac_agent_${MODE}.webp" "docs/assets/feat_agent_${MODE}.webp"
+  cp "website/public/images/hero_mac_agent_${MODE}.webp" "website/public/images/feat_agent_${MODE}.webp"
+  cp "website/public/images/hero_mac_search_${MODE}.webp" "docs/assets/feat_ime_${MODE}.webp"
+  cp "website/public/images/hero_mac_search_${MODE}.webp" "website/public/images/feat_ime_${MODE}.webp"
 done
 
-# Real-time live macOS recordings -> rounded Website WebP + 3D perspective README mockup WebP
+# Real-time live macOS recordings -> rounded Website live WebP (1120x720)
 "$PY_BIN" scripts/render_hero_mockup.py \
   --frames-dir /tmp/upterm_live_dark \
   --mode dark \
   --fps 8 \
   --width 1120 \
   --radius 20 \
-  --rounded-webp website/public/images/hero_mac_live_dark.webp \
-  --mockup-webp docs/assets/hero_dark.webp
-cp docs/assets/hero_dark.webp website/public/images/hero_dark.webp
+  --rounded-webp website/public/images/hero_mac_live_dark.webp
 
 "$PY_BIN" scripts/render_hero_mockup.py \
   --frames-dir /tmp/upterm_live_light \
@@ -566,9 +595,22 @@ cp docs/assets/hero_dark.webp website/public/images/hero_dark.webp
   --fps 8 \
   --width 1120 \
   --radius 20 \
-  --rounded-webp website/public/images/hero_mac_live_light.webp \
+  --rounded-webp website/public/images/hero_mac_live_light.webp
+
+# Unified macOS Retina 3D + soft drop-shadow README hero tours (uncropped Split View, 100% theme-matched)
+"$PY_BIN" scripts/render_hero_mockup.py \
+  --macos-storyboard-dir website/public/images \
+  --mode dark \
+  --fps 10 \
+  --mockup-webp docs/assets/hero_dark.webp
+cp docs/assets/hero_dark.webp website/public/images/hero_dark.webp
+
+"$PY_BIN" scripts/render_hero_mockup.py \
+  --macos-storyboard-dir website/public/images \
+  --mode light \
+  --fps 10 \
   --mockup-webp docs/assets/hero_light.webp
 cp docs/assets/hero_light.webp website/public/images/hero_light.webp
 
 echo "[upterm-mac] DONE! Generated assets:"
-ls -lh docs/assets/hero_*.webp docs/assets/install/macos_dmg_*.webp website/public/images/hero_mac_*.webp
+ls -lh docs/assets/hero_*.webp docs/assets/feat_*.webp website/public/images/hero_mac_*.webp

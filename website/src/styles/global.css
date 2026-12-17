@@ -4575,10 +4575,14 @@ html[data-theme="dark"] .hero-mac-device {
 .hero-mac-viewport {
   position: relative;
   width: 100%;
-  aspect-ratio: 1520 / 906;
+  aspect-ratio: 1120 / 720;
   border-radius: 15px;
   overflow: hidden;
-  background-color: var(--bg-surface);
+  background-color: #ffffff;
+}
+
+html[data-theme="dark"] .hero-mac-viewport {
+  background-color: #0b0b0c;
 }
 
 .hero-mac-screen {
@@ -4587,7 +4591,7 @@ html[data-theme="dark"] .hero-mac-device {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   opacity: 0;
   transform: scale(1.008);
   transition: opacity 0.42s ease, transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);

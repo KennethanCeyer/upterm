@@ -92,7 +92,7 @@ function verifyDistAssets() {
     fail("No built HTML files found in dist/");
   }
 
-  const assetRe = /\b(?:src|href)="(\/(?!\/)[^"#?]+)"/g;
+  const assetRe = /\b(?:src|href)="(\/(?!\/)[^"#?]+)(?:[?#][^"]*)?"/g;
   for (const htmlFile of htmlFiles) {
     const html = fs.readFileSync(htmlFile, "utf8");
     let m;
