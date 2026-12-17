@@ -1,0 +1,298 @@
+# upterm/src/app/updater.up - Startup automatic update checker, SemVer comparator, and cross-platform update popup presenter
+
+import os
+import json
+import process
+import platformCurrentOs from upkit.platform.platform
+import httpSendRequest from agent.providers
+
+func uptermCurrentVersion() -> str {
+    return "0.1.0"
+}
+
+func sanitizeVersionTag(raw: str) -> str {
+    v = raw.trim()
+    if v.startsWith("v") || v.startsWith("V") {
+        v = v.slice(1, len(v)).trim()
+    }
+    return v
+}
+
+func parseSemverParts(raw: str) -> List<int> {
+    v = sanitizeVersionTag(raw)
+    dash = v.indexOf("-")
+    core = v
+    hasPre = 0
+    if dash >= 0 {
+        core = v.slice(0, dash)
+        hasPre = 1
+    }
+    plus = core.indexOf("+")
+    if plus >= 0 { core = core.slice(0, plus) }
+    segs = core.split(".")
+    maj = 0
+    mnr = 0
+    pat = 0
+    if len(segs) >= 1 { maj = segs[0].trim().toInt() }
+    if len(segs) >= 2 { mnr = segs[1].trim().toInt() }
+    if len(segs) >= 3 { pat = segs[2].trim().toInt() }
+    return [maj, mnr, pat, hasPre]
+}
+
+func compareAsciiStr(a: str, b: str) -> int {
+    na = len(a)
+    nb = len(b)
+    n = min(na, nb)
+    for i in range(n) {
+        ba = a.byteAt(i)
+        bb = b.byteAt(i)
+        if ba > bb { return 1 }
+        if ba < bb { return -1 }
+    }
+    if na > nb { return 1 }
+    if na < nb { return -1 }
+    return 0
+}
+
+func compareSemver(a: str, b: str) -> int {
+    pa = parseSemverParts(a)
+    pb = parseSemverParts(b)
+    for i in range(3) {
+        if pa[i] > pb[i] { return 1 }
+        if pa[i] < pb[i] { return -1 }
+    }
+    # Release (hasPre == 0) > Prerelease (hasPre == 1) for equal major.minor.patch
+    if pa[3] == 0 && pb[3] == 1 { return 1 }
+    if pa[3] == 1 && pb[3] == 0 { return -1 }
+    if pa[3] == 1 && pb[3] == 1 {
+        sa = sanitizeVersionTag(a)
+        sb = sanitizeVersionTag(b)
+        return compareAsciiStr(sa, sb)
+    }
+    return 0
+}
+
+class UpdateInfo {
+    checked: bool
+    updateAvailable: bool
+    skipped: bool
+    currentVersion: str
+    latestVersion: str
+    releaseName: str
+    releaseUrl: str
+    downloadUrl: str
+    releaseNotes: str
+    publishedAt: str
+    error: str
+
+    func init(currentVersion: str) {
+        this.checked = false
+        this.updateAvailable = false
+        this.skipped = false
+        this.currentVersion = sanitizeVersionTag(currentVersion)
+        this.latestVersion = sanitizeVersionTag(currentVersion)
+        this.releaseName = ""
+        this.releaseUrl = ""
+        this.downloadUrl = ""
+        this.releaseNotes = ""
+        this.publishedAt = ""
+        this.error = ""
+    }
+
+    func summaryLine() -> str {
+        if this.error != "" {
+            return "update:error:" + this.error
+        }
+        if this.updateAvailable {
+            return "update:available:v" + this.currentVersion + "->v" + this.latestVersion + "|" + this.releaseUrl
+        }
+        if this.skipped {
+            return "update:skipped:v" + this.latestVersion
+        }
+        return "update:up-to-date:v" + this.currentVersion
+    }
+
+    func shortNotes(maxChars: int) -> str {
+        n = this.releaseNotes.replace("\r\n", "\n").trim()
+        lim = max(40, maxChars)
+        if len(n) <= lim { return n }
+        return n.slice(0, lim).trim() + "..."
+    }
+}
+
+func escapeAppleScriptText(s: str) -> str {
+    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "").replace("\n", "\\n")
+}
+
+func pickPlatformAssetUrlForOs(doc: Json, targetOs: str, fallbackUrl: str) -> str {
+    if !doc.has("assets") { return fallbackUrl }
+    arr = doc.get("assets")
+    for i in range(arr.len()) {
+        a = arr.at(i)
+        if !a.has("name") || !a.has("browser_download_url") { continue }
+        nm = a.get("name").asStr().toLower()
+        dl = a.get("browser_download_url").asStr()
+        if targetOs == "macos" && (nm.endsWith(".dmg") || nm.contains("darwin") || nm.contains("macos")) {
+            return dl
+        }
+        if targetOs == "windows" && (nm.endsWith(".zip") || nm.endsWith(".msi") || nm.contains("windows")) {
+            return dl
+        }
+        if targetOs == "linux" && (nm.endsWith(".tar.gz") || nm.contains("linux")) {
+            return dl
+        }
+    }
+    return fallbackUrl
+}
+
+func pickPlatformAssetUrl(doc: Json, fallbackUrl: str) -> str {
+    return pickPlatformAssetUrlForOs(doc, platformCurrentOs(), fallbackUrl)
+}
+
+func buildOpenUrlCommand(targetOs: str, url: str) -> str {
+    u = url.trim()
+    if u == "" || (!u.startsWith("https://") && !u.startsWith("http://")) { return "" }
+    if targetOs == "macos" {
+        return "open '" + u.replace("'", "'\\''") + "' >/dev/null 2>&1 &"
+    }
+    if targetOs == "windows" {
+        return "cmd /c start \"\" \"" + u.replace("\"", "") + "\""
+    }
+    return "xdg-open '" + u.replace("'", "'\\''") + "' >/dev/null 2>&1 &"
+}
+
+func buildUpdatePopupCommand(targetOs: str, msgBody: str) -> str {
+    if targetOs == "macos" {
+        script = "button returned of (display dialog \"" + escapeAppleScriptText(msgBody) + "\" with title \"upterm Update Available\" buttons {\"Skip Version\", \"Later\", \"Update Now\"} default button \"Update Now\" giving up after 60)"
+        return "osascript -e '" + script.replace("'", "'\\''") + "' 2>/dev/null"
+    }
+    if targetOs == "windows" {
+        psBody = msgBody.replace("'", "''").replace("\n", "`n")
+        ps = "Add-Type -AssemblyName PresentationFramework; $r = [System.Windows.MessageBox]::Show('" + psBody + "', 'upterm Update Available', 'YesNo', 'Information'); Write-Output $r"
+        return "powershell -NoProfile -Command \"" + ps + "\" 2>nul"
+    }
+    return "zenity --question --title='upterm Update Available' --text='" + msgBody.replace("'", "") + "' --ok-label='Update Now' --cancel-label='Later' 2>/dev/null"
+}
+
+func parseReleaseJson(rawBody: str, currentVersion: str, skippedVersion: str, defaultReleaseUrl: str) -> UpdateInfo {
+    info = UpdateInfo(currentVersion)
+    info.checked = true
+    doc = json.parse(rawBody)
+    if !doc.isValid() || doc.kind() != "object" {
+        info.error = "invalid release metadata JSON"
+        return info
+    }
+    tag = ""
+    if doc.has("tag_name") { tag = doc.get("tag_name").asStr().trim() }
+    else if doc.has("version") { tag = doc.get("version").asStr().trim() }
+    if tag == "" {
+        info.error = "release metadata missing tag_name"
+        return info
+    }
+    latest = sanitizeVersionTag(tag)
+    info.latestVersion = latest
+    if doc.has("name") { info.releaseName = doc.get("name").asStr().trim() }
+    if info.releaseName == "" { info.releaseName = "upterm v" + latest }
+    if doc.has("html_url") { info.releaseUrl = doc.get("html_url").asStr().trim() }
+    if info.releaseUrl == "" { info.releaseUrl = defaultReleaseUrl }
+    info.downloadUrl = pickPlatformAssetUrl(doc, info.releaseUrl)
+    if doc.has("body") { info.releaseNotes = doc.get("body").asStr().trim() }
+    if doc.has("published_at") { info.publishedAt = doc.get("published_at").asStr().trim() }
+
+    cmp = compareSemver(latest, currentVersion)
+    if cmp > 0 {
+        skipNorm = sanitizeVersionTag(skippedVersion)
+        if skipNorm != "" && skipNorm == latest {
+            info.skipped = true
+            info.updateAvailable = false
+        } else {
+            info.updateAvailable = true
+        }
+    }
+    return info
+}
+
+class UpdateChecker {
+    timeoutSec: int
+    dryRunPopup: bool
+    lastResult: UpdateInfo
+
+    func init() {
+        this.timeoutSec = 4
+        this.dryRunPopup = false
+        this.lastResult = UpdateInfo(uptermCurrentVersion())
+    }
+
+    func checkNow(repo: str, currentVersion: str, skippedVersion: str, customEndpoint: str) -> UpdateInfo {
+        curVer = currentVersion
+        if curVer == "" { curVer = uptermCurrentVersion() }
+        targetRepo = repo.trim()
+        if targetRepo == "" { targetRepo = "KennethanCeyer/upterm" }
+        fallbackHtml = "https://github.com/" + targetRepo + "/releases/latest"
+
+        url = customEndpoint.trim()
+        if url == "" {
+            envUrl = os.env("UPTERM_UPDATE_URL")
+            if envUrl != "" { url = envUrl }
+            else { url = "https://api.github.com/repos/" + targetRepo + "/releases/latest" }
+        }
+
+        hdrs = Map<str, str>()
+        hdrs["Accept"] = "application/vnd.github+json"
+        hdrs["User-Agent"] = "upterm/" + sanitizeVersionTag(curVer)
+
+        res = httpSendRequest("GET", url, hdrs, "", this.timeoutSec)
+        if !res.ok {
+            info = UpdateInfo(curVer)
+            info.checked = true
+            info.releaseUrl = fallbackHtml
+            if res.status == 404 {
+                # Repository has no published GitHub releases yet -> treat cleanly as up-to-date
+                info.error = ""
+            } else if res.error != "" {
+                info.error = res.error
+            } else {
+                info.error = "HTTP " + str(res.status)
+            }
+            this.lastResult = info
+            return info
+        }
+        parsed = parseReleaseJson(res.body, curVer, skippedVersion, fallbackHtml)
+        this.lastResult = parsed
+        return parsed
+    }
+
+    func openReleaseUrl(url: str) -> bool {
+        cmd = buildOpenUrlCommand(platformCurrentOs(), url)
+        if cmd == "" { return false }
+        if this.dryRunPopup { return true }
+        return process.exec(cmd) == 0
+    }
+
+    func presentNativeUpdatePopup(info: UpdateInfo) -> str {
+        if !info.updateAvailable { return "none" }
+        notes = info.shortNotes(240)
+        msgBody = "A new version of upterm is available: v" + info.latestVersion + " (current: v" + info.currentVersion + ")."
+        if notes != "" { msgBody = msgBody + "\n\n" + notes }
+        curOs = platformCurrentOs()
+        cmd = buildUpdatePopupCommand(curOs, msgBody)
+        if this.dryRunPopup { return "shown-dry-run" }
+        if curOs == "linux" {
+            if (os.env("DISPLAY") == "" && os.env("WAYLAND_DISPLAY") == "") || process.exec("command -v zenity >/dev/null 2>&1") != 0 {
+                return "unavailable"
+            }
+            if process.exec(cmd) == 0 {
+                this.openReleaseUrl(info.releaseUrl)
+                return "update"
+            }
+            return "later"
+        }
+        out = process.capture(cmd).trim()
+        if out == "Update Now" || out == "Yes" {
+            this.openReleaseUrl(info.releaseUrl)
+            return "update"
+        }
+        if out == "Skip Version" { return "skip" }
+        return "later"
+    }
+}

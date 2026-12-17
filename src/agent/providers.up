@@ -1,0 +1,834 @@
+# upterm/src/agent/providers.up - Multi-provider LLM model catalog, codecs (Ollama/OpenAI/Anthropic/Gemini/Harness), and HTTP/HTTPS transport
+
+import os
+import file
+import path
+import json
+import net
+import time
+import process
+import platformCurrentOs, platformTempDir from upkit.platform.platform
+
+enum AgentProviderKind {
+    Ollama = "ollama"
+    OpenAI = "openai"
+    Anthropic = "anthropic"
+    Gemini = "gemini"
+    Harness = "harness"
+}
+
+class ModelSpec {
+    id: str
+    name: str
+    provider: str
+    vendor: str
+    sizeMb: int
+    license: str
+    rationale: str
+    requiresApiKey: bool
+    apiKeyEnv: str
+    contextWindow: int
+    supportsTools: bool
+
+    func init(id: str, name: str, provider: str, vendor: str, sizeMb: int, license: str, rationale: str, requiresApiKey: bool, apiKeyEnv: str, contextWindow: int, supportsTools: bool) {
+        this.id = id
+        this.name = name
+        this.provider = provider
+        this.vendor = vendor
+        this.sizeMb = sizeMb
+        this.license = license
+        this.rationale = rationale
+        this.requiresApiKey = requiresApiKey
+        this.apiKeyEnv = apiKeyEnv
+        this.contextWindow = contextWindow
+        this.supportsTools = supportsTools
+    }
+}
+
+class ParsedUrl {
+    valid: bool
+    scheme: str
+    host: str
+    port: int
+    reqPath: str
+
+    func init(valid: bool, scheme: str, host: str, port: int, reqPath: str) {
+        this.valid = valid
+        this.scheme = scheme
+        this.host = host
+        this.port = port
+        this.reqPath = reqPath
+    }
+}
+
+class HttpCallResult {
+    ok: bool
+    status: int
+    body: str
+    error: str
+    transport: str
+
+    func init(ok: bool, status: int, body: str, error: str, transport: str) {
+        this.ok = ok
+        this.status = status
+        this.body = body
+        this.error = error
+        this.transport = transport
+    }
+}
+
+class ProviderEndpointConfig {
+    ollamaBaseUrl: str
+    openaiBaseUrl: str
+    anthropicBaseUrl: str
+    geminiBaseUrl: str
+    openaiApiKey: str
+    anthropicApiKey: str
+    geminiApiKey: str
+    timeoutSec: int
+
+    func init() {
+        this.ollamaBaseUrl = "http://127.0.0.1:11434"
+        envOllama = os.env("OLLAMA_HOST")
+        if envOllama != "" {
+            if envOllama.startsWith("http://") || envOllama.startsWith("https://") {
+                this.ollamaBaseUrl = envOllama
+            } else {
+                this.ollamaBaseUrl = "http://" + envOllama
+            }
+        }
+        this.openaiBaseUrl = "https://api.openai.com/v1"
+        envOpenAiBase = os.env("OPENAI_BASE_URL")
+        if envOpenAiBase != "" { this.openaiBaseUrl = envOpenAiBase }
+
+        this.anthropicBaseUrl = "https://api.anthropic.com"
+        envAnthBase = os.env("ANTHROPIC_BASE_URL")
+        if envAnthBase != "" { this.anthropicBaseUrl = envAnthBase }
+
+        this.geminiBaseUrl = "https://generativelanguage.googleapis.com"
+        envGemBase = os.env("GEMINI_BASE_URL")
+        if envGemBase != "" { this.geminiBaseUrl = envGemBase }
+
+        this.openaiApiKey = ""
+        this.anthropicApiKey = ""
+        this.geminiApiKey = ""
+        this.timeoutSec = 25
+    }
+
+    func resolveApiKey(provider: str) -> str {
+        if provider == AgentProviderKind.OpenAI {
+            if this.openaiApiKey != "" { return this.openaiApiKey }
+            return os.env("OPENAI_API_KEY")
+        }
+        if provider == AgentProviderKind.Anthropic {
+            if this.anthropicApiKey != "" { return this.anthropicApiKey }
+            return os.env("ANTHROPIC_API_KEY")
+        }
+        if provider == AgentProviderKind.Gemini {
+            if this.geminiApiKey != "" { return this.geminiApiKey }
+            k = os.env("GEMINI_API_KEY")
+            if k != "" { return k }
+            return os.env("GOOGLE_API_KEY")
+        }
+        return ""
+    }
+}
+
+class ProviderCallResult {
+    ok: bool
+    provider: str
+    modelId: str
+    wireModel: str
+    text: str
+    status: int
+    error: str
+    transport: str
+    elapsedMs: int
+
+    func init(ok: bool, provider: str, modelId: str, wireModel: str, text: str, status: int, error: str, transport: str, elapsedMs: int) {
+        this.ok = ok
+        this.provider = provider
+        this.modelId = modelId
+        this.wireModel = wireModel
+        this.text = text
+        this.status = status
+        this.error = error
+        this.transport = transport
+        this.elapsedMs = elapsedMs
+    }
+}
+
+func agentAllModels() -> List<ModelSpec> {
+    return [
+        # Local Ollama models (zero API key, open weights)
+        ModelSpec("gemma3:1b", "Gemma 3 1B", AgentProviderKind.Ollama, "Google", 815, "Gemma Terms (Open Weights)", "Lightweight 1B open-weights model from Google with fast local inference.", false, "", 32768, true),
+        ModelSpec("gemma3:4b", "Gemma 3 4B", AgentProviderKind.Ollama, "Google", 3300, "Gemma Terms (Open Weights)", "Balanced 4B local model for terminal planning and code inspection.", false, "", 131072, true),
+        ModelSpec("phi4-mini", "Phi-4 Mini", AgentProviderKind.Ollama, "Microsoft", 2400, "MIT", "MIT-licensed compact reasoning model suited for shell command planning.", false, "", 131072, true),
+        ModelSpec("llama3.2:1b", "Llama 3.2 1B", AgentProviderKind.Ollama, "Meta", 1300, "Llama 3.2 Community", "Compact 1B multilingual model with wide Ollama and llama.cpp support.", false, "", 131072, true),
+        ModelSpec("llama3.2:3b", "Llama 3.2 3B", AgentProviderKind.Ollama, "Meta", 2000, "Llama 3.2 Community", "3B multilingual model for shell automation and Korean/English prompts.", false, "", 131072, true),
+        ModelSpec("qwen2.5-coder:7b", "Qwen 2.5 Coder 7B", AgentProviderKind.Ollama, "Alibaba", 4700, "Apache-2.0", "Coding-focused local model with strong tool JSON adherence.", false, "", 32768, true),
+
+        # OpenAI models
+        ModelSpec("gpt-4.1", "GPT-4.1", AgentProviderKind.OpenAI, "OpenAI", 0, "Commercial API", "High-precision OpenAI coding and terminal automation model.", true, "OPENAI_API_KEY", 1047576, true),
+        ModelSpec("gpt-4.1-mini", "GPT-4.1 Mini", AgentProviderKind.OpenAI, "OpenAI", 0, "Commercial API", "Fast, low-cost OpenAI model for interactive terminal workflows.", true, "OPENAI_API_KEY", 1047576, true),
+        ModelSpec("gpt-4o", "GPT-4o", AgentProviderKind.OpenAI, "OpenAI", 0, "Commercial API", "Multimodal OpenAI flagship model.", true, "OPENAI_API_KEY", 128000, true),
+        ModelSpec("gpt-4o-mini", "GPT-4o Mini", AgentProviderKind.OpenAI, "OpenAI", 0, "Commercial API", "Lightweight OpenAI model for quick shell tasks.", true, "OPENAI_API_KEY", 128000, true),
+        ModelSpec("o3-mini", "o3-mini", AgentProviderKind.OpenAI, "OpenAI", 0, "Commercial API", "Reasoning-focused OpenAI model for debugging and refactoring.", true, "OPENAI_API_KEY", 200000, true),
+        ModelSpec("o4-mini", "o4-mini", AgentProviderKind.OpenAI, "OpenAI", 0, "Commercial API", "Fast OpenAI reasoning model with tool planning.", true, "OPENAI_API_KEY", 200000, true),
+
+        # Anthropic Claude models
+        ModelSpec("claude-opus-4-1", "Claude Opus 4.1", AgentProviderKind.Anthropic, "Anthropic", 0, "Commercial API", "Flagship Anthropic Claude model for complex multi-step engineering.", true, "ANTHROPIC_API_KEY", 200000, true),
+        ModelSpec("claude-sonnet-4-5", "Claude Sonnet 4.5", AgentProviderKind.Anthropic, "Anthropic", 0, "Commercial API", "Balanced high-speed Anthropic coding and terminal agent model.", true, "ANTHROPIC_API_KEY", 200000, true),
+        ModelSpec("claude-3-7-sonnet-latest", "Claude 3.7 Sonnet", AgentProviderKind.Anthropic, "Anthropic", 0, "Commercial API", "Anthropic Claude 3.7 Sonnet model.", true, "ANTHROPIC_API_KEY", 200000, true),
+        ModelSpec("claude-3-5-haiku-latest", "Claude 3.5 Haiku", AgentProviderKind.Anthropic, "Anthropic", 0, "Commercial API", "Low-latency Anthropic Claude Haiku model.", true, "ANTHROPIC_API_KEY", 200000, true),
+
+        # Google Gemini models
+        ModelSpec("gemini-2.5-pro", "Gemini 2.5 Pro", AgentProviderKind.Gemini, "Google", 0, "Commercial API", "Google Gemini 2.5 Pro reasoning and coding model.", true, "GEMINI_API_KEY", 1048576, true),
+        ModelSpec("gemini-2.5-flash", "Gemini 2.5 Flash", AgentProviderKind.Gemini, "Google", 0, "Commercial API", "Fast Google Gemini 2.5 Flash model for terminal tasks.", true, "GEMINI_API_KEY", 1048576, true),
+        ModelSpec("gemini-2.0-flash", "Gemini 2.0 Flash", AgentProviderKind.Gemini, "Google", 0, "Commercial API", "Low-latency Google Gemini 2.0 Flash model.", true, "GEMINI_API_KEY", 1048576, true),
+
+        # Standalone deterministic harness (no external LLM)
+        ModelSpec("harness:local", "Standalone Agent Harness", AgentProviderKind.Harness, "upterm", 0, "Apache-2.0", "Deterministic local agent harness requiring zero external LLM or API key.", false, "", 65536, true)
+    ]
+}
+
+func defaultModelForProvider(provider: str) -> str {
+    p = provider.trim().toLower()
+    if p == AgentProviderKind.OpenAI { return "gpt-4.1-mini" }
+    if p == AgentProviderKind.Anthropic { return "claude-sonnet-4-5" }
+    if p == AgentProviderKind.Gemini { return "gemini-2.5-flash" }
+    if p == AgentProviderKind.Harness { return "harness:local" }
+    return "gemma3:1b"
+}
+
+func resolveProviderForModel(modelId: str) -> str {
+    m = modelId.trim()
+    low = m.toLower()
+    if low == "harness" || low.startsWith("harness:") { return AgentProviderKind.Harness }
+    if low.startsWith("openai:") { return AgentProviderKind.OpenAI }
+    if low.startsWith("anthropic:") { return AgentProviderKind.Anthropic }
+    if low.startsWith("gemini:") || low.startsWith("google:") { return AgentProviderKind.Gemini }
+    if low.startsWith("ollama:") { return AgentProviderKind.Ollama }
+
+    catalog = agentAllModels()
+    for i in range(len(catalog)) {
+        if catalog[i].id.toLower() == low {
+            return catalog[i].provider
+        }
+    }
+    if low.startsWith("gpt-") || low.startsWith("o1-") || low.startsWith("o3-") || low.startsWith("o4-") || low == "o1" || low == "o3" {
+        return AgentProviderKind.OpenAI
+    }
+    if low.startsWith("claude-") {
+        return AgentProviderKind.Anthropic
+    }
+    if low.startsWith("gemini-") {
+        return AgentProviderKind.Gemini
+    }
+    return AgentProviderKind.Ollama
+}
+
+func stripProviderPrefix(modelId: str) -> str {
+    m = modelId.trim()
+    low = m.toLower()
+    if low.startsWith("openai:") { return m.slice(7, len(m)).trim() }
+    if low.startsWith("anthropic:") { return m.slice(10, len(m)).trim() }
+    if low.startsWith("gemini:") { return m.slice(7, len(m)).trim() }
+    if low.startsWith("google:") { return m.slice(7, len(m)).trim() }
+    if low.startsWith("ollama:") { return m.slice(7, len(m)).trim() }
+    if low.startsWith("harness:") { return m.slice(8, len(m)).trim() }
+    return m
+}
+
+func isRecognizedModelId(modelId: str) -> bool {
+    m = modelId.trim()
+    if m == "" { return false }
+    low = m.toLower()
+    if low == "harness" || low.startsWith("harness:") { return true }
+    if low.startsWith("ollama:") || low.startsWith("openai:") || low.startsWith("anthropic:") || low.startsWith("gemini:") || low.startsWith("google:") {
+        return stripProviderPrefix(m) != ""
+    }
+    catalog = agentAllModels()
+    for i in range(len(catalog)) {
+        if catalog[i].id.toLower() == low { return true }
+    }
+    return false
+}
+
+func parseHttpUrl(rawUrl: str) -> ParsedUrl {
+    u = rawUrl.trim()
+    scheme = ""
+    rest = ""
+    if u.startsWith("http://") {
+        scheme = "http"
+        rest = u.slice(7, len(u))
+    } else if u.startsWith("https://") {
+        scheme = "https"
+        rest = u.slice(8, len(u))
+    } else {
+        return ParsedUrl(false, "", "", 0, "/")
+    }
+    slash = rest.indexOf("/")
+    authority = rest
+    reqPath = "/"
+    if slash >= 0 {
+        authority = rest.slice(0, slash)
+        reqPath = rest.slice(slash, len(rest))
+    }
+    if authority == "" {
+        return ParsedUrl(false, "", "", 0, "/")
+    }
+    host = authority
+    port = 80
+    if scheme == "https" { port = 443 }
+    colon = authority.indexOf(":")
+    if colon >= 0 {
+        host = authority.slice(0, colon)
+        pStr = authority.slice(colon + 1, len(authority))
+        pNum = pStr.toInt()
+        if pNum > 0 && pNum <= 65535 { port = pNum }
+    }
+    if host == "" {
+        return ParsedUrl(false, "", "", 0, "/")
+    }
+    return ParsedUrl(true, scheme, host, port, reqPath)
+}
+
+func trimTrailingSlash(url: str) -> str {
+    u = url.trim()
+    endIdx = len(u)
+    while endIdx > 1 && u.byteAt(endIdx - 1) == 47 {
+        endIdx -= 1
+    }
+    if endIdx < len(u) { return u.readN(0, endIdx).toStr() }
+    return u
+}
+
+func indexOfFrom(s: str, needle: str, startPos: int) -> int {
+    n = len(s)
+    if startPos < 0 || startPos >= n { return -1 }
+    sub = s.readN(startPos, n - startPos).toStr()
+    rel = sub.indexOf(needle)
+    if rel < 0 { return -1 }
+    return startPos + rel
+}
+
+func decodeChunkedBody(raw: str) -> str {
+    sb = StrBuf()
+    pos = 0
+    n = len(raw)
+    while pos < n {
+        eol = indexOfFrom(raw, "\r\n", pos)
+        if eol < pos { break }
+        hexStr = raw.readN(pos, eol - pos).toStr().trim()
+        semi = hexStr.indexOf(";")
+        if semi >= 0 { hexStr = hexStr.readN(0, semi).toStr().trim() }
+        chunkLen = 0
+        for i in range(len(hexStr)) {
+            b = hexStr.byteAt(i)
+            d = -1
+            if b >= 48 && b <= 57 { d = b - 48 }
+            else if b >= 97 && b <= 102 { d = b - 87 }
+            else if b >= 65 && b <= 70 { d = b - 55 }
+            if d < 0 { break }
+            chunkLen = chunkLen * 16 + d
+        }
+        pos = eol + 2
+        if chunkLen <= 0 { break }
+        endPos = min(n, pos + chunkLen)
+        sb.append(raw.readN(pos, endPos - pos).toStr())
+        pos = endPos + 2
+    }
+    return sb.str()
+}
+
+func httpRequestPlainTcp(method: str, url: ParsedUrl, headers: Map<str, str>, body: str, timeoutMs: int) -> HttpCallResult {
+    fd = net.connect(url.host, url.port)
+    if fd < 0 {
+        return HttpCallResult(false, 0, "", "connection failed to " + url.host + ":" + str(url.port), "tcp")
+    }
+    tmo = clamp(timeoutMs, 500, 60000)
+    net.setTimeout(fd, tmo, tmo)
+
+    req = StrBuf()
+    req.append(method + " " + url.reqPath + " HTTP/1.1\r\n")
+    req.append("Host: " + url.host + ":" + str(url.port) + "\r\n")
+    req.append("Connection: close\r\n")
+    if body != "" || method == "POST" {
+        req.append("Content-Length: " + str(len(body)) + "\r\n")
+    }
+    hKeys = headers.keys()
+    for i in range(len(hKeys)) {
+        k = hKeys[i]
+        req.append(k + ": " + headers[k] + "\r\n")
+    }
+    req.append("\r\n")
+    if body != "" { req.append(body) }
+
+    net.writeAllFd(fd, req.str())
+
+    rawBuf = StrBuf()
+    for iter in range(256) {
+        chunk = net.readFd(fd, 8192)
+        if chunk == "" { break }
+        rawBuf.append(chunk)
+        if rawBuf.len() > 2097152 { break }
+    }
+    net.closeFd(fd)
+
+    raw = rawBuf.str()
+    if raw == "" {
+        return HttpCallResult(false, 0, "", "empty HTTP response from " + url.host + ":" + str(url.port), "tcp")
+    }
+    sep = raw.indexOf("\r\n\r\n")
+    sepLen = 4
+    if sep < 0 {
+        sep = raw.indexOf("\n\n")
+        sepLen = 2
+    }
+    if sep < 0 {
+        return HttpCallResult(false, 0, raw, "malformed HTTP response", "tcp")
+    }
+    headPart = raw.slice(0, sep)
+    respBody = raw.slice(sep + sepLen, len(raw))
+
+    firstEol = headPart.indexOf("\n")
+    statusLine = headPart
+    if firstEol >= 0 { statusLine = headPart.slice(0, firstEol).trim() }
+    parts = statusLine.split(" ")
+    status = 0
+    if len(parts) >= 2 { status = parts[1].trim().toInt() }
+    if headPart.toLower().contains("transfer-encoding: chunked") {
+        respBody = decodeChunkedBody(respBody)
+    }
+    return HttpCallResult(status >= 200 && status < 300, status, respBody, "", "tcp")
+}
+
+func escapeCurlConfigVal(s: str) -> str {
+    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "").replace("\n", "")
+}
+
+func httpRequestViaCurl(method: str, fullUrl: str, headers: Map<str, str>, body: str, timeoutSec: int) -> HttpCallResult {
+    tmpDir = platformTempDir()
+    uniq = str(os.pid()) + "_" + str(time.nowUs())
+    cfgPath = path.join(tmpDir, "upterm_curl_cfg_" + uniq + ".txt")
+    bodyPath = path.join(tmpDir, "upterm_curl_body_" + uniq + ".json")
+    outPath = path.join(tmpDir, "upterm_curl_out_" + uniq + ".txt")
+
+    cfg = StrBuf()
+    cfgHead = """silent
+show-error
+location
+connect-timeout = 5
+max-time = """ + str(clamp(timeoutSec, 2, 120)) + "\n" + "request = \"" + escapeCurlConfigVal(method) + "\"\n" + "url = \"" + escapeCurlConfigVal(fullUrl) + "\"\n" + "output = \"" + escapeCurlConfigVal(outPath) + "\"\n" + "write-out = \"%{http_code}\"\n"
+    cfg.append(cfgHead)
+    hKeys = headers.keys()
+    for i in range(len(hKeys)) {
+        k = hKeys[i]
+        cfg.append("header = \"" + escapeCurlConfigVal(k + ": " + headers[k]) + "\"\n")
+    }
+    if method == "POST" || body != "" {
+        file.writeAll(bodyPath, body)
+        cfg.append("data-binary = \"@" + escapeCurlConfigVal(bodyPath) + "\"\n")
+    }
+    file.writeAll(cfgPath, cfg.str())
+
+    cmd = "curl -K '" + cfgPath.replace("'", "'\\''") + "' 2>/dev/null"
+    if platformCurrentOs() == "windows" {
+        cmd = "curl.exe -K \"" + cfgPath + "\" 2>nul"
+    }
+    codeStr = process.capture(cmd).trim()
+    respBody = ""
+    if file.exists(outPath) {
+        respBody = file.readAll(outPath)
+        try { file.remove(outPath) } catch { pass }
+    }
+    try { file.remove(cfgPath) } catch { pass }
+    if file.exists(bodyPath) {
+        try { file.remove(bodyPath) } catch { pass }
+    }
+
+    status = codeStr.toInt()
+    if status <= 0 {
+        return HttpCallResult(false, 0, respBody, "HTTPS request failed (status=" + codeStr + ")", "curl")
+    }
+    errMsg = ""
+    if status < 200 || status >= 300 {
+        errMsg = "HTTP " + str(status)
+    }
+    return HttpCallResult(status >= 200 && status < 300, status, respBody, errMsg, "curl")
+}
+
+func httpSendRequest(method: str, fullUrl: str, headers: Map<str, str>, body: str, timeoutSec: int) -> HttpCallResult {
+    parsed = parseHttpUrl(fullUrl)
+    if !parsed.valid {
+        return HttpCallResult(false, 0, "", "invalid URL: " + fullUrl, "none")
+    }
+    if parsed.scheme == "http" {
+        return httpRequestPlainTcp(method, parsed, headers, body, timeoutSec * 1000)
+    }
+    return httpRequestViaCurl(method, fullUrl, headers, body, timeoutSec)
+}
+
+func extractJsonObject(rawText: str) -> str {
+    s = rawText.trim()
+    if s == "" { return "" }
+    # Strip markdown ```json ... ``` fences when models wrap JSON
+    if s.contains("```") {
+        f0 = s.indexOf("```")
+        nl = indexOfFrom(s, "\n", f0)
+        if nl >= 0 {
+            f1 = indexOfFrom(s, "```", nl + 1)
+            if f1 > nl {
+                inner = s.readN(nl + 1, f1 - (nl + 1)).toStr().trim()
+                if inner.startsWith("{") { s = inner }
+            }
+        }
+    }
+    start = s.indexOf("{")
+    if start < 0 { return "" }
+    depth = 0
+    inStr = false
+    escaped = false
+    n = len(s)
+    for i in range(start, n) {
+        b = s.byteAt(i)
+        if inStr {
+            if escaped {
+                escaped = false
+            } else if b == 92 {
+                escaped = true
+            } else if b == 34 {
+                inStr = false
+            }
+            continue
+        }
+        if b == 34 {
+            inStr = true
+        } else if b == 123 {
+            depth += 1
+        } else if b == 125 {
+            depth -= 1
+            if depth == 0 {
+                return s.readN(start, i + 1 - start).toStr()
+            }
+        }
+    }
+    return ""
+}
+
+# --- Provider Wire Codecs ---
+
+func buildOllamaChatBody(wireModel: str, systemPrompt: str, userPrompt: str) -> str {
+    msgs = json.array()
+    if systemPrompt != "" {
+        sm = json.object()
+        sm.setStr("role", "system")
+        sm.setStr("content", systemPrompt)
+        msgs.push(sm)
+    }
+    um = json.object()
+    um.setStr("role", "user")
+    um.setStr("content", userPrompt)
+    msgs.push(um)
+
+    body = json.object()
+    body.setStr("model", wireModel)
+    body.set("messages", msgs)
+    body.setBool("stream", false)
+    return body.stringify()
+}
+
+func buildOllamaGenerateBody(wireModel: str, systemPrompt: str, userPrompt: str) -> str {
+    body = json.object()
+    body.setStr("model", wireModel)
+    body.setStr("system", systemPrompt)
+    body.setStr("prompt", userPrompt)
+    body.setBool("stream", false)
+    return body.stringify()
+}
+
+func parseOllamaResponseText(rawBody: str) -> str {
+    doc = json.parse(rawBody)
+    if !doc.isValid() || doc.kind() != "object" { return "" }
+    if doc.has("message") {
+        msg = doc.get("message")
+        if msg.isValid() && msg.has("content") {
+            return msg.get("content").asStr().trim()
+        }
+    }
+    if doc.has("response") {
+        return doc.get("response").asStr().trim()
+    }
+    return ""
+}
+
+func buildOpenAiChatBody(wireModel: str, systemPrompt: str, userPrompt: str) -> str {
+    msgs = json.array()
+    lowM = wireModel.toLower()
+    isReasoning = lowM.startsWith("o1") || lowM.startsWith("o3") || lowM.startsWith("o4")
+    if systemPrompt != "" {
+        sm = json.object()
+        if isReasoning { sm.setStr("role", "developer") } else { sm.setStr("role", "system") }
+        sm.setStr("content", systemPrompt)
+        msgs.push(sm)
+    }
+    um = json.object()
+    um.setStr("role", "user")
+    um.setStr("content", userPrompt)
+    msgs.push(um)
+
+    body = json.object()
+    body.setStr("model", wireModel)
+    body.set("messages", msgs)
+    if isReasoning {
+        body.setInt("max_completion_tokens", 1024)
+    } else {
+        body.setInt("max_tokens", 1024)
+        body.setFloat("temperature", 0.1)
+    }
+    return body.stringify()
+}
+
+func parseOpenAiResponseText(rawBody: str) -> str {
+    doc = json.parse(rawBody)
+    if !doc.isValid() || doc.kind() != "object" { return "" }
+    if doc.has("choices") {
+        ch = doc.get("choices")
+        if ch.len() > 0 {
+            c0 = ch.at(0)
+            if c0.has("message") {
+                m = c0.get("message")
+                if m.has("content") { return m.get("content").asStr().trim() }
+            }
+            if c0.has("text") { return c0.get("text").asStr().trim() }
+        }
+    }
+    if doc.has("output_text") { return doc.get("output_text").asStr().trim() }
+    return ""
+}
+
+func buildAnthropicMessagesBody(wireModel: str, systemPrompt: str, userPrompt: str) -> str {
+    msgs = json.array()
+    um = json.object()
+    um.setStr("role", "user")
+    um.setStr("content", userPrompt)
+    msgs.push(um)
+
+    body = json.object()
+    body.setStr("model", wireModel)
+    body.setInt("max_tokens", 1024)
+    if systemPrompt != "" { body.setStr("system", systemPrompt) }
+    body.set("messages", msgs)
+    return body.stringify()
+}
+
+func parseAnthropicResponseText(rawBody: str) -> str {
+    doc = json.parse(rawBody)
+    if !doc.isValid() || doc.kind() != "object" { return "" }
+    if doc.has("content") {
+        arr = doc.get("content")
+        sb = StrBuf()
+        for i in range(arr.len()) {
+            blk = arr.at(i)
+            if blk.has("text") {
+                if sb.len() > 0 { sb.append("\n") }
+                sb.append(blk.get("text").asStr())
+            }
+        }
+        return sb.str().trim()
+    }
+    return ""
+}
+
+func buildGeminiGenerateBody(systemPrompt: str, userPrompt: str) -> str {
+    body = json.object()
+    if systemPrompt != "" {
+        sParts = json.array()
+        sp = json.object()
+        sp.setStr("text", systemPrompt)
+        sParts.push(sp)
+        si = json.object()
+        si.set("parts", sParts)
+        body.set("systemInstruction", si)
+    }
+    uParts = json.array()
+    upObj = json.object()
+    upObj.setStr("text", userPrompt)
+    uParts.push(upObj)
+
+    uTurn = json.object()
+    uTurn.setStr("role", "user")
+    uTurn.set("parts", uParts)
+
+    contents = json.array()
+    contents.push(uTurn)
+    body.set("contents", contents)
+
+    gcfg = json.object()
+    gcfg.setInt("maxOutputTokens", 1024)
+    gcfg.setFloat("temperature", 0.1)
+    body.set("generationConfig", gcfg)
+    return body.stringify()
+}
+
+func parseGeminiResponseText(rawBody: str) -> str {
+    doc = json.parse(rawBody)
+    if !doc.isValid() || doc.kind() != "object" { return "" }
+    if doc.has("candidates") {
+        cands = doc.get("candidates")
+        if cands.len() > 0 {
+            c0 = cands.at(0)
+            if c0.has("content") {
+                cnt = c0.get("content")
+                if cnt.has("parts") {
+                    pts = cnt.get("parts")
+                    sb = StrBuf()
+                    for i in range(pts.len()) {
+                        p = pts.at(i)
+                        if p.has("text") {
+                            if sb.len() > 0 { sb.append("\n") }
+                            sb.append(p.get("text").asStr())
+                        }
+                    }
+                    return sb.str().trim()
+                }
+            }
+        }
+    }
+    return ""
+}
+
+func listLiveOllamaModels(baseUrl: str) -> List<str> {
+    out = List<str>()
+    url = trimTrailingSlash(baseUrl) + "/api/tags"
+    hdrs = Map<str, str>()
+    hdrs["Accept"] = "application/json"
+    res = httpSendRequest("GET", url, hdrs, "", 3)
+    if !res.ok { return out }
+    doc = json.parse(res.body)
+    if !doc.isValid() || !doc.has("models") { return out }
+    arr = doc.get("models")
+    for i in range(arr.len()) {
+        m = arr.at(i)
+        if m.has("name") {
+            nm = m.get("name").asStr().trim()
+            if nm != "" { out.push(nm) }
+        }
+    }
+    return out
+}
+
+func invokeModelCompletion(modelId: str, systemPrompt: str, userPrompt: str, cfg: ProviderEndpointConfig) -> ProviderCallResult {
+    t0 = time.nowMs()
+    prov = resolveProviderForModel(modelId)
+    wire = stripProviderPrefix(modelId)
+
+    if prov == AgentProviderKind.Harness {
+        return ProviderCallResult(false, prov, modelId, wire, "", 0, "harness provider runs deterministically without external HTTP LLM", "local", max(0, time.nowMs() - t0))
+    }
+
+    if prov == AgentProviderKind.Ollama {
+        base = trimTrailingSlash(cfg.ollamaBaseUrl)
+        hdrs = Map<str, str>()
+        hdrs["Content-Type"] = "application/json"
+        hdrs["Accept"] = "application/json"
+        chatBody = buildOllamaChatBody(wire, systemPrompt, userPrompt)
+        res = httpSendRequest("POST", base + "/api/chat", hdrs, chatBody, cfg.timeoutSec)
+        if res.ok {
+            txt = parseOllamaResponseText(res.body)
+            if txt != "" {
+                return ProviderCallResult(true, prov, modelId, wire, txt, res.status, "", res.transport, max(0, time.nowMs() - t0))
+            }
+        }
+        # Fallback to /api/generate for older Ollama installations
+        genBody = buildOllamaGenerateBody(wire, systemPrompt, userPrompt)
+        res2 = httpSendRequest("POST", base + "/api/generate", hdrs, genBody, cfg.timeoutSec)
+        if res2.ok {
+            txt2 = parseOllamaResponseText(res2.body)
+            if txt2 != "" {
+                return ProviderCallResult(true, prov, modelId, wire, txt2, res2.status, "", res2.transport, max(0, time.nowMs() - t0))
+            }
+        }
+        errMsg = res.error
+        if errMsg == "" { errMsg = res2.error }
+        if errMsg == "" { errMsg = "Ollama returned empty response (status=" + str(res.status) + ")" }
+        return ProviderCallResult(false, prov, modelId, wire, "", res.status, errMsg, res.transport, max(0, time.nowMs() - t0))
+    }
+
+    if prov == AgentProviderKind.OpenAI {
+        apiKey = cfg.resolveApiKey(prov)
+        base = trimTrailingSlash(cfg.openaiBaseUrl)
+        if apiKey == "" && base.startsWith("https://api.openai.com") {
+            return ProviderCallResult(false, prov, modelId, wire, "", 401, "OPENAI_API_KEY is not set", "none", max(0, time.nowMs() - t0))
+        }
+        hdrs = Map<str, str>()
+        hdrs["Content-Type"] = "application/json"
+        hdrs["Accept"] = "application/json"
+        if apiKey != "" { hdrs["Authorization"] = "Bearer " + apiKey }
+        reqBody = buildOpenAiChatBody(wire, systemPrompt, userPrompt)
+        endpoint = base + "/chat/completions"
+        res = httpSendRequest("POST", endpoint, hdrs, reqBody, cfg.timeoutSec)
+        if res.ok {
+            txt = parseOpenAiResponseText(res.body)
+            if txt != "" {
+                return ProviderCallResult(true, prov, modelId, wire, txt, res.status, "", res.transport, max(0, time.nowMs() - t0))
+            }
+        }
+        errMsg = res.error
+        if errMsg == "" { errMsg = "OpenAI returned empty content (status=" + str(res.status) + ")" }
+        return ProviderCallResult(false, prov, modelId, wire, "", res.status, errMsg, res.transport, max(0, time.nowMs() - t0))
+    }
+
+    if prov == AgentProviderKind.Anthropic {
+        apiKey = cfg.resolveApiKey(prov)
+        base = trimTrailingSlash(cfg.anthropicBaseUrl)
+        if apiKey == "" && base.startsWith("https://api.anthropic.com") {
+            return ProviderCallResult(false, prov, modelId, wire, "", 401, "ANTHROPIC_API_KEY is not set", "none", max(0, time.nowMs() - t0))
+        }
+        hdrs = Map<str, str>()
+        hdrs["Content-Type"] = "application/json"
+        hdrs["Accept"] = "application/json"
+        hdrs["anthropic-version"] = "2023-06-01"
+        if apiKey != "" { hdrs["x-api-key"] = apiKey }
+        reqBody = buildAnthropicMessagesBody(wire, systemPrompt, userPrompt)
+        endpoint = base + "/v1/messages"
+        if base.endsWith("/v1") { endpoint = base + "/messages" }
+        res = httpSendRequest("POST", endpoint, hdrs, reqBody, cfg.timeoutSec)
+        if res.ok {
+            txt = parseAnthropicResponseText(res.body)
+            if txt != "" {
+                return ProviderCallResult(true, prov, modelId, wire, txt, res.status, "", res.transport, max(0, time.nowMs() - t0))
+            }
+        }
+        errMsg = res.error
+        if errMsg == "" { errMsg = "Anthropic returned empty content (status=" + str(res.status) + ")" }
+        return ProviderCallResult(false, prov, modelId, wire, "", res.status, errMsg, res.transport, max(0, time.nowMs() - t0))
+    }
+
+    if prov == AgentProviderKind.Gemini {
+        apiKey = cfg.resolveApiKey(prov)
+        base = trimTrailingSlash(cfg.geminiBaseUrl)
+        if apiKey == "" && base.startsWith("https://generativelanguage.googleapis.com") {
+            return ProviderCallResult(false, prov, modelId, wire, "", 401, "GEMINI_API_KEY (or GOOGLE_API_KEY) is not set", "none", max(0, time.nowMs() - t0))
+        }
+        hdrs = Map<str, str>()
+        hdrs["Content-Type"] = "application/json"
+        hdrs["Accept"] = "application/json"
+        if apiKey != "" { hdrs["x-goog-api-key"] = apiKey }
+        reqBody = buildGeminiGenerateBody(systemPrompt, userPrompt)
+        endpoint = base + "/v1beta/models/" + wire + ":generateContent"
+        res = httpSendRequest("POST", endpoint, hdrs, reqBody, cfg.timeoutSec)
+        if res.ok {
+            txt = parseGeminiResponseText(res.body)
+            if txt != "" {
+                return ProviderCallResult(true, prov, modelId, wire, txt, res.status, "", res.transport, max(0, time.nowMs() - t0))
+            }
+        }
+        errMsg = res.error
+        if errMsg == "" { errMsg = "Gemini returned empty content (status=" + str(res.status) + ")" }
+        return ProviderCallResult(false, prov, modelId, wire, "", res.status, errMsg, res.transport, max(0, time.nowMs() - t0))
+    }
+
+    return ProviderCallResult(false, prov, modelId, wire, "", 0, "unsupported provider: " + prov, "none", max(0, time.nowMs() - t0))
+}

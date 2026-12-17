@@ -70,7 +70,9 @@ class AtCommandRegistry {
         this.register("attach", "@attach <media-file>", "Attach an image, audio, or video inline", "builtin")
         this.register("ext", "@ext [list|enable|disable]", "Inspect or toggle JS extensions", "builtin")
         this.register("plugin", "@plugin [list|install|remove|scaffold]", "Manage third-party command and extension plugins", "builtin")
-        this.register("agent", "@agent [status|approve|decline|stop|model]", "Control the local lightweight LLM agent", "builtin")
+        this.register("agent", "@agent [status|models|provider|model|harness|verify|approve|decline|stop]", "Control the multi-provider terminal agent and standalone harness", "builtin")
+        this.register("update", "@update [check|skip|dismiss]", "Check for upterm updates or manage the update popup", "builtin")
+        this.register("notify", "@notify [status|on|off|sound on|sound off|min <ms>|test]", "Configure unfocused task-completion notifications and sound", "builtin")
         this.register("help", "@help", "List all built-in and plugin @ commands", "builtin")
     }
 

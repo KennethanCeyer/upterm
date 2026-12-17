@@ -1,4 +1,4 @@
-# upterm/src/agent/llm_agent.up - Local lightweight politically neutral LLM consent, installer, and terminal agent controller
+# upterm/src/agent/llm_agent.up - Multi-provider terminal agent controller (Ollama, OpenAI, Anthropic, Gemini, and Standalone Harness)
 
 import http
 import net
@@ -6,6 +6,8 @@ import json
 import process
 import platformCurrentOs from upkit.platform.platform
 import GuardrailDecision, guardrailEvaluate, guardrailSystemPrompt from agent.guardrail
+import AgentProviderKind, ModelSpec, ProviderEndpointConfig, agentAllModels, defaultModelForProvider, resolveProviderForModel, stripProviderPrefix, isRecognizedModelId, listLiveOllamaModels, invokeModelCompletion from agent.providers
+import AgentHarness, HarnessRunResult, parseModelToolAction from agent.harness
 
 enum AgentConsentStatus {
     NotInstalled = "not-installed"
@@ -75,6 +77,7 @@ func agentNeutralModels() -> List<LocalLlmSpec> {
 
 class LocalLlmAgent {
     consentStatus: str
+    provider: str
     selectedModelId: str
     ollamaHost: str
     ollamaPort: int
@@ -83,9 +86,13 @@ class LocalLlmAgent {
     lastStatusMessage: str
     auditLog: List<str>
     models: List<LocalLlmSpec>
+    allModels: List<ModelSpec>
+    endpointConfig: ProviderEndpointConfig
+    harness: AgentHarness
 
     func init() {
         this.consentStatus = AgentConsentStatus.NotInstalled
+        this.provider = AgentProviderKind.Ollama
         this.selectedModelId = "gemma3:1b"
         this.ollamaHost = "127.0.0.1"
         this.ollamaPort = 11434
@@ -94,23 +101,96 @@ class LocalLlmAgent {
         this.lastStatusMessage = ""
         this.auditLog = List<str>()
         this.models = agentNeutralModels()
+        this.allModels = agentAllModels()
+        this.endpointConfig = ProviderEndpointConfig()
+        this.harness = AgentHarness()
+    }
+
+    func syncOllamaEndpoint() -> nil {
+        if this.ollamaHost != "" && this.ollamaPort > 0 {
+            this.endpointConfig.ollamaBaseUrl = "http://" + this.ollamaHost + ":" + str(this.ollamaPort)
+        }
     }
 
     func selectModel(modelId: str) -> bool {
-        for i in range(len(this.models)) {
-            if this.models[i].id == modelId {
-                this.selectedModelId = modelId
-                return true
+        m = modelId.trim()
+        if !isRecognizedModelId(m) {
+            return false
+        }
+        prov = resolveProviderForModel(m)
+        this.selectedModelId = m
+        this.provider = prov
+        if prov != AgentProviderKind.Ollama {
+            this.consentStatus = AgentConsentStatus.Ready
+        }
+        return true
+    }
+
+    func selectProvider(providerName: str) -> bool {
+        p = providerName.trim().toLower()
+        if p != AgentProviderKind.Ollama && p != AgentProviderKind.OpenAI && p != AgentProviderKind.Anthropic && p != AgentProviderKind.Gemini && p != AgentProviderKind.Harness {
+            return false
+        }
+        this.provider = p
+        this.selectedModelId = defaultModelForProvider(p)
+        if p != AgentProviderKind.Ollama {
+            this.consentStatus = AgentConsentStatus.Ready
+        }
+        return true
+    }
+
+    func modelsForProvider(providerName: str) -> List<ModelSpec> {
+        p = providerName.trim().toLower()
+        out = List<ModelSpec>()
+        for i in range(len(this.allModels)) {
+            if this.allModels[i].provider == p {
+                out.push(this.allModels[i])
             }
         }
-        return false
+        return out
+    }
+
+    func formatModelsStatus() -> str {
+        this.syncOllamaEndpoint()
+        sb = StrBuf()
+        sb.append("Active agent: provider=" + this.provider + " | model=" + this.selectedModelId + " | status=" + this.consentStatus + "\n")
+        provs = [AgentProviderKind.Ollama, AgentProviderKind.OpenAI, AgentProviderKind.Anthropic, AgentProviderKind.Gemini, AgentProviderKind.Harness]
+        for pi in range(len(provs)) {
+            pr = provs[pi]
+            ms = this.modelsForProvider(pr)
+            ids = List<str>()
+            for mi in range(len(ms)) {
+                ids.push(ms[mi].id)
+            }
+            cred = "local"
+            if pr == AgentProviderKind.OpenAI {
+                if this.endpointConfig.resolveApiKey(pr) != "" { cred = "OPENAI_API_KEY=set" } else { cred = "OPENAI_API_KEY=unset" }
+            } else if pr == AgentProviderKind.Anthropic {
+                if this.endpointConfig.resolveApiKey(pr) != "" { cred = "ANTHROPIC_API_KEY=set" } else { cred = "ANTHROPIC_API_KEY=unset" }
+            } else if pr == AgentProviderKind.Gemini {
+                if this.endpointConfig.resolveApiKey(pr) != "" { cred = "GEMINI_API_KEY=set" } else { cred = "GEMINI_API_KEY=unset" }
+            } else if pr == AgentProviderKind.Harness {
+                cred = "standalone-ready"
+            }
+            sb.append("  [" + pr + "] (" + cred + "): " + ids.join(", ") + "\n")
+        }
+        liveTags = listLiveOllamaModels(this.endpointConfig.ollamaBaseUrl)
+        if len(liveTags) > 0 {
+            sb.append("  [ollama-live]: " + liveTags.join(", ") + "\n")
+        }
+        return sb.str().trim()
     }
 
     func detectInstalledRuntime() -> bool {
+        if this.provider != AgentProviderKind.Ollama {
+            this.consentStatus = AgentConsentStatus.Ready
+            return true
+        }
         cmd = "ollama list 2>/dev/null"
         if platformCurrentOs() == "windows" { cmd = "ollama list 2>nul" }
         out = process.capture(cmd)
-        if out != "" && out.contains(this.selectedModelId) {
+        wire = stripProviderPrefix(this.selectedModelId)
+        if out != "" && out.contains(wire) {
             this.consentStatus = AgentConsentStatus.Ready
             return true
         }
@@ -121,6 +201,10 @@ class LocalLlmAgent {
         q = question.trim()
         if q == "" {
             return AgentResponse("empty", "Please enter a question after @. Example: @ list files in current directory", false, this.selectedModelId)
+        }
+        if this.provider != AgentProviderKind.Ollama {
+            this.consentStatus = AgentConsentStatus.Ready
+            return AgentResponse(AgentConsentStatus.Ready, "ready", false, this.selectedModelId)
         }
         if this.consentStatus != AgentConsentStatus.Ready {
             this.detectInstalledRuntime()
@@ -136,11 +220,17 @@ class LocalLlmAgent {
     }
 
     func approveInstall(dryRun: bool) -> AgentResponse {
+        if this.provider != AgentProviderKind.Ollama {
+            this.consentStatus = AgentConsentStatus.Ready
+            this.lastStatusMessage = "Agent (" + this.provider + "/" + this.selectedModelId + ") is ready"
+            return AgentResponse(AgentConsentStatus.Ready, this.lastStatusMessage, false, this.selectedModelId)
+        }
         this.consentStatus = AgentConsentStatus.Installing
         if !dryRun {
-            pullCmd = "ollama pull " + this.selectedModelId + " >/dev/null 2>&1"
+            wire = stripProviderPrefix(this.selectedModelId)
+            pullCmd = "ollama pull " + wire + " >/dev/null 2>&1"
             if platformCurrentOs() == "windows" {
-                pullCmd = "ollama pull " + this.selectedModelId + " >nul 2>&1"
+                pullCmd = "ollama pull " + wire + " >nul 2>&1"
             }
             rc = process.exec(pullCmd)
             if rc != 0 {
@@ -182,7 +272,7 @@ class LocalLlmAgent {
             this.auditLog.push("ALLOWED|run|" + target + "|" + dec.flagContext)
             return AgentStep("run", target, "approved", true, dec.flagContext)
         }
-        if action == "cd" || action == "keybind" || action == "answer" {
+        if action == "cd" || action == "keybind" || action == "answer" || action == "read_file" || action == "list_files" || action == "grep" {
             this.auditLog.push("ALLOWED|" + action + "|" + target)
             return AgentStep(action, target, "approved", true, "agent-" + action)
         }
@@ -190,37 +280,45 @@ class LocalLlmAgent {
         return AgentStep(action, target, "", false, "unsupported agent action")
     }
 
-    func planFromQuestionWithContext(question: str, sessionContext: str, useLiveOllama: bool) -> List<AgentStep> {
+    func runHarness(task: str, cwd: str, sessionContext: str, forceHarnessOnly: bool) -> HarnessRunResult {
+        this.syncOllamaEndpoint()
+        this.beginOperation()
+        res = this.harness.run(task, cwd, sessionContext, this.selectedModelId, this.endpointConfig, forceHarnessOnly)
+        this.endOperation()
+        return res
+    }
+
+    func planFromQuestionWithContext(question: str, sessionContext: str, useLiveModel: bool) -> List<AgentStep> {
         steps = List<AgentStep>()
-        if useLiveOllama {
+        if useLiveModel {
             # Retain net_async.ll @recv declaration when http.post pulls systems_io_net.ll
             net.closeFd(-1)
             fullPrompt = question
             if sessionContext != "" {
                 fullPrompt = "Recent in-memory terminal session timeline (5s time hints):\n" + sessionContext + "\nUser request: " + question
             }
-            body = json.object()
-            body.setStr("model", this.selectedModelId)
-            body.setStr("system", guardrailSystemPrompt())
-            body.setStr("prompt", fullPrompt)
-            body.setBool("stream", false)
-            res = http.post(this.ollamaHost, this.ollamaPort, "/api/generate", body.stringify())
-            if res.status() == 200 {
-                doc = json.parse(res.body())
-                if doc.isValid() && doc.has("response") {
-                    txt = doc.get("response").asStr().trim()
-                    cmdDoc = json.parse(txt)
-                    if cmdDoc.isValid() && cmdDoc.has("action") {
-                        act = cmdDoc.get("action").asStr()
-                        tgt = ""
-                        if cmdDoc.has("command") { tgt = cmdDoc.get("command").asStr() }
-                        else if cmdDoc.has("path") { tgt = cmdDoc.get("path").asStr() }
-                        else if cmdDoc.has("name") { tgt = cmdDoc.get("name").asStr() }
-                        else if cmdDoc.has("text") { tgt = cmdDoc.get("text").asStr() }
-                        steps.push(this.evaluateAction(act, tgt))
+            if this.provider == AgentProviderKind.Ollama {
+                body = json.object()
+                body.setStr("model", stripProviderPrefix(this.selectedModelId))
+                body.setStr("system", guardrailSystemPrompt())
+                body.setStr("prompt", fullPrompt)
+                body.setBool("stream", false)
+                res = http.post(this.ollamaHost, this.ollamaPort, "/api/generate", body.stringify())
+                if res.status() == 200 {
+                    doc = json.parse(res.body())
+                    if doc.isValid() && doc.has("response") {
+                        txt = doc.get("response").asStr().trim()
+                        parsedAct = parseModelToolAction(txt)
+                        steps.push(this.evaluateAction(parsedAct.action, parsedAct.target))
                         return steps
                     }
-                    steps.push(this.evaluateAction("answer", txt))
+                }
+            } else if this.provider != AgentProviderKind.Harness {
+                this.syncOllamaEndpoint()
+                call = invokeModelCompletion(this.selectedModelId, guardrailSystemPrompt(), fullPrompt, this.endpointConfig)
+                if call.ok && call.text != "" {
+                    parsedAct = parseModelToolAction(call.text)
+                    steps.push(this.evaluateAction(parsedAct.action, parsedAct.target))
                     return steps
                 }
             }
@@ -267,7 +365,7 @@ class LocalLlmAgent {
         return steps
     }
 
-    func planFromQuestion(question: str, useLiveOllama: bool) -> List<AgentStep> {
-        return this.planFromQuestionWithContext(question, "", useLiveOllama)
+    func planFromQuestion(question: str, useLiveModel: bool) -> List<AgentStep> {
+        return this.planFromQuestionWithContext(question, "", useLiveModel)
     }
 }

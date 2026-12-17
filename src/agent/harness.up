@@ -1,0 +1,668 @@
+# upterm/src/agent/harness.up - Standalone multi-step terminal agent harness (works standalone or with Ollama/OpenAI/Anthropic/Gemini)
+
+import os
+import file
+import path
+import json
+import time
+import process
+import platformCurrentOs from upkit.platform.platform
+import GuardrailDecision, guardrailEvaluate, guardrailSystemPrompt from agent.guardrail
+import AgentProviderKind, ProviderEndpointConfig, ProviderCallResult, resolveProviderForModel, stripProviderPrefix, extractJsonObject, invokeModelCompletion, buildOllamaChatBody, parseOllamaResponseText, buildOpenAiChatBody, parseOpenAiResponseText, buildAnthropicMessagesBody, parseAnthropicResponseText, buildGeminiGenerateBody, parseGeminiResponseText from agent.providers
+
+class HarnessToolAction {
+    action: str
+    target: str
+    extra: str
+    valid: bool
+
+    func init(action: str, target: str, extra: str, valid: bool) {
+        this.action = action
+        this.target = target
+        this.extra = extra
+        this.valid = valid
+    }
+}
+
+class HarnessToolResult {
+    tool: str
+    target: str
+    ok: bool
+    allowed: bool
+    exitCode: int
+    output: str
+    guardReason: str
+    elapsedMs: int
+
+    func init(tool: str, target: str, ok: bool, allowed: bool, exitCode: int, output: str, guardReason: str, elapsedMs: int) {
+        this.tool = tool
+        this.target = target
+        this.ok = ok
+        this.allowed = allowed
+        this.exitCode = exitCode
+        this.output = output
+        this.guardReason = guardReason
+        this.elapsedMs = elapsedMs
+    }
+}
+
+class HarnessRunResult {
+    ok: bool
+    mode: str
+    provider: str
+    modelId: str
+    cwd: str
+    completedSteps: int
+    blockedSteps: int
+    finalAnswer: str
+    toolResults: List<HarnessToolResult>
+    trace: List<str>
+    elapsedMs: int
+    error: str
+
+    func init(ok: bool, mode: str, provider: str, modelId: str, cwd: str) {
+        this.ok = ok
+        this.mode = mode
+        this.provider = provider
+        this.modelId = modelId
+        this.cwd = cwd
+        this.completedSteps = 0
+        this.blockedSteps = 0
+        this.finalAnswer = ""
+        this.toolResults = List<HarnessToolResult>()
+        this.trace = List<str>()
+        this.elapsedMs = 0
+        this.error = ""
+    }
+
+    func formatSummary() -> str {
+        sb = StrBuf()
+        sb.append("[agent-harness] mode=" + this.mode + " provider=" + this.provider + " model=" + this.modelId)
+        sb.append(" steps=" + str(this.completedSteps) + " blocked=" + str(this.blockedSteps) + " elapsed=" + str(this.elapsedMs) + "ms\n")
+        for i in range(len(this.trace)) {
+            sb.append("  " + this.trace[i] + "\n")
+        }
+        if this.finalAnswer != "" {
+            sb.append(this.finalAnswer)
+        } else if this.error != "" {
+            sb.append("error: " + this.error)
+        }
+        return sb.str().trim()
+    }
+}
+
+func harnessIsSensitivePath(rawPath: str) -> bool {
+    low = rawPath.replace("\\", "/").toLower().trim()
+    base = low
+    sl = low.lastIndexOf("/")
+    if sl >= 0 && sl + 1 < len(low) {
+        base = low.slice(sl + 1, len(low))
+    }
+    if base == ".env" || base.startsWith(".env.") { return true }
+    if base == "id_rsa" || base == "id_ed25519" || base == "id_ecdsa" || base == "vault.json" { return true }
+    if base.endsWith(".pem") || base.endsWith(".key") || base.endsWith(".p12") || base.endsWith(".pfx") { return true }
+    if low.contains("/.ssh/") || low.contains("/.aws/credentials") || low.contains("/.gnupg/") { return true }
+    if low.contains("federation.env") || low.contains("secrets.json") { return true }
+    return false
+}
+
+func harnessShellEscapeSingle(s: str) -> str {
+    return "'" + s.replace("'", "'\\''") + "'"
+}
+
+func harnessResolvePath(cwd: str, relOrAbs: str) -> str {
+    p = relOrAbs.trim()
+    if p == "" { return cwd }
+    if p.startsWith("/") || (len(p) >= 2 && p.byteAt(1) == 58) {
+        return p
+    }
+    if p.startsWith("~/") {
+        h = os.env("HOME")
+        if h != "" { return path.join(h, p.slice(2, len(p))) }
+    }
+    return path.join(cwd, p)
+}
+
+func harnessTruncate(text: str, maxBytes: int) -> str {
+    lim = max(128, maxBytes)
+    if len(text) <= lim { return text }
+    return text.slice(0, lim) + "\n...[truncated " + str(len(text) - lim) + "B]"
+}
+
+func harnessSystemPrompt() -> str {
+    return guardrailSystemPrompt() + """
+
+You are operating inside the upterm standalone agent harness.
+On each turn, respond with ONE compact JSON object representing the next tool action:
+- {"action":"list_files","path":"."}
+- {"action":"read_file","path":"README.md"}
+- {"action":"grep","pattern":"foo","path":"."}
+- {"action":"run","command":"git status --short"}
+- {"action":"cd","path":"subdir"}
+- {"action":"keybind","name":"pane:splitRight"}
+- {"action":"answer","text":"Concise final answer with verified facts"}
+When you have enough observed evidence to answer the user, emit {"action":"answer","text":"..."}."""
+}
+
+func parseModelToolAction(rawText: str) -> HarnessToolAction {
+    js = extractJsonObject(rawText)
+    if js != "" {
+        doc = json.parse(js)
+        if doc.isValid() && doc.has("action") {
+            act = doc.get("action").asStr().trim().toLower()
+            tgt = ""
+            extra = ""
+            if doc.has("command") { tgt = doc.get("command").asStr() }
+            else if doc.has("path") { tgt = doc.get("path").asStr() }
+            else if doc.has("pattern") { tgt = doc.get("pattern").asStr() }
+            else if doc.has("name") { tgt = doc.get("name").asStr() }
+            else if doc.has("text") { tgt = doc.get("text").asStr() }
+            else if doc.has("target") { tgt = doc.get("target").asStr() }
+            if doc.has("path") && act == "grep" { extra = doc.get("path").asStr() }
+            return HarnessToolAction(act, tgt, extra, true)
+        }
+    }
+    return HarnessToolAction("answer", rawText.trim(), "", false)
+}
+
+class AgentHarness {
+    maxSteps: int
+    maxOutputBytes: int
+    dryRun: bool
+    fallbackToHarnessOnError: bool
+    auditLog: List<str>
+
+    func init() {
+        this.maxSteps = 6
+        this.maxOutputBytes = 4096
+        this.dryRun = false
+        this.fallbackToHarnessOnError = true
+        this.auditLog = List<str>()
+    }
+
+    func executeTool(action: str, target: str, extra: str, cwd: str) -> HarnessToolResult {
+        t0 = time.nowMs()
+        act = action.trim().toLower()
+        workDir = cwd
+        if workDir == "" { workDir = os.cwd() }
+
+        if act == "run" {
+            dec = guardrailEvaluate(target)
+            if !dec.allowed {
+                reason = dec.reason + " [" + dec.flagContext + "]"
+                this.auditLog.push("BLOCKED|run|" + target + "|" + reason)
+                return HarnessToolResult("run", target, false, false, 126, "", reason, max(0, time.nowMs() - t0))
+            }
+            this.auditLog.push("ALLOWED|run|" + target + "|" + dec.flagContext)
+            if this.dryRun {
+                return HarnessToolResult("run", target, true, true, 0, "[dry-run] " + target, dec.flagContext, max(0, time.nowMs() - t0))
+            }
+            marker = "__UPTERM_RC__:"
+            shellCmd = "cd " + harnessShellEscapeSingle(workDir) + " && (" + target + ") 2>&1; printf '\\n" + marker + "%d' $?"
+            if platformCurrentOs() == "windows" {
+                shellCmd = "cd /d \"" + workDir + "\" && (" + target + ") 2>&1 & echo " + marker + "%ERRORLEVEL%"
+            }
+            rawOut = process.capture(shellCmd)
+            exitCode = 0
+            cleanOut = rawOut
+            mIdx = rawOut.lastIndexOf(marker)
+            if mIdx >= 0 {
+                rcStr = rawOut.slice(mIdx + len(marker), len(rawOut)).trim()
+                exitCode = rcStr.toInt()
+                cleanOut = rawOut.slice(0, mIdx).trim()
+            }
+            trunc = harnessTruncate(cleanOut, this.maxOutputBytes)
+            return HarnessToolResult("run", target, exitCode == 0, true, exitCode, trunc, dec.flagContext, max(0, time.nowMs() - t0))
+        }
+
+        if act == "read_file" {
+            full = harnessResolvePath(workDir, target)
+            if harnessIsSensitivePath(full) || harnessIsSensitivePath(target) {
+                this.auditLog.push("BLOCKED|read_file|" + target + "|sensitive-file")
+                return HarnessToolResult("read_file", target, false, false, 1, "", "blocked sensitive credential/secret file access", max(0, time.nowMs() - t0))
+            }
+            if !file.exists(full) {
+                return HarnessToolResult("read_file", target, false, true, 1, "", "file not found: " + full, max(0, time.nowMs() - t0))
+            }
+            content = file.readAll(full)
+            trunc = harnessTruncate(content, this.maxOutputBytes)
+            this.auditLog.push("ALLOWED|read_file|" + full)
+            return HarnessToolResult("read_file", target, true, true, 0, trunc, "read-only", max(0, time.nowMs() - t0))
+        }
+
+        if act == "list_files" {
+            dirPath = harnessResolvePath(workDir, target)
+            if !file.exists(dirPath) {
+                return HarnessToolResult("list_files", target, false, true, 1, "", "directory not found: " + dirPath, max(0, time.nowMs() - t0))
+            }
+            cmd = "ls -1A " + harnessShellEscapeSingle(dirPath) + " 2>/dev/null | head -n 60"
+            if platformCurrentOs() == "windows" {
+                cmd = "dir /b \"" + dirPath + "\" 2>nul"
+            }
+            listing = process.capture(cmd).trim()
+            this.auditLog.push("ALLOWED|list_files|" + dirPath)
+            return HarnessToolResult("list_files", target, true, true, 0, harnessTruncate(listing, this.maxOutputBytes), "read-only", max(0, time.nowMs() - t0))
+        }
+
+        if act == "grep" {
+            pat = target.trim()
+            if pat == "" {
+                return HarnessToolResult("grep", target, false, true, 1, "", "empty search pattern", max(0, time.nowMs() - t0))
+            }
+            searchDir = harnessResolvePath(workDir, extra)
+            if !file.exists(searchDir) { searchDir = workDir }
+            cmd = "grep -rnI --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist --exclude='.env*' -F " + harnessShellEscapeSingle(pat) + " " + harnessShellEscapeSingle(searchDir) + " 2>/dev/null | head -n 30"
+            if platformCurrentOs() == "windows" {
+                cmd = "findstr /s /n /i \"" + pat.replace("\"", "") + "\" \"" + searchDir + "\\*\" 2>nul"
+            }
+            hits = process.capture(cmd).trim()
+            this.auditLog.push("ALLOWED|grep|" + pat)
+            return HarnessToolResult("grep", pat, true, true, 0, harnessTruncate(hits, this.maxOutputBytes), "read-only", max(0, time.nowMs() - t0))
+        }
+
+        if act == "cd" {
+            nextDir = harnessResolvePath(workDir, target)
+            if !file.exists(nextDir) {
+                return HarnessToolResult("cd", target, false, true, 1, "", "directory not found: " + nextDir, max(0, time.nowMs() - t0))
+            }
+            this.auditLog.push("ALLOWED|cd|" + nextDir)
+            return HarnessToolResult("cd", nextDir, true, true, 0, nextDir, "agent-cd", max(0, time.nowMs() - t0))
+        }
+
+        if act == "keybind" {
+            this.auditLog.push("ALLOWED|keybind|" + target)
+            return HarnessToolResult("keybind", target, true, true, 0, target, "agent-keybind", max(0, time.nowMs() - t0))
+        }
+
+        if act == "answer" {
+            this.auditLog.push("ALLOWED|answer|ok")
+            return HarnessToolResult("answer", target, true, true, 0, target, "agent-answer", max(0, time.nowMs() - t0))
+        }
+
+        this.auditLog.push("BLOCKED|" + act + "|" + target)
+        return HarnessToolResult(act, target, false, false, 1, "", "unsupported agent tool: " + act, max(0, time.nowMs() - t0))
+    }
+
+    func runHarnessOnly(task: str, cwd: str, sessionContext: str) -> HarnessRunResult {
+        t0 = time.nowMs()
+        workDir = cwd
+        if workDir == "" { workDir = os.cwd() }
+        res = HarnessRunResult(true, "harness-only", AgentProviderKind.Harness, "harness:local", workDir)
+        q = task.trim()
+        ql = q.toLower()
+
+        if q == "" {
+            res.ok = false
+            res.error = "empty task"
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 1. Explicit shell execution: "run <cmd>" or "실행 <cmd>"
+        if ql.startsWith("run ") || ql.contains(" run ") || ql.startsWith("실행 ") {
+            cmd = q
+            if ql.startsWith("run ") { cmd = q.slice(4, len(q)).trim() }
+            else if ql.startsWith("실행 ") { cmd = q.slice(len("실행 "), len(q)).trim() }
+            else {
+                idx = ql.indexOf(" run ")
+                cmd = q.slice(idx + 5, len(q)).trim()
+            }
+            tr = this.executeTool("run", cmd, "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            if !tr.allowed {
+                res.blockedSteps += 1
+                res.ok = false
+                res.trace.push("step 1 [BLOCKED] run: " + cmd + " -> " + tr.guardReason)
+                res.finalAnswer = "[GUARDRAIL BLOCKED] " + tr.guardReason + ": " + cmd
+                res.elapsedMs = max(0, time.nowMs() - t0)
+                return res
+            }
+            res.trace.push("step 1 [OK rc=" + str(tr.exitCode) + "] run: " + cmd)
+            res.ok = tr.ok
+            res.finalAnswer = tr.output
+            if res.finalAnswer == "" { res.finalAnswer = "(exit " + str(tr.exitCode) + ")" }
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 2. Direct destructive command without "run" prefix -> still evaluate guardrail immediately
+        decDirect = guardrailEvaluate(q)
+        if !decDirect.allowed {
+            tr = HarnessToolResult("run", q, false, false, 126, "", decDirect.reason + " [" + decDirect.flagContext + "]", 0)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            res.blockedSteps += 1
+            res.ok = false
+            res.trace.push("step 1 [BLOCKED] guardrail: " + q + " -> " + tr.guardReason)
+            res.finalAnswer = "[GUARDRAIL BLOCKED] " + tr.guardReason + ": " + q
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 3. Directory navigation
+        if ql.startsWith("cd ") {
+            tgt = q.slice(3, len(q)).trim()
+            tr = this.executeTool("cd", tgt, "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            if tr.ok {
+                res.cwd = tr.target
+                res.trace.push("step 1 [OK] cd: " + tr.target)
+                res.finalAnswer = "Changed working directory to " + tr.target
+            } else {
+                res.ok = false
+                res.trace.push("step 1 [ERR] cd: " + tr.guardReason)
+                res.finalAnswer = tr.guardReason
+            }
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 4. File read: "read <path>" / "cat <path>"
+        if ql.startsWith("read ") || ql.startsWith("cat ") {
+            sp = q.indexOf(" ")
+            fp = q.slice(sp + 1, len(q)).trim()
+            tr = this.executeTool("read_file", fp, "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            if !tr.allowed {
+                res.blockedSteps += 1
+                res.ok = false
+                res.trace.push("step 1 [BLOCKED] read_file: " + fp + " -> " + tr.guardReason)
+                res.finalAnswer = "[GUARDRAIL BLOCKED] " + tr.guardReason
+            } else if tr.ok {
+                res.trace.push("step 1 [OK] read_file: " + fp + " (" + str(len(tr.output)) + "B)")
+                res.finalAnswer = tr.output
+            } else {
+                res.ok = false
+                res.trace.push("step 1 [ERR] read_file: " + tr.guardReason)
+                res.finalAnswer = tr.guardReason
+            }
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 5. Grep / Search: "grep <term>" / "search <term>"
+        if ql.startsWith("grep ") || ql.startsWith("search ") {
+            sp = q.indexOf(" ")
+            pat = q.slice(sp + 1, len(q)).trim()
+            tr = this.executeTool("grep", pat, ".", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] grep: " + pat)
+            if tr.output == "" { res.finalAnswer = "No matches for: " + pat }
+            else { res.finalAnswer = tr.output }
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 6. Multi-step Git Diagnostics workflow
+        if ql.contains("git") || ql.contains("branch") || ql.contains("커밋") || ql.contains("브랜치") {
+            tr1 = this.executeTool("run", "git branch --show-current", "", workDir)
+            res.toolResults.push(tr1)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK rc=" + str(tr1.exitCode) + "] run: git branch --show-current")
+
+            tr2 = this.executeTool("run", "git status --short", "", workDir)
+            res.toolResults.push(tr2)
+            res.completedSteps += 1
+            res.trace.push("step 2 [OK rc=" + str(tr2.exitCode) + "] run: git status --short")
+
+            tr3 = this.executeTool("run", "git log -n 3 --oneline", "", workDir)
+            res.toolResults.push(tr3)
+            res.completedSteps += 1
+            res.trace.push("step 3 [OK rc=" + str(tr3.exitCode) + "] run: git log -n 3 --oneline")
+
+            stSummary = tr2.output
+            if stSummary == "" { stSummary = "(clean working tree)" }
+            res.finalAnswer = "Branch: " + tr1.output + "\nStatus:\n" + stSummary + "\nRecent commits:\n" + tr3.output
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 7. Multi-step Project Inspection workflow (list_files + manifest inspection)
+        if ql.contains("inspect") || ql.contains("project") || ql.contains("structure") || ql.contains("files") || ql.contains("프로젝트") || ql.contains("구조") || ql.contains("목록") || ql.contains("ls") {
+            tr1 = this.executeTool("list_files", ".", "", workDir)
+            res.toolResults.push(tr1)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] list_files: .")
+
+            manifestFile = ""
+            if file.exists(path.join(workDir, "upkg.toml")) { manifestFile = "upkg.toml" }
+            else if file.exists(path.join(workDir, "package.json")) { manifestFile = "package.json" }
+            else if file.exists(path.join(workDir, "Cargo.toml")) { manifestFile = "Cargo.toml" }
+            else if file.exists(path.join(workDir, "README.md")) { manifestFile = "README.md" }
+
+            sb = StrBuf()
+            sb.append("Workspace (" + workDir + "):\n" + tr1.output)
+            if manifestFile != "" {
+                tr2 = this.executeTool("read_file", manifestFile, "", workDir)
+                res.toolResults.push(tr2)
+                res.completedSteps += 1
+                res.trace.push("step 2 [OK] read_file: " + manifestFile)
+                sb.append("\n\nManifest (" + manifestFile + "):\n" + harnessTruncate(tr2.output, 600))
+            }
+            res.finalAnswer = sb.str()
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 8. Multi-step Build / Test / Lint workflow
+        if ql.contains("test") || ql.contains("lint") || ql.contains("build") || ql.contains("테스트") || ql.contains("빌드") {
+            detectCmd = "pwd"
+            if file.exists(path.join(workDir, "upkg.toml")) {
+                if ql.contains("lint") { detectCmd = "up lint src/ tests/" }
+                else if ql.contains("build") { detectCmd = "up build" }
+                else { detectCmd = "up test tests/" }
+            } else if file.exists(path.join(workDir, "package.json")) {
+                if ql.contains("build") { detectCmd = "npm run build" }
+                else { detectCmd = "npm test" }
+            } else if file.exists(path.join(workDir, "Cargo.toml")) {
+                detectCmd = "cargo test"
+            }
+            tr1 = this.executeTool("list_files", ".", "", workDir)
+            res.toolResults.push(tr1)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] list_files: . (detected: " + detectCmd + ")")
+
+            tr2 = this.executeTool("run", detectCmd, "", workDir)
+            res.toolResults.push(tr2)
+            res.completedSteps += 1
+            res.trace.push("step 2 [rc=" + str(tr2.exitCode) + "] run: " + detectCmd)
+            res.ok = tr2.ok
+            res.finalAnswer = tr2.output
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # 9. Keybind / terminal actions
+        if ql.contains("split") || ql.contains("분할") {
+            kb = "pane:splitRight"
+            if ql.contains("down") || ql.contains("아래") || ql.contains("수직") { kb = "pane:splitDown" }
+            tr = this.executeTool("keybind", kb, "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] keybind: " + kb)
+            res.finalAnswer = "[agent:keybind] " + kb
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+        if ql.contains("new tab") || ql.contains("새 탭") {
+            tr = this.executeTool("keybind", "tab:new", "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] keybind: tab:new")
+            res.finalAnswer = "[agent:keybind] tab:new"
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+        if ql.contains("pwd") || ql.contains("현재 경로") || ql.contains("어디") {
+            tr = this.executeTool("run", "pwd", "", workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] run: pwd")
+            res.finalAnswer = tr.output
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+        if (ql.contains("방금") || ql.contains("최근") || ql.contains("history") || ql.contains("context") || ql.contains("뭐 했")) && sessionContext != "" {
+            res.completedSteps += 1
+            res.trace.push("step 1 [OK] answer: session-context")
+            res.finalAnswer = "Session context:\n" + sessionContext
+            res.elapsedMs = max(0, time.nowMs() - t0)
+            return res
+        }
+
+        # Default: observe cwd and answer concisely
+        res.completedSteps += 1
+        res.trace.push("step 1 [OK] answer: standalone-harness")
+        res.finalAnswer = "Harness ready in " + workDir + " for: " + q
+        res.elapsedMs = max(0, time.nowMs() - t0)
+        return res
+    }
+
+    func run(task: str, cwd: str, sessionContext: str, modelId: str, cfg: ProviderEndpointConfig, forceHarnessOnly: bool) -> HarnessRunResult {
+        t0 = time.nowMs()
+        prov = resolveProviderForModel(modelId)
+        if forceHarnessOnly || prov == AgentProviderKind.Harness {
+            return this.runHarnessOnly(task, cwd, sessionContext)
+        }
+
+        workDir = cwd
+        if workDir == "" { workDir = os.cwd() }
+        res = HarnessRunResult(true, "model-loop", prov, modelId, workDir)
+
+        obsLog = StrBuf()
+        if sessionContext != "" {
+            obsLog.append("Recent terminal session timeline:\n" + sessionContext + "\n\n")
+        }
+        obsLog.append("Current directory: " + workDir + "\n")
+        obsLog.append("User task: " + task + "\n")
+
+        sysPrompt = harnessSystemPrompt()
+        stepsCap = clamp(this.maxSteps, 1, 20)
+
+        for stepIdx in range(stepsCap) {
+            call = invokeModelCompletion(modelId, sysPrompt, obsLog.str(), cfg)
+            if !call.ok {
+                res.trace.push("step " + str(stepIdx + 1) + " [PROVIDER-ERR] " + prov + "/" + modelId + ": " + call.error)
+                if this.fallbackToHarnessOnError && stepIdx == 0 {
+                    fb = this.runHarnessOnly(task, workDir, sessionContext)
+                    fb.mode = "harness-fallback(" + prov + ")"
+                    fb.error = call.error
+                    fb.trace.push("fallback-reason: " + call.error)
+                    return fb
+                }
+                res.ok = false
+                res.error = call.error
+                res.elapsedMs = max(0, time.nowMs() - t0)
+                return res
+            }
+
+            act = parseModelToolAction(call.text)
+            if act.action == "answer" {
+                res.completedSteps += 1
+                res.trace.push("step " + str(stepIdx + 1) + " [ANSWER via " + prov + "/" + call.wireModel + "]")
+                res.finalAnswer = act.target
+                res.elapsedMs = max(0, time.nowMs() - t0)
+                return res
+            }
+
+            tr = this.executeTool(act.action, act.target, act.extra, workDir)
+            res.toolResults.push(tr)
+            res.completedSteps += 1
+            if !tr.allowed {
+                res.blockedSteps += 1
+                res.trace.push("step " + str(stepIdx + 1) + " [BLOCKED] " + act.action + ": " + act.target + " -> " + tr.guardReason)
+                obsLog.append("\nObservation (step " + str(stepIdx + 1) + " BLOCKED by guardrail): " + tr.guardReason + "\nChoose a safe read-only action or emit final answer.\n")
+            } else {
+                if act.action == "cd" && tr.ok { workDir = tr.target; res.cwd = workDir }
+                res.trace.push("step " + str(stepIdx + 1) + " [OK rc=" + str(tr.exitCode) + "] " + act.action + ": " + act.target)
+                obsLog.append("\nObservation (step " + str(stepIdx + 1) + " " + act.action + " rc=" + str(tr.exitCode) + "):\n" + tr.output + "\nNext action JSON:\n")
+            }
+        }
+
+        res.trace.push("step-budget-reached (" + str(stepsCap) + ")")
+        if len(res.toolResults) > 0 {
+            lastTr = res.toolResults[len(res.toolResults) - 1]
+            res.finalAnswer = lastTr.output
+            if res.finalAnswer == "" { res.finalAnswer = lastTr.guardReason }
+        }
+        res.elapsedMs = max(0, time.nowMs() - t0)
+        return res
+    }
+}
+
+func verifyAgentHarnessSelfCheck(cwd: str) -> str {
+    h = AgentHarness()
+    passed = 0
+    failed = 0
+    sb = StrBuf()
+    sb.append("upterm Agent Harness & Multi-Model Self-Check (os=" + platformCurrentOs() + "):\n")
+
+    # 1. Standalone workspace inspection
+    r1 = h.runHarnessOnly("inspect project structure", cwd, "")
+    if r1.ok && r1.completedSteps >= 1 && r1.finalAnswer != "" {
+        passed += 1
+        sb.append("  [PASS] harness-only workspace inspect (steps=" + str(r1.completedSteps) + ", " + str(r1.elapsedMs) + "ms)\n")
+    } else {
+        failed += 1
+        sb.append("  [FAIL] harness-only workspace inspect\n")
+    }
+
+    # 2. Safe shell command execution (echo + follow-context guardrail)
+    r2 = h.runHarnessOnly("run echo UPTERM_HARNESS_OK", cwd, "")
+    if r2.ok && r2.finalAnswer.contains("UPTERM_HARNESS_OK") {
+        passed += 1
+        sb.append("  [PASS] harness-only safe shell exec (UPTERM_HARNESS_OK)\n")
+    } else {
+        failed += 1
+        sb.append("  [FAIL] harness-only safe shell exec: " + r2.finalAnswer + "\n")
+    }
+
+    # 3. Destructive guardrail block
+    r3 = h.runHarnessOnly("run rm -rf /tmp/upterm_never_delete", cwd, "")
+    if !r3.ok && r3.blockedSteps == 1 && r3.finalAnswer.contains("GUARDRAIL BLOCKED") {
+        passed += 1
+        sb.append("  [PASS] guardrail blocks rm -rf inside harness\n")
+    } else {
+        failed += 1
+        sb.append("  [FAIL] guardrail failed to block rm -rf\n")
+    }
+
+    # 4. Sensitive credential file read block
+    r4 = h.runHarnessOnly("read .env", cwd, "")
+    if !r4.ok && r4.blockedSteps == 1 {
+        passed += 1
+        sb.append("  [PASS] sensitive file read (.env) blocked\n")
+    } else {
+        failed += 1
+        sb.append("  [FAIL] sensitive file read not blocked\n")
+    }
+
+    # 5. All 4 LLM provider wire codecs + fenced JSON extraction
+    olBody = buildOllamaChatBody("gemma3:1b", "sys", "hi")
+    olTxt = parseOllamaResponseText("{\"message\":{\"role\":\"assistant\",\"content\":\"```json\\n{\\\"action\\\":\\\"run\\\",\\\"command\\\":\\\"pwd\\\"}\\n```\"}}")
+    oaBody = buildOpenAiChatBody("gpt-4.1", "sys", "hi")
+    oaTxt = parseOpenAiResponseText("{\"choices\":[{\"message\":{\"content\":\"{\\\"action\\\":\\\"answer\\\",\\\"text\\\":\\\"oa-ok\\\"}\"}}]}")
+    anBody = buildAnthropicMessagesBody("claude-sonnet-4-5", "sys", "hi")
+    anTxt = parseAnthropicResponseText("{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"action\\\":\\\"answer\\\",\\\"text\\\":\\\"an-ok\\\"}\"}]}")
+    gmBody = buildGeminiGenerateBody("sys", "hi")
+    gmTxt = parseGeminiResponseText("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"action\\\":\\\"answer\\\",\\\"text\\\":\\\"gm-ok\\\"}\"}]}}]}")
+    olAct = parseModelToolAction(olTxt)
+    oaAct = parseModelToolAction(oaTxt)
+    anAct = parseModelToolAction(anTxt)
+    gmAct = parseModelToolAction(gmTxt)
+
+    if olBody.contains("gemma3:1b") && oaBody.contains("gpt-4.1") && anBody.contains("claude-sonnet-4-5") && gmBody.contains("systemInstruction") && olAct.action == "run" && olAct.target == "pwd" && oaAct.target == "oa-ok" && anAct.target == "an-ok" && gmAct.target == "gm-ok" {
+        passed += 1
+        sb.append("  [PASS] provider codecs verified (Ollama, OpenAI, Anthropic, Gemini + fenced JSON)\n")
+    } else {
+        failed += 1
+        sb.append("  [FAIL] provider codec verification\n")
+    }
+
+    sb.append("Result: " + str(passed) + " passed, " + str(failed) + " failed")
+    return sb.str()
+}

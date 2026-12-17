@@ -120,6 +120,15 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
 .lightbox.open { display: flex; }
 .lightbox-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; background: var(--bg-subtle); border-bottom: 1px solid var(--border-subtle); }
 .lightbox-stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 24px; }
+.update-popup { position: fixed; right: 16px; bottom: 16px; width: 340px; padding: 14px 16px; border-radius: 10px; background: var(--bg-subtle); border: 1px solid var(--border-focus); display: none; flex-direction: column; gap: 10px; z-index: 9700; }
+.update-popup.open { display: flex; }
+.update-popup-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.update-badge { font-family: var(--font-mono); font-size: 11px; padding: 2px 7px; border-radius: 5px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary); }
+.update-notes { font-size: 12px; color: var(--text-secondary); line-height: 1.45; max-height: 96px; overflow-y: auto; white-space: pre-wrap; }
+.update-actions { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.btn-primary { background: var(--text-primary); color: var(--bg-canvas); border-color: var(--text-primary); }
+.btn-primary:hover { opacity: 0.9; background: var(--text-primary); }
+.chk-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-primary); margin-top: 6px; cursor: pointer; }
 @keyframes upterm-agent-pulse { 0% { opacity: 0.35; } 50% { opacity: 0.95; } 100% { opacity: 0.35; } }
 .upterm-agent-aura { position: fixed; inset: 0; pointer-events: none; z-index: 9500; display: none; background: linear-gradient(to bottom, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px), linear-gradient(to top, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px), linear-gradient(to right, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px), linear-gradient(to left, rgba(59, 130, 246, 0.42), rgba(96, 165, 250, 0) 26px); border: 2px solid rgba(59, 130, 246, 0.55); animation: upterm-agent-pulse 1.6s ease-in-out infinite; }
 .upterm-agent-aura.active { display: block; }
@@ -171,6 +180,12 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
     <input class="ctrl" type="file" id="mediaFile" accept="image/*,audio/*,video/*" />
   </div>
   <div class="drawer-sec">
+    <span class="drawer-lbl">Updates &amp; Notifications</span>
+    <label class="chk-row"><span>Check updates on startup</span><input type="checkbox" id="chkAutoUpdate" checked /></label>
+    <label class="chk-row"><span>Notify when unfocused</span><input type="checkbox" id="chkNotifyComplete" checked /></label>
+    <label class="chk-row"><span>Play notification sound</span><input type="checkbox" id="chkNotifySound" checked /></label>
+  </div>
+  <div class="drawer-sec">
     <span class="drawer-lbl">Shortcuts</span>
     <div class="kbd-list">
       <span>New Tab</span><span class="kbd">Ctrl+T</span>
@@ -194,6 +209,18 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
     </div>
   </div>
   <div class="lightbox-stage" id="lbStage"></div>
+</div>
+<div class="update-popup" id="updatePopup" role="dialog" aria-label="upterm Update Available">
+  <div class="update-popup-hdr">
+    <strong>Update Available</strong>
+    <span class="update-badge" id="updateBadge">v0.1.0</span>
+  </div>
+  <div class="update-notes" id="updateNotes">A newer release of upterm is ready.</div>
+  <div class="update-actions">
+    <button class="btn" id="btnUpdateSkip">Skip</button>
+    <button class="btn" id="btnUpdateLater">Later</button>
+    <button class="btn btn-primary" id="btnUpdateNow">Update Now</button>
+  </div>
 </div>
 <div class="upterm-agent-aura" id="agentAura"></div>
 <script>
@@ -219,10 +246,81 @@ const APP_ICONS = {
 };
 
 const SUSPEND_GRACE_MS = 5000;
+const CURRENT_VERSION = '0.1.0';
+const NOTIFY_MIN_MS = 3000;
 const suspendedStack = [];
 let tabs = [], activeTabId = '', activePaneId = '', seq = 1, lbZoom = 100, currentFontSize = 13;
 let defaultShellId = (SHELLS.find(s => s.isDefault) || SHELLS[0] || { id: 'sh' }).id;
 let agentReady = false, agentOperating = false, pendingQuestion = '', sessionMem = [], memStart = Date.now(), lastBucket = -1;
+let windowFocused = typeof document !== 'undefined' ? document.hasFocus() : true;
+let autoUpdateEnabled = true, notifyOnComplete = true, notifySoundEnabled = true, latestUpdateUrl = '', latestUpdateVer = '';
+
+function compareSemverJs(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+function playCompletionChime() {
+  if (!notifySoundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ac = new AudioCtx();
+    const now = ac.currentTime;
+    const tones = [880, 1174.66];
+    tones.forEach((freq, idx) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.11 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.18);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.2);
+    });
+  } catch (_) {}
+}
+
+function notifyUnfocusedCompletion(title, body) {
+  if (!notifyOnComplete) return;
+  if (windowFocused && document.visibilityState === 'visible') return;
+  playCompletionChime();
+  try {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      new Notification(title, { body: body });
+    }
+  } catch (_) {}
+}
+
+function showUpdatePopup(latestVer, notes, url) {
+  latestUpdateVer = latestVer;
+  latestUpdateUrl = url || 'https://github.com/KennethanCeyer/upterm/releases/latest';
+  document.getElementById('updateBadge').textContent = 'v' + CURRENT_VERSION + ' -> v' + latestVer;
+  document.getElementById('updateNotes').textContent = notes || 'A newer release of upterm is available.';
+  document.getElementById('updatePopup').classList.add('open');
+}
+
+async function checkStartupUpdates() {
+  if (!autoUpdateEnabled) return;
+  try {
+    const skipped = localStorage.getItem('upterm.skippedUpdateVersion') || '';
+    const r = await fetch('https://api.github.com/repos/KennethanCeyer/upterm/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return;
+    const j = await r.json();
+    const tag = String(j.tag_name || '').replace(/^v/i, '');
+    if (tag && tag !== skipped && compareSemverJs(tag, CURRENT_VERSION) > 0) {
+      showUpdatePopup(tag, String(j.body || '').slice(0, 260), j.html_url);
+    }
+  } catch (_) {}
+}
 
 try {
   const savedShell = localStorage.getItem('upterm.defaultShellId');
@@ -591,6 +689,10 @@ function buildPaneElement(tab, pane) {
         appendLine(pane, '> ' + v);
         await handleAtCommand(pane, v);
       } else {
+        pane.cmdText = v.trim();
+        pane.cmdStartMs = Date.now();
+        pane.cmdLastOutMs = 0;
+        pane.cmdPending = pane.cmdText.length > 0;
         await sendPty(pane, v + CR);
       }
     }
@@ -777,16 +879,32 @@ function reopenLastClosed() {
 async function pollPanes() {
   const tab = getActiveTab();
   if (!tab) return;
+  const now = Date.now();
   for (const p of tab.panes) {
     if (p.sid <= 0) continue;
     try {
       const r = await fetch('/api/pty/read?sid=' + p.sid);
       const j = await r.json();
       if (j.data) {
+        p.cmdLastOutMs = now;
+        const hasOscDone = String(j.data).indexOf(ESC + ']133;D') >= 0;
         const clean = stripAnsi(j.data);
         if (clean) {
           appendText(p, clean);
           recordMem('output', clean.trim().slice(0, 200));
+        }
+        if (hasOscDone && p.cmdPending) {
+          const dur = now - (p.cmdStartMs || now);
+          p.cmdPending = false;
+          if (dur >= NOTIFY_MIN_MS) {
+            notifyUnfocusedCompletion('upterm — Task Completed', (p.cmdText || 'Command') + ' (' + (dur / 1000).toFixed(1) + 's)');
+          }
+        }
+      } else if (p.cmdPending && p.cmdLastOutMs > 0 && now - p.cmdLastOutMs >= 1200) {
+        const dur = p.cmdLastOutMs - (p.cmdStartMs || p.cmdLastOutMs);
+        p.cmdPending = false;
+        if (dur >= NOTIFY_MIN_MS) {
+          notifyUnfocusedCompletion('upterm — Task Completed', (p.cmdText || 'Command') + ' (' + (dur / 1000).toFixed(1) + 's)');
         }
       }
     } catch (_) {}
@@ -885,10 +1003,31 @@ async function pollPanes() {
     if (mod && e.shiftKey && k === 'l') { e.preventDefault(); applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'mono-light' : 'mono-dark'); return; }
   });
 
+  window.addEventListener('focus', () => { windowFocused = true; });
+  window.addEventListener('blur', () => { windowFocused = false; });
+  document.addEventListener('visibilitychange', () => { windowFocused = document.visibilityState === 'visible' && document.hasFocus(); });
+
+  const chkAuto = document.getElementById('chkAutoUpdate');
+  const chkNot = document.getElementById('chkNotifyComplete');
+  const chkSnd = document.getElementById('chkNotifySound');
+  if (chkAuto) chkAuto.onchange = () => { autoUpdateEnabled = chkAuto.checked; };
+  if (chkNot) chkNot.onchange = () => { notifyOnComplete = chkNot.checked; };
+  if (chkSnd) chkSnd.onchange = () => { notifySoundEnabled = chkSnd.checked; };
+  document.getElementById('btnUpdateLater').onclick = () => document.getElementById('updatePopup').classList.remove('open');
+  document.getElementById('btnUpdateSkip').onclick = () => {
+    try { if (latestUpdateVer) localStorage.setItem('upterm.skippedUpdateVersion', latestUpdateVer); } catch (_) {}
+    document.getElementById('updatePopup').classList.remove('open');
+  };
+  document.getElementById('btnUpdateNow').onclick = () => {
+    if (latestUpdateUrl) window.open(latestUpdateUrl, '_blank', 'noopener');
+    document.getElementById('updatePopup').classList.remove('open');
+  };
+
   window.addEventListener('beforeunload', () => { purgeAllSuspended(); });
 
   await createTab(defaultShellId);
   setInterval(pollPanes, 90);
+  setTimeout(checkStartupUpdates, 800);
 })();
 </script>
 </body>

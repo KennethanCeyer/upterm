@@ -10,6 +10,11 @@ import UptermApp from app.upterm_app
 import buildDesktopHtml from app.desktop_ui
 import defaultSettingsPath from config.settings
 import guardrailEvaluate from agent.guardrail
+import verifyAgentHarnessSelfCheck from agent.harness
+import uptermCurrentVersion, UpdateChecker from app.updater
+import NotificationDispatcher, TaskCompletionEvent, ChildProcessCompletionTracker, parsePsGrandchildren, isProcessWindowFocused from app.notifier
+import process
+import platformCurrentOs, platformTempDir from upkit.platform.platform
 import createUptermPaneModuleWithHost from module.upstudio_adapter
 
 func resolveAssetDir(exeDir: str, sub: str) -> str {
@@ -114,6 +119,11 @@ func printUptermHelp() -> nil {
     print("  upterm --themes                         List all built-in and .colortheme themes (Brogrammer, Dracula, ...)")
     print("  upterm --load-colortheme <file>         Load and inspect a .colortheme file")
     print("  upterm --at <input>                     Execute @ special command, plugin @cmd, or @ <question> agent flow")
+    print("  upterm --agent-models                   List supported LLM providers, individual models, and live Ollama tags")
+    print("  upterm --agent-run <prompt> [--model m] [--harness-only] [--cwd d]  Run standalone agent harness or model loop")
+    print("  upterm --agent-verify                   Run multi-stage agent harness and provider codec self-verification")
+    print("  upterm --check-update [url]             Check for a newer upterm release immediately")
+    print("  upterm --notify-test                    Test unfocused desktop notification and notification sound")
     print("  upterm --guardrail <shell-cmd>          Test context-aware guardrail (force vs follow/file)")
     print("  upterm --eval-ext <url>                 Run sandboxed .up (upx) & JS extensions (YouTube, JSON, Git)")
     print("  upterm --plugin-scaffold <dir> <id> <c> Generate a starter third-party @command plugin")
@@ -121,6 +131,49 @@ func printUptermHelp() -> nil {
     print("  upterm --module-info                    Print builtin.upterm-pane ModuleBus descriptor for upstudio")
     print("  upterm --module-invoke <c> [p] [a]      Invoke a builtin.upterm-pane ModuleBus command in-process")
     print("  upterm --check-design                   Render Dark/Light/Brogrammer/Agent-Aura UI and audit compliance")
+}
+
+func runStartupUpdateMonitor(autoCheck: bool, repo: str, skippedVer: str) -> str {
+    if !autoCheck || os.env("UPTERM_NO_UPDATE_CHECK") == "1" {
+        return ""
+    }
+    checker = UpdateChecker()
+    info = checker.checkNow(repo, uptermCurrentVersion(), skippedVer, "")
+    if info.updateAvailable {
+        choice = checker.presentNativeUpdatePopup(info)
+        if choice == "skip" {
+            return "skip:" + info.latestVersion
+        }
+        return "notified:" + info.latestVersion
+    }
+    return ""
+}
+
+func runUnfocusedChildWatcher(parentPid: int, enabled: bool, soundOn: bool, soundName: str, minDurationMs: int, stopFilePath: str) -> int {
+    if !enabled || platformCurrentOs() == "windows" { return 0 }
+    disp = NotificationDispatcher()
+    disp.enabled = enabled
+    disp.soundEnabled = soundOn
+    disp.soundName = soundName
+    disp.minDurationMs = minDurationMs
+    tracker = ChildProcessCompletionTracker()
+
+    while !file.exists(stopFilePath) {
+        time.sleepMs(500)
+        if file.exists(stopFilePath) { break }
+        psOut = process.capture("ps -eo pid=,ppid=,comm= 2>/dev/null")
+        active = parsePsGrandchildren(psOut, parentPid)
+        now = time.nowMs()
+        doneEvs = tracker.update(active, now)
+        if len(doneEvs) > 0 {
+            focused = isProcessWindowFocused(parentPid)
+            disp.setWindowFocused(focused)
+            for i in range(len(doneEvs)) {
+                _ = disp.notifyTaskCompleted(doneEvs[i], now)
+            }
+        }
+    }
+    return disp.deliveredCount()
 }
 
 func main() {
@@ -134,6 +187,7 @@ func main() {
         if app.settings.defaultShellId != "" {
             app.shells.setDefault(app.settings.defaultShellId)
         }
+        app.syncSettingsToServices()
     } else {
         app.settings.defaultShellId = app.shells.defaultId
     }
@@ -142,7 +196,7 @@ func main() {
     if len(args) >= 2 {
         cmd = args[1]
         if cmd == "--version" || cmd == "-v" || cmd == "version" {
-            print("upterm 0.1.0")
+            print("upterm " + uptermCurrentVersion())
             app.shutdown()
             return
         }
@@ -181,6 +235,64 @@ func main() {
         if cmd == "--at" && len(args) >= 3 {
             res = app.handleInputLine(args[2], true)
             print(res)
+            app.shutdown()
+            return
+        }
+        if cmd == "--agent-models" {
+            print(app.agent.formatModelsStatus())
+            app.shutdown()
+            return
+        }
+        if cmd == "--agent-verify" {
+            rep = verifyAgentHarnessSelfCheck(os.cwd())
+            print(rep)
+            app.shutdown()
+            if rep.contains("[FAIL]") { os.exit(1) }
+            return
+        }
+        if cmd == "--agent-run" && len(args) >= 3 {
+            prompt = args[2]
+            harnessOnly = false
+            workDir = os.cwd()
+            i = 3
+            while i < len(args) {
+                if args[i] == "--harness-only" {
+                    harnessOnly = true
+                } else if args[i] == "--model" && i + 1 < len(args) {
+                    i += 1
+                    if !app.agent.selectModel(args[i]) {
+                        print("Unknown agent model:", args[i])
+                        app.shutdown()
+                        os.exit(1)
+                    }
+                } else if args[i] == "--cwd" && i + 1 < len(args) {
+                    i += 1
+                    workDir = args[i]
+                }
+                i += 1
+            }
+            hRes = app.agent.runHarness(prompt, workDir, "", harnessOnly)
+            print(hRes.formatSummary())
+            app.shutdown()
+            if !hRes.ok { os.exit(1) }
+            return
+        }
+        if cmd == "--check-update" {
+            ep = ""
+            if len(args) >= 3 { ep = args[2] }
+            uInfo = app.checkUpdatesOnStartup(ep)
+            print(uInfo.summaryLine())
+            if uInfo.updateAvailable && uInfo.releaseNotes != "" {
+                print("Notes:", uInfo.shortNotes(240))
+            }
+            app.shutdown()
+            return
+        }
+        if cmd == "--notify-test" {
+            app.setWindowFocused(false)
+            ev = TaskCompletionEvent("cli", "upterm", "notify-test", 0, 4200, "manual", "Unfocused terminal task completed", true)
+            rec = app.notifier.notifyTaskCompleted(ev, time.nowMs())
+            print("notify-test | delivered=" + str(rec.delivered) + " | sound=" + str(rec.soundPlayed) + " (" + rec.soundName + ") | reason=" + rec.suppressedReason)
             app.shutdown()
             return
         }
@@ -297,7 +409,18 @@ func main() {
         launchCwd = args[1]
     }
     syncNativeAppState(app, launchCwd, cfgPath)
+    updTask = up runStartupUpdateMonitor(app.settings.autoCheckUpdates, app.settings.updateRepo, app.settings.skippedUpdateVersion)
+    stopFile = path.join(platformTempDir(), "upterm_watch_stop_" + str(os.pid()) + "_" + str(time.nowUs()))
+    if file.exists(stopFile) { try { file.remove(stopFile) } catch { pass } }
+    watchTask = up runUnfocusedChildWatcher(os.pid(), app.settings.notifyOnComplete, app.settings.notifySound, app.settings.notifySoundName, app.settings.notifyMinDurationMs, stopFile)
     rc = app.host.appRun("upterm")
+    file.writeAll(stopFile, "1")
+    _ = down watchTask
+    updOutcome = down updTask
+    try { file.remove(stopFile) } catch { pass }
+    if updOutcome.startsWith("skip:") {
+        app.settings.skippedUpdateVersion = updOutcome.slice(5, len(updOutcome))
+    }
     if rc != 0 {
         print("upterm native window unavailable (rc=" + str(rc) + "); run with --help for CLI options")
     } else {

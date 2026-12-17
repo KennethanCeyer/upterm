@@ -1,10 +1,11 @@
-# upterm/src/pty/session.up - Interactive PTY terminal session binding NativeHost, ShellProfile, and VtEmulator
+# upterm/src/pty/session.up - Interactive PTY terminal session binding NativeHost, ShellProfile, VtEmulator, and command completion tracking
 
 import os
 import time
 import NativeHost from upkit.platform.native_host
 import VtEmulator from vt.emulator
 import ShellProfile from shell.profiles
+import TaskCompletionEvent from app.notifier
 
 class TerminalSession {
     id: str
@@ -16,6 +17,11 @@ class TerminalSession {
     suspended: bool
     exitCodeVal: int
     lastOutputAtMs: int
+    activeCommand: str
+    commandRunning: bool
+    commandStartedAtMs: int
+    lastCommandExitCode: int
+    pendingCompletions: List<TaskCompletionEvent>
 
     func init(id: str, profile: ShellProfile, cwd: str, cols: int, rows: int, maxScrollback: int) {
         this.id = id
@@ -30,6 +36,11 @@ class TerminalSession {
         this.suspended = false
         this.exitCodeVal = 0
         this.lastOutputAtMs = 0
+        this.activeCommand = ""
+        this.commandRunning = false
+        this.commandStartedAtMs = 0
+        this.lastCommandExitCode = 0
+        this.pendingCompletions = List<TaskCompletionEvent>()
     }
 
     func start(host: NativeHost) -> bool {
@@ -39,6 +50,15 @@ class TerminalSession {
         this.running = true
         host.ptyResize(sid, this.vt.cols, this.vt.rows)
         return true
+    }
+
+    func markCommandStart(cmd: str, nowMs: int) -> nil {
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        c = cmd.trim()
+        if c != "" { this.activeCommand = c }
+        this.commandRunning = true
+        this.commandStartedAtMs = ts
     }
 
     func sendInput(host: NativeHost, data: str) -> int {
@@ -55,22 +75,69 @@ class TerminalSession {
     }
 
     func sendLine(host: NativeHost, cmd: str) -> int {
+        this.markCommandStart(cmd, time.nowMs())
         if host.nativePlatform() == "windows" {
             return this.sendInput(host, cmd + "\r\n")
         }
         return this.sendInput(host, cmd + "\n")
     }
 
+    func processSignalsAt(nowMs: int) -> nil {
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        cmdSigs = this.vt.drainCommandSignals()
+        for i in range(len(cmdSigs)) {
+            cs = cmdSigs[i]
+            if cs.phase == "C" {
+                this.commandRunning = true
+                if this.commandStartedAtMs <= 0 { this.commandStartedAtMs = ts }
+            } else if cs.phase == "D" {
+                dur = 0
+                if this.commandStartedAtMs > 0 { dur = max(0, ts - this.commandStartedAtMs) }
+                this.lastCommandExitCode = cs.exitCode
+                cmdTxt = this.activeCommand
+                this.commandRunning = false
+                this.commandStartedAtMs = 0
+                this.activeCommand = ""
+                this.pendingCompletions.push(TaskCompletionEvent(this.id, this.vt.title, cmdTxt, cs.exitCode, dur, "osc133", cmdTxt, false))
+            }
+        }
+        notSigs = this.vt.drainNotifySignals()
+        for i in range(len(notSigs)) {
+            ns = notSigs[i]
+            this.pendingCompletions.push(TaskCompletionEvent(this.id, ns.title, this.activeCommand, 0, 0, "osc-notify", ns.body, true))
+        }
+    }
+
+    func drainCompletionEvents() -> List<TaskCompletionEvent> {
+        out = List<TaskCompletionEvent>()
+        for i in range(len(this.pendingCompletions)) {
+            e = this.pendingCompletions[i]
+            out.push(TaskCompletionEvent(e.paneId, e.tabTitle, e.command, e.exitCode, e.durationMs, e.source, e.message, e.forceNotify))
+        }
+        this.pendingCompletions.clear()
+        return out
+    }
+
     func pollOutput(host: NativeHost) -> str {
         if this.suspended || this.ptySid <= 0 { return "" }
+        now = time.nowMs()
         chunk = host.ptyRead(this.ptySid)
         if len(chunk) > 0 {
             this.vt.feed(chunk)
-            this.lastOutputAtMs = time.nowMs()
+            this.lastOutputAtMs = now
         }
+        this.processSignalsAt(now)
         if this.running && !host.ptyIsAlive(this.ptySid) {
             this.running = false
             this.exitCodeVal = host.ptyExitCode(this.ptySid)
+            if this.commandRunning {
+                dur = 0
+                if this.commandStartedAtMs > 0 { dur = max(0, now - this.commandStartedAtMs) }
+                this.pendingCompletions.push(TaskCompletionEvent(this.id, this.vt.title, this.activeCommand, this.exitCodeVal, dur, "pty-exit", this.activeCommand, false))
+                this.commandRunning = false
+                this.commandStartedAtMs = 0
+            }
         }
         return chunk
     }
@@ -89,5 +156,6 @@ class TerminalSession {
         }
         this.running = false
         this.suspended = false
+        this.commandRunning = false
     }
 }

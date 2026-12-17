@@ -1,4 +1,4 @@
-# upterm/src/config/settings.up - Persistent JSON settings, themes, keybindings, and validation
+# upterm/src/config/settings.up - Persistent JSON settings, themes, keybindings, auto-update, completion notifications, and agent model preferences
 
 import file
 import path
@@ -23,6 +23,15 @@ class UptermSettings {
     enableInlineMedia: bool
     enableJsExtensions: bool
     jsEnginePreference: str
+    autoCheckUpdates: bool
+    skippedUpdateVersion: str
+    updateRepo: str
+    notifyOnComplete: bool
+    notifySound: bool
+    notifySoundName: str
+    notifyMinDurationMs: int
+    agentProvider: str
+    agentModel: str
     keybindings: Map<str, str>
     disabledExtensions: List<str>
 
@@ -43,6 +52,15 @@ class UptermSettings {
         this.enableInlineMedia = true
         this.enableJsExtensions = true
         this.jsEnginePreference = "auto"
+        this.autoCheckUpdates = true
+        this.skippedUpdateVersion = ""
+        this.updateRepo = "KennethanCeyer/upterm"
+        this.notifyOnComplete = true
+        this.notifySound = true
+        this.notifySoundName = "Glass"
+        this.notifyMinDurationMs = 3000
+        this.agentProvider = "ollama"
+        this.agentModel = "gemma3:1b"
         this.keybindings = Map<str, str>()
         this.disabledExtensions = List<str>()
     }
@@ -60,6 +78,13 @@ class UptermSettings {
         if this.jsEnginePreference != "auto" && this.jsEnginePreference != "jsc" && this.jsEnginePreference != "v8" {
             this.jsEnginePreference = "auto"
         }
+        if this.updateRepo.trim() == "" { this.updateRepo = "KennethanCeyer/upterm" }
+        if this.notifySoundName.trim() == "" { this.notifySoundName = "Glass" }
+        this.notifyMinDurationMs = clamp(this.notifyMinDurationMs, 0, 300000)
+        if this.agentProvider != "ollama" && this.agentProvider != "openai" && this.agentProvider != "anthropic" && this.agentProvider != "gemini" && this.agentProvider != "harness" {
+            this.agentProvider = "ollama"
+        }
+        if this.agentModel.trim() == "" { this.agentModel = "gemma3:1b" }
     }
 
     func toJsonString() -> str {
@@ -80,6 +105,15 @@ class UptermSettings {
         obj.setBool("enableInlineMedia", this.enableInlineMedia)
         obj.setBool("enableJsExtensions", this.enableJsExtensions)
         obj.setStr("jsEnginePreference", this.jsEnginePreference)
+        obj.setBool("autoCheckUpdates", this.autoCheckUpdates)
+        obj.setStr("skippedUpdateVersion", this.skippedUpdateVersion)
+        obj.setStr("updateRepo", this.updateRepo)
+        obj.setBool("notifyOnComplete", this.notifyOnComplete)
+        obj.setBool("notifySound", this.notifySound)
+        obj.setStr("notifySoundName", this.notifySoundName)
+        obj.setInt("notifyMinDurationMs", this.notifyMinDurationMs)
+        obj.setStr("agentProvider", this.agentProvider)
+        obj.setStr("agentModel", this.agentModel)
         dis = json.array()
         for i in range(len(this.disabledExtensions)) {
             dis.pushStr(this.disabledExtensions[i])
@@ -107,6 +141,15 @@ class UptermSettings {
         if doc.has("enableInlineMedia") { this.enableInlineMedia = doc.get("enableInlineMedia").asBool() }
         if doc.has("enableJsExtensions") { this.enableJsExtensions = doc.get("enableJsExtensions").asBool() }
         if doc.has("jsEnginePreference") { this.jsEnginePreference = doc.get("jsEnginePreference").asStr() }
+        if doc.has("autoCheckUpdates") { this.autoCheckUpdates = doc.get("autoCheckUpdates").asBool() }
+        if doc.has("skippedUpdateVersion") { this.skippedUpdateVersion = doc.get("skippedUpdateVersion").asStr() }
+        if doc.has("updateRepo") { this.updateRepo = doc.get("updateRepo").asStr() }
+        if doc.has("notifyOnComplete") { this.notifyOnComplete = doc.get("notifyOnComplete").asBool() }
+        if doc.has("notifySound") { this.notifySound = doc.get("notifySound").asBool() }
+        if doc.has("notifySoundName") { this.notifySoundName = doc.get("notifySoundName").asStr() }
+        if doc.has("notifyMinDurationMs") { this.notifyMinDurationMs = doc.get("notifyMinDurationMs").asInt() }
+        if doc.has("agentProvider") { this.agentProvider = doc.get("agentProvider").asStr() }
+        if doc.has("agentModel") { this.agentModel = doc.get("agentModel").asStr() }
         if doc.has("disabledExtensions") {
             arr = doc.get("disabledExtensions")
             this.disabledExtensions.clear()

@@ -79,6 +79,30 @@ class OscRichSignal {
     }
 }
 
+class OscCommandSignal {
+    phase: str
+    exitCode: int
+    lineIdx: int
+
+    func init(phase: str, exitCode: int, lineIdx: int) {
+        this.phase = phase
+        this.exitCode = exitCode
+        this.lineIdx = lineIdx
+    }
+}
+
+class OscNotifySignal {
+    title: str
+    body: str
+    lineIdx: int
+
+    func init(title: str, body: str, lineIdx: int) {
+        this.title = title
+        this.body = body
+        this.lineIdx = lineIdx
+    }
+}
+
 func ansiBasicColor(idx: int) -> str {
     match idx {
         0 => return "#18181B"
@@ -139,6 +163,8 @@ class VtEmulator {
     scrollback: List<str>
     mediaSignals: List<OscMediaSignal>
     richSignals: List<OscRichSignal>
+    commandSignals: List<OscCommandSignal>
+    notifySignals: List<OscNotifySignal>
 
     func init(cols: int, rows: int, maxScrollback: int) {
         this.cols = max(10, cols)
@@ -164,6 +190,8 @@ class VtEmulator {
         this.scrollback = List<str>()
         this.mediaSignals = List<OscMediaSignal>()
         this.richSignals = List<OscRichSignal>()
+        this.commandSignals = List<OscCommandSignal>()
+        this.notifySignals = List<OscNotifySignal>()
         for r in range(this.rows) {
             this.screen.push("")
         }
@@ -408,6 +436,35 @@ class VtEmulator {
                 linePos = len(this.scrollback) + this.cursorRow
                 this.mediaSignals.push(OscMediaSignal(name, mime, b64, linePos))
             }
+        } else if code == "133" {
+            # FinalTerm / iTerm2 / VSCode / Ghostty shell integration: A=prompt, B=cmd-input, C=cmd-exec, D[;rc]=cmd-done
+            linePos = len(this.scrollback) + this.cursorRow
+            parts = rest.split(";")
+            phase = ""
+            if len(parts) >= 1 { phase = parts[0].trim().toUpper() }
+            rc = 0
+            if len(parts) >= 2 && parts[1].trim() != "" { rc = parts[1].trim().toInt() }
+            if phase == "A" || phase == "B" || phase == "C" || phase == "D" {
+                this.commandSignals.push(OscCommandSignal(phase, rc, linePos))
+            }
+        } else if code == "9" {
+            # ConEmu / iTerm2 desktop notification (skip 9;4;... progress bars)
+            if !rest.startsWith("4;") && rest.trim() != "" {
+                linePos = len(this.scrollback) + this.cursorRow
+                this.notifySignals.push(OscNotifySignal("upterm", rest.trim(), linePos))
+            }
+        } else if code == "777" && rest.startsWith("notify;") {
+            sub = rest.slice(7, len(rest))
+            s2 = sub.indexOf(";")
+            nTitle = "upterm"
+            nBody = sub.trim()
+            if s2 >= 0 {
+                nTitle = sub.slice(0, s2).trim()
+                nBody = sub.slice(s2 + 1, len(sub)).trim()
+            }
+            if nTitle == "" { nTitle = "upterm" }
+            linePos = len(this.scrollback) + this.cursorRow
+            this.notifySignals.push(OscNotifySignal(nTitle, nBody, linePos))
         } else if code == "7770" || code == "7771" {
             linePos = len(this.scrollback) + this.cursorRow
             this.richSignals.push(OscRichSignal(code, rest, linePos))
@@ -532,6 +589,26 @@ class VtEmulator {
             out.push(OscRichSignal(s.code, s.payload, s.lineIdx))
         }
         this.richSignals.clear()
+        return out
+    }
+
+    func drainCommandSignals() -> List<OscCommandSignal> {
+        out = List<OscCommandSignal>()
+        for i in range(len(this.commandSignals)) {
+            s = this.commandSignals[i]
+            out.push(OscCommandSignal(s.phase, s.exitCode, s.lineIdx))
+        }
+        this.commandSignals.clear()
+        return out
+    }
+
+    func drainNotifySignals() -> List<OscNotifySignal> {
+        out = List<OscNotifySignal>()
+        for i in range(len(this.notifySignals)) {
+            s = this.notifySignals[i]
+            out.push(OscNotifySignal(s.title, s.body, s.lineIdx))
+        }
+        this.notifySignals.clear()
         return out
     }
 }

@@ -1,0 +1,387 @@
+# upterm/src/app/notifier.up - Unfocused window focus monitor, task completion desktop notifications, and notification sound dispatcher
+
+import os
+import file
+import time
+import process
+import platformCurrentOs from upkit.platform.platform
+
+class TaskCompletionEvent {
+    paneId: str
+    tabTitle: str
+    command: str
+    exitCode: int
+    durationMs: int
+    source: str
+    message: str
+    forceNotify: bool
+
+    func init(paneId: str, tabTitle: str, command: str, exitCode: int, durationMs: int, source: str, message: str, forceNotify: bool) {
+        this.paneId = paneId
+        this.tabTitle = tabTitle
+        this.command = command
+        this.exitCode = exitCode
+        this.durationMs = durationMs
+        this.source = source
+        this.message = message
+        this.forceNotify = forceNotify
+    }
+}
+
+class NotificationRecord {
+    title: str
+    subtitle: str
+    body: str
+    delivered: bool
+    soundPlayed: bool
+    soundName: str
+    suppressedReason: str
+    timestampMs: int
+
+    func init(title: str, subtitle: str, body: str, delivered: bool, soundPlayed: bool, soundName: str, suppressedReason: str, timestampMs: int) {
+        this.title = title
+        this.subtitle = subtitle
+        this.body = body
+        this.delivered = delivered
+        this.soundPlayed = soundPlayed
+        this.soundName = soundName
+        this.suppressedReason = suppressedReason
+        this.timestampMs = timestampMs
+    }
+}
+
+func escapeAppleScriptString(s: str) -> str {
+    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", " ").replace("\n", " ").trim()
+}
+
+func escapePosixSingleQuote(s: str) -> str {
+    return "'" + s.replace("'", "'\\''") + "'"
+}
+
+func sanitizeMacSoundName(rawName: str) -> str {
+    n = rawName.trim()
+    allowed = ["Glass", "Ping", "Pop", "Purr", "Hero", "Submarine", "Tink", "Funk", "Basso", "Blow", "Bottle", "Frog", "Morse", "Sosumi"]
+    for i in range(len(allowed)) {
+        if allowed[i].toLower() == n.toLower() {
+            return allowed[i]
+        }
+    }
+    return "Glass"
+}
+
+func formatDurationHuman(durationMs: int) -> str {
+    if durationMs < 1000 {
+        return str(max(0, durationMs)) + "ms"
+    }
+    tenths = (durationMs + 50) // 100
+    whole = tenths // 10
+    frac = tenths % 10
+    if whole >= 60 {
+        mins = whole // 60
+        rem = whole % 60
+        return str(mins) + "m " + str(rem) + "s"
+    }
+    return str(whole) + "." + str(frac) + "s"
+}
+
+func parseLsappinfoPid(raw: str) -> int {
+    # Matches `"pid"=12345` or `pid=12345`
+    idx = raw.indexOf("pid")
+    if idx < 0 { return -1 }
+    tail = raw.slice(idx, len(raw))
+    eq = tail.indexOf("=")
+    if eq < 0 { return -1 }
+    numStr = StrBuf()
+    for i in range(eq + 1, len(tail)) {
+        b = tail.byteAt(i)
+        if b >= 48 && b <= 57 {
+            numStr.appendByte(byte(b))
+        } else if numStr.len() > 0 {
+            break
+        }
+    }
+    if numStr.len() == 0 { return -1 }
+    return numStr.str().toInt()
+}
+
+func buildFocusQueryCommand(targetOs: str) -> str {
+    if targetOs == "macos" {
+        return "lsappinfo info -only pid $(lsappinfo front 2>/dev/null) 2>/dev/null"
+    }
+    if targetOs == "windows" {
+        ps = "Add-Type -Namespace Win -Name Focus -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);'; $p=0; [Win.Focus]::GetWindowThreadProcessId([Win.Focus]::GetForegroundWindow(), [ref]$p) | Out-Null; Write-Output $p"
+        return "powershell -NoProfile -Command \"" + ps + "\" 2>nul"
+    }
+    return "xdotool getactivewindow getwindowpid 2>/dev/null"
+}
+
+func buildDesktopNotifyCommand(targetOs: str, title: str, subtitle: str, body: str) -> str {
+    if targetOs == "macos" {
+        t = escapeAppleScriptString(title)
+        sub = escapeAppleScriptString(subtitle)
+        b = escapeAppleScriptString(body)
+        script = "display notification \"" + b + "\" with title \"" + t + "\""
+        if sub != "" { script = script + " subtitle \"" + sub + "\"" }
+        return "osascript -e " + escapePosixSingleQuote(script) + " >/dev/null 2>&1 &"
+    }
+    if targetOs == "windows" {
+        psTitle = title.replace("'", "''")
+        psBody = (subtitle + " " + body).trim().replace("'", "''")
+        ps = "Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(4000, '" + psTitle + "', '" + psBody + "', [System.Windows.Forms.ToolTipIcon]::Info)"
+        return "powershell -NoProfile -Command \"" + ps + "\" >nul 2>&1"
+    }
+    fullBody = body
+    if subtitle != "" { fullBody = subtitle + " — " + body }
+    return "notify-send -a upterm " + escapePosixSingleQuote(title) + " " + escapePosixSingleQuote(fullBody) + " >/dev/null 2>&1 &"
+}
+
+func buildNotificationSoundCommand(targetOs: str, soundName: str) -> str {
+    if targetOs == "macos" {
+        snd = sanitizeMacSoundName(soundName)
+        aiff = "/System/Library/Sounds/" + snd + ".aiff"
+        if !file.exists(aiff) && file.exists("/System/Library/Sounds/Glass.aiff") { aiff = "/System/Library/Sounds/Glass.aiff" }
+        return "afplay " + escapePosixSingleQuote(aiff) + " >/dev/null 2>&1 &"
+    }
+    if targetOs == "windows" {
+        return "powershell -NoProfile -Command \"[System.Media.SystemSounds]::Asterisk.Play()\" >nul 2>&1"
+    }
+    if file.exists("/usr/share/sounds/freedesktop/stereo/complete.oga") {
+        return "paplay /usr/share/sounds/freedesktop/stereo/complete.oga >/dev/null 2>&1 &"
+    }
+    return "canberra-gtk-play -i complete >/dev/null 2>&1 &"
+}
+
+func isProcessWindowFocused(targetPid: int) -> bool {
+    if targetPid <= 0 { return false }
+    curOs = platformCurrentOs()
+    if curOs == "linux" && os.env("DISPLAY") == "" { return true }
+    out = process.capture(buildFocusQueryCommand(curOs)).trim()
+    frontPid = parseLsappinfoPid(out)
+    if frontPid <= 0 { frontPid = out.toInt() }
+    if frontPid > 0 { return frontPid == targetPid }
+    return true
+}
+
+func sendOsDesktopNotification(title: str, subtitle: str, body: str, dryRun: bool) -> bool {
+    curOs = platformCurrentOs()
+    cmd = buildDesktopNotifyCommand(curOs, title, subtitle, body)
+    if dryRun { return cmd != "" }
+    if curOs == "linux" && process.exec("command -v notify-send >/dev/null 2>&1") != 0 {
+        return false
+    }
+    return process.exec(cmd) == 0
+}
+
+func playNotificationSound(soundName: str, dryRun: bool) -> bool {
+    curOs = platformCurrentOs()
+    cmd = buildNotificationSoundCommand(curOs, soundName)
+    if dryRun { return cmd != "" }
+    if curOs == "macos" {
+        snd = sanitizeMacSoundName(soundName)
+        if !file.exists("/System/Library/Sounds/" + snd + ".aiff") && !file.exists("/System/Library/Sounds/Glass.aiff") {
+            return process.exec("osascript -e 'beep' >/dev/null 2>&1 &") == 0
+        }
+    }
+    if curOs == "linux" {
+        if process.exec("command -v paplay >/dev/null 2>&1") != 0 && process.exec("command -v canberra-gtk-play >/dev/null 2>&1") != 0 {
+            return true
+        }
+    }
+    return process.exec(cmd) == 0
+}
+
+class NotificationDispatcher {
+    enabled: bool
+    soundEnabled: bool
+    soundName: str
+    minDurationMs: int
+    cooldownMs: int
+    windowFocused: bool
+    lastNotifyAtMs: int
+    dryRun: bool
+    history: List<NotificationRecord>
+
+    func init() {
+        this.enabled = true
+        this.soundEnabled = true
+        this.soundName = "Glass"
+        this.minDurationMs = 3000
+        this.cooldownMs = 1500
+        this.windowFocused = true
+        this.lastNotifyAtMs = 0
+        this.dryRun = false
+        this.history = List<NotificationRecord>()
+    }
+
+    func setWindowFocused(focused: bool) -> nil {
+        this.windowFocused = focused
+    }
+
+    func refreshOsFocus(targetPid: int) -> bool {
+        this.windowFocused = isProcessWindowFocused(targetPid)
+        return this.windowFocused
+    }
+
+    func shouldNotify(ev: TaskCompletionEvent, nowMs: int) -> str {
+        if !this.enabled { return "disabled" }
+        if this.windowFocused { return "window-focused" }
+        if !ev.forceNotify && ev.durationMs < this.minDurationMs {
+            return "duration-below-threshold"
+        }
+        if this.lastNotifyAtMs > 0 && nowMs - this.lastNotifyAtMs < this.cooldownMs {
+            return "cooldown"
+        }
+        return ""
+    }
+
+    func notifyTaskCompleted(ev: TaskCompletionEvent, nowMs: int) -> NotificationRecord {
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        snd = sanitizeMacSoundName(this.soundName)
+
+        title = "upterm — Task Completed"
+        if ev.source == "agent" {
+            if ev.exitCode == 0 { title = "upterm Agent — Completed" }
+            else { title = "upterm Agent — Needs Attention" }
+        } else if ev.exitCode != 0 {
+            title = "upterm — Command Failed (exit " + str(ev.exitCode) + ")"
+        }
+
+        subParts = List<str>()
+        if ev.tabTitle != "" { subParts.push(ev.tabTitle) }
+        if ev.durationMs > 0 { subParts.push(formatDurationHuman(ev.durationMs)) }
+        subParts.push("exit " + str(ev.exitCode))
+        subtitle = subParts.join(" · ")
+
+        body = ev.message.trim()
+        if body == "" { body = ev.command.trim() }
+        if body == "" { body = "Background terminal task finished." }
+        if len(body) > 160 { body = body.slice(0, 157) + "..." }
+
+        reason = this.shouldNotify(ev, ts)
+        if reason != "" {
+            rec = NotificationRecord(title, subtitle, body, false, false, snd, reason, ts)
+            this.history.push(rec)
+            return rec
+        }
+
+        delivered = sendOsDesktopNotification(title, subtitle, body, this.dryRun)
+        soundPlayed = false
+        if this.soundEnabled {
+            soundPlayed = playNotificationSound(snd, this.dryRun)
+        }
+        this.lastNotifyAtMs = ts
+        rec = NotificationRecord(title, subtitle, body, delivered, soundPlayed, snd, "", ts)
+        this.history.push(rec)
+        return rec
+    }
+
+    func deliveredCount() -> int {
+        cnt = 0
+        for i in range(len(this.history)) {
+            if this.history[i].delivered { cnt += 1 }
+        }
+        return cnt
+    }
+}
+
+class TrackedChildProc {
+    pid: int
+    comm: str
+    startedAtMs: int
+
+    func init(pid: int, comm: str, startedAtMs: int) {
+        this.pid = pid
+        this.comm = comm
+        this.startedAtMs = startedAtMs
+    }
+}
+
+func parsePsGrandchildren(psOutput: str, rootPid: int) -> Map<str, str> {
+    # Parses `ps -eo pid=,ppid=,comm=` output to find active commands spawned under rootPid's shells
+    shells = Map<str, bool>()
+    pids = List<int>()
+    ppids = List<int>()
+    comms = List<str>()
+
+    lines = psOutput.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i].trim()
+        if ln == "" { continue }
+        # Split into pid, ppid, comm
+        toks = List<str>()
+        cur = StrBuf()
+        for ci in range(len(ln)) {
+            b = ln.byteAt(ci)
+            if b == 32 || b == 9 {
+                if cur.len() > 0 && len(toks) < 2 {
+                    toks.push(cur.str())
+                    cur = StrBuf()
+                } else if len(toks) >= 2 && cur.len() > 0 {
+                    cur.appendByte(byte(b))
+                }
+            } else {
+                cur.appendByte(byte(b))
+            }
+        }
+        if cur.len() > 0 { toks.push(cur.str().trim()) }
+        if len(toks) < 3 { continue }
+        p = toks[0].toInt()
+        pp = toks[1].toInt()
+        cm = toks[2]
+        if p <= 0 { continue }
+        pids.push(p)
+        ppids.push(pp)
+        comms.push(cm)
+        if pp == rootPid {
+            shells[str(p)] = true
+        }
+    }
+
+    activeCmds = Map<str, str>()
+    for i in range(len(pids)) {
+        ppKey = str(ppids[i])
+        if shells.has(ppKey) {
+            cm = comms[i]
+            # Skip our own lightweight helper probes (lsappinfo, ps, afplay, osascript)
+            low = cm.toLower()
+            if low.contains("lsappinfo") || low.contains("osascript") || low.contains("afplay") || low == "ps" {
+                continue
+            }
+            activeCmds[str(pids[i])] = cm
+        }
+    }
+    return activeCmds
+}
+
+class ChildProcessCompletionTracker {
+    tracked: Map<str, TrackedChildProc>
+
+    func init() {
+        this.tracked = Map<str, TrackedChildProc>()
+    }
+
+    func update(activeCmds: Map<str, str>, nowMs: int) -> List<TaskCompletionEvent> {
+        finished = List<TaskCompletionEvent>()
+        # Detect newly finished child commands
+        oldKeys = this.tracked.keys()
+        for i in range(len(oldKeys)) {
+            k = oldKeys[i]
+            if !activeCmds.has(k) {
+                tp = this.tracked[k]
+                dur = max(0, nowMs - tp.startedAtMs)
+                finished.push(TaskCompletionEvent("native-pty", "upterm", tp.comm, 0, dur, "child-proc", tp.comm + " completed", false))
+                this.tracked.delete(k)
+            }
+        }
+        # Track newly started child commands
+        newKeys = activeCmds.keys()
+        for i in range(len(newKeys)) {
+            k = newKeys[i]
+            if !this.tracked.has(k) {
+                this.tracked[k] = TrackedChildProc(k.toInt(), activeCmds[k], nowMs)
+            }
+        }
+        return finished
+    }
+}

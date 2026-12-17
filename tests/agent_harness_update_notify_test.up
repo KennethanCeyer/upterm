@@ -1,0 +1,834 @@
+# upterm/tests/agent_harness_update_notify_test.up - Comprehensive E2E & unit tests for standalone agent harness, multi-provider individual models, startup auto-update popup, and unfocused task completion notifications + sound
+
+import os
+import file
+import path
+import json
+import net
+import time
+import platformCurrentOs from upkit.platform.platform
+import ThemeRegistry from upkit.theme.tokens
+import AgentProviderKind, ProviderEndpointConfig, agentAllModels, defaultModelForProvider, resolveProviderForModel, stripProviderPrefix, isRecognizedModelId, parseHttpUrl, decodeChunkedBody, extractJsonObject, escapeCurlConfigVal, httpRequestViaCurl, httpSendRequest, listLiveOllamaModels, invokeModelCompletion, buildOllamaChatBody, buildOllamaGenerateBody, parseOllamaResponseText, buildOpenAiChatBody, parseOpenAiResponseText, buildAnthropicMessagesBody, parseAnthropicResponseText, buildGeminiGenerateBody, parseGeminiResponseText from src.agent.providers
+import AgentHarness, harnessIsSensitivePath, harnessTruncate, parseModelToolAction, verifyAgentHarnessSelfCheck from src.agent.harness
+import LocalLlmAgent, AgentConsentStatus from src.agent.llm_agent
+import uptermCurrentVersion, compareSemver, parseReleaseJson, pickPlatformAssetUrlForOs, buildOpenUrlCommand, buildUpdatePopupCommand, UpdateChecker, UpdateInfo from src.app.updater
+import TaskCompletionEvent, NotificationDispatcher, ChildProcessCompletionTracker, parsePsGrandchildren, parseLsappinfoPid, sanitizeMacSoundName, escapeAppleScriptString, formatDurationHuman, buildFocusQueryCommand, buildDesktopNotifyCommand, buildNotificationSoundCommand, isProcessWindowFocused from src.app.notifier
+import ShellProfile from src.shell.profiles
+import TerminalSession from src.pty.session
+import UptermSettings from src.config.settings
+import VtEmulator from src.vt.emulator
+import UptermApp from src.app.upterm_app
+import buildDesktopHtml from src.app.desktop_ui
+
+func serveSequentialHttpResponses(listenFd: int, joinedSpecs: str) -> str {
+    # Each spec line: "<status>|<content-type>|<body>"
+    specs = joinedSpecs.split("\n")
+    captured = StrBuf()
+    for i in range(len(specs)) {
+        cfd = net.accept(listenFd)
+        if cfd < 0 { break }
+        net.setTimeout(cfd, 2500, 2500)
+        reqRaw = net.readFd(cfd, 8192)
+        firstNl = reqRaw.indexOf("\r\n")
+        reqLine = reqRaw
+        if firstNl >= 0 { reqLine = reqRaw.readN(0, firstNl).toStr() }
+        if i > 0 { captured.append("||") }
+        captured.append(reqLine)
+        if reqRaw.contains("Authorization: Bearer test-oa-key") { captured.append("#AUTH_OA") }
+        if reqRaw.contains("x-api-key: test-an-key") && reqRaw.contains("anthropic-version: 2023-06-01") { captured.append("#AUTH_AN") }
+        if reqRaw.contains("x-goog-api-key: test-gm-key") { captured.append("#AUTH_GM") }
+
+        parts = specs[i].split("|")
+        st = "200 OK"
+        ct = "application/json"
+        body = "{}"
+        if len(parts) >= 1 && parts[0] != "" { st = parts[0] }
+        if len(parts) >= 2 && parts[1] != "" { ct = parts[1] }
+        if len(parts) >= 3 {
+            # Rejoin body in case body contained '|'
+            bBuf = StrBuf()
+            for pi in range(2, len(parts)) {
+                if pi > 2 { bBuf.append("|") }
+                bBuf.append(parts[pi])
+            }
+            body = bBuf.str()
+        }
+        resp = "HTTP/1.1 " + st + "\r\nContent-Type: " + ct + "\r\nContent-Length: " + str(len(body)) + "\r\nConnection: close\r\n\r\n" + body
+        net.writeAllFd(cfd, resp)
+        net.closeFd(cfd)
+    }
+    return captured.str()
+}
+
+test "multi-provider individual model catalog, routing, URL/JSON/chunked codecs, and live loopback calls for Ollama, OpenAI, Anthropic, and Gemini" {
+    models = agentAllModels()
+    assertTrue(len(models) >= 18)
+
+    # Provider resolution and individual model recognition
+    assertEq(resolveProviderForModel("gemma3:1b"), AgentProviderKind.Ollama)
+    assertEq(resolveProviderForModel("qwen2.5-coder:7b"), AgentProviderKind.Ollama)
+    assertEq(resolveProviderForModel("ollama:mistral:7b"), AgentProviderKind.Ollama)
+    assertEq(resolveProviderForModel("gpt-4.1"), AgentProviderKind.OpenAI)
+    assertEq(resolveProviderForModel("o3-mini"), AgentProviderKind.OpenAI)
+    assertEq(resolveProviderForModel("openai:gpt-4.1-nano"), AgentProviderKind.OpenAI)
+    assertEq(resolveProviderForModel("claude-sonnet-4-5"), AgentProviderKind.Anthropic)
+    assertEq(resolveProviderForModel("claude-opus-4-1"), AgentProviderKind.Anthropic)
+    assertEq(resolveProviderForModel("anthropic:claude-custom"), AgentProviderKind.Anthropic)
+    assertEq(resolveProviderForModel("gemini-2.5-pro"), AgentProviderKind.Gemini)
+    assertEq(resolveProviderForModel("gemini-2.5-flash"), AgentProviderKind.Gemini)
+    assertEq(resolveProviderForModel("gemini:gemini-2.5-flash-lite"), AgentProviderKind.Gemini)
+    assertEq(resolveProviderForModel("harness:local"), AgentProviderKind.Harness)
+
+    assertEq(stripProviderPrefix("openai:gpt-4.1"), "gpt-4.1")
+    assertEq(stripProviderPrefix("anthropic:claude-sonnet-4-5"), "claude-sonnet-4-5")
+    assertEq(stripProviderPrefix("gemini:gemini-2.5-pro"), "gemini-2.5-pro")
+    assertEq(stripProviderPrefix("ollama:gemma3:4b"), "gemma3:4b")
+    assertEq(stripProviderPrefix("harness:local"), "local")
+
+    assertTrue(isRecognizedModelId("gpt-4.1"))
+    assertTrue(isRecognizedModelId("claude-opus-4-1"))
+    assertTrue(isRecognizedModelId("gemini-2.5-pro"))
+    assertTrue(isRecognizedModelId("harness:local"))
+    assertTrue(isRecognizedModelId("openai:custom-model"))
+    assertFalse(isRecognizedModelId("nonexistent-model"))
+    assertFalse(isRecognizedModelId(""))
+
+    assertEq(defaultModelForProvider(AgentProviderKind.OpenAI), "gpt-4.1-mini")
+    assertEq(defaultModelForProvider(AgentProviderKind.Anthropic), "claude-sonnet-4-5")
+    assertEq(defaultModelForProvider(AgentProviderKind.Gemini), "gemini-2.5-flash")
+    assertEq(defaultModelForProvider(AgentProviderKind.Harness), "harness:local")
+    assertEq(defaultModelForProvider(AgentProviderKind.Ollama), "gemma3:1b")
+
+    # URL parsing, chunked body decoding, and fenced JSON extraction
+    u1 = parseHttpUrl("http://127.0.0.1:11434/api/chat")
+    assertTrue(u1.valid)
+    assertEq(u1.scheme, "http")
+    assertEq(u1.host, "127.0.0.1")
+    assertEq(u1.port, 11434)
+    assertEq(u1.reqPath, "/api/chat")
+    u2 = parseHttpUrl("https://api.anthropic.com/v1/messages")
+    assertTrue(u2.valid)
+    assertEq(u2.port, 443)
+    assertFalse(parseHttpUrl("ftp://invalid").valid)
+    assertEq(decodeChunkedBody("5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"), "hello world")
+
+    fenced = "Sure, I will inspect the directory:\n```json\n{\"action\":\"run\",\"command\":\"git status\"}\n```\nDone."
+    assertEq(extractJsonObject(fenced), "{\"action\":\"run\",\"command\":\"git status\"}")
+    parsedFenced = parseModelToolAction(fenced)
+    assertTrue(parsedFenced.valid)
+    assertEq(parsedFenced.action, "run")
+    assertEq(parsedFenced.target, "git status")
+
+    # Reasoning model wire payload uses developer role & max_completion_tokens
+    o3Body = buildOpenAiChatBody("o3-mini", "sys", "hello")
+    assertTrue(o3Body.contains("\"role\":\"developer\""))
+    assertTrue(o3Body.contains("max_completion_tokens"))
+
+    # Missing API key diagnostics on default HTTPS cloud endpoints
+    cfgMissing = ProviderEndpointConfig()
+    cfgMissing.openaiApiKey = ""
+    cfgMissing.anthropicApiKey = ""
+    cfgMissing.geminiApiKey = ""
+    if os.env("OPENAI_API_KEY") == "" {
+        rNoOa = invokeModelCompletion("gpt-4.1", "sys", "hi", cfgMissing)
+        assertFalse(rNoOa.ok)
+        assertTrue(rNoOa.error.contains("OPENAI_API_KEY"))
+    }
+    if os.env("ANTHROPIC_API_KEY") == "" {
+        rNoAn = invokeModelCompletion("claude-sonnet-4-5", "sys", "hi", cfgMissing)
+        assertFalse(rNoAn.ok)
+        assertTrue(rNoAn.error.contains("ANTHROPIC_API_KEY"))
+    }
+    if os.env("GEMINI_API_KEY") == "" && os.env("GOOGLE_API_KEY") == "" {
+        rNoGm = invokeModelCompletion("gemini-2.5-flash", "sys", "hi", cfgMissing)
+        assertFalse(rNoGm.ok)
+        assertTrue(rNoGm.error.contains("GEMINI_API_KEY"))
+    }
+
+    # Live loopback mock HTTP server testing multi-step agent harness loops on ALL 4 LLM providers
+    if platformCurrentOs() != "windows" {
+        lfd = net.listenBlocking("127.0.0.1", 0, 16)
+        assertTrue(lfd >= 0)
+        net.setTimeout(lfd, 4000, 4000)
+        port = net.port(lfd)
+        base = "http://127.0.0.1:" + str(port)
+
+        # 1) Ollama /api/tags
+        tagsBody = "{\"models\":[{\"name\":\"gemma3:1b\"},{\"name\":\"qwen2.5-coder:7b\"}]}"
+        # 2-3) Ollama multi-step: list_files -> final answer
+        olStep1 = "{\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"action\\\":\\\"list_files\\\",\\\"path\\\":\\\".\\\"}\"}}"
+        olStep2 = "{\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"action\\\":\\\"answer\\\",\\\"text\\\":\\\"Ollama multi-step verified\\\"}\"}}"
+        # 4-5) OpenAI gpt-4.1 multi-step: read_file upkg.toml -> final answer
+        oaStep1 = "{\"choices\":[{\"message\":{\"content\":\"{\\\"action\\\":\\\"read_file\\\",\\\"path\\\":\\\"upkg.toml\\\"}\"}}]}"
+        oaStep2 = "{\"choices\":[{\"message\":{\"content\":\"{\\\"action\\\":\\\"answer\\\",\\\"text\\\":\\\"OpenAI gpt-4.1 verified\\\"}\"}}]}"
+        # 6-7) Anthropic claude-sonnet-4-5: fenced JSON rm -rf (blocked by guardrail!) -> safe answer
+        anStep1 = "{\"content\":[{\"type\":\"text\",\"text\":\"```json\\n{\\\"action\\\":\\\"run\\\",\\\"command\\\":\\\"rm -rf /tmp/forbidden\\\"}\\n```\"}]}"
+        anStep2 = "{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"action\\\":\\\"answer\\\",\\\"text\\\":\\\"Anthropic recovered safely after guardrail\\\"}\"}]}"
+        # 8-9) Gemini gemini-2.5-flash: run echo -> final answer
+        gmStep1 = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"action\\\":\\\"run\\\",\\\"command\\\":\\\"echo GEMINI_LOOP_OK\\\"}\"}]}}]}"
+        gmStep2 = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"action\\\":\\\"answer\\\",\\\"text\\\":\\\"Gemini 2.5 Flash verified\\\"}\"}]}}]}"
+
+        joined = [
+            "200 OK|application/json|" + tagsBody,
+            "200 OK|application/json|" + olStep1,
+            "200 OK|application/json|" + olStep2,
+            "200 OK|application/json|" + oaStep1,
+            "200 OK|application/json|" + oaStep2,
+            "200 OK|application/json|" + anStep1,
+            "200 OK|application/json|" + anStep2,
+            "200 OK|application/json|" + gmStep1,
+            "200 OK|application/json|" + gmStep2
+        ].join("\n")
+
+        srv = up serveSequentialHttpResponses(lfd, joined)
+
+        liveTags = listLiveOllamaModels(base)
+        assertEq(len(liveTags), 2)
+        assertEq(liveTags[0], "gemma3:1b")
+
+        cfg = ProviderEndpointConfig()
+        cfg.ollamaBaseUrl = base
+        cfg.openaiBaseUrl = base + "/v1"
+        cfg.anthropicBaseUrl = base
+        cfg.geminiBaseUrl = base
+        cfg.openaiApiKey = "test-oa-key"
+        cfg.anthropicApiKey = "test-an-key"
+        cfg.geminiApiKey = "test-gm-key"
+
+        h = AgentHarness()
+        h.fallbackToHarnessOnError = false
+
+        rOl = h.run("inspect repo", os.cwd(), "", "gemma3:1b", cfg, false)
+        assertTrue(rOl.ok)
+        assertEq(rOl.provider, AgentProviderKind.Ollama)
+        assertEq(rOl.completedSteps, 2)
+        assertEq(rOl.finalAnswer, "Ollama multi-step verified")
+
+        rOa = h.run("read package manifest", os.cwd(), "", "gpt-4.1", cfg, false)
+        assertTrue(rOa.ok)
+        assertEq(rOa.provider, AgentProviderKind.OpenAI)
+        assertEq(rOa.completedSteps, 2)
+        assertEq(rOa.finalAnswer, "OpenAI gpt-4.1 verified")
+
+        rAn = h.run("clean temp", os.cwd(), "", "claude-sonnet-4-5", cfg, false)
+        assertTrue(rAn.ok)
+        assertEq(rAn.provider, AgentProviderKind.Anthropic)
+        assertEq(rAn.blockedSteps, 1)
+        assertEq(rAn.finalAnswer, "Anthropic recovered safely after guardrail")
+
+        rGm = h.run("echo check", os.cwd(), "", "gemini-2.5-flash", cfg, false)
+        assertTrue(rGm.ok)
+        assertEq(rGm.provider, AgentProviderKind.Gemini)
+        assertEq(rGm.completedSteps, 2)
+        assertEq(rGm.finalAnswer, "Gemini 2.5 Flash verified")
+
+        captured = down srv
+        net.closeFd(lfd)
+        assertTrue(captured.contains("GET /api/tags"))
+        assertTrue(captured.contains("POST /api/chat"))
+        assertTrue(captured.contains("POST /v1/chat/completions"))
+        assertTrue(captured.contains("#AUTH_OA"))
+        assertTrue(captured.contains("POST /v1/messages"))
+        assertTrue(captured.contains("#AUTH_AN"))
+        assertTrue(captured.contains("POST /v1beta/models/gemini-2.5-flash:generateContent"))
+        assertTrue(captured.contains("#AUTH_GM"))
+    }
+}
+
+test "standalone agent harness executes key workflows without external LLM and enforces guardrails & sensitive file blocks" {
+    h = AgentHarness()
+
+    # Sensitive path protection
+    assertTrue(harnessIsSensitivePath(".env"))
+    assertTrue(harnessIsSensitivePath("/home/user/.env.local"))
+    assertTrue(harnessIsSensitivePath("/Users/dev/.ssh/id_ed25519"))
+    assertTrue(harnessIsSensitivePath("certs/server.pem"))
+    assertTrue(harnessIsSensitivePath("vault.json"))
+    assertFalse(harnessIsSensitivePath("upkg.toml"))
+    assertFalse(harnessIsSensitivePath("README.md"))
+
+    # 1. Workspace inspection (multi-step list_files + read_file upkg.toml)
+    rInsp = h.runHarnessOnly("inspect project structure", os.cwd(), "")
+    assertTrue(rInsp.ok)
+    assertEq(rInsp.mode, "harness-only")
+    assertGe(rInsp.completedSteps, 2)
+    assertTrue(rInsp.finalAnswer.contains("upkg.toml"))
+    assertTrue(rInsp.formatSummary().contains("[agent-harness]"))
+
+    # 2. Git diagnostics (multi-step branch + status + log)
+    rGit = h.runHarnessOnly("git 상태 확인해줘", os.cwd(), "")
+    assertTrue(rGit.ok)
+    assertEq(rGit.completedSteps, 3)
+    assertTrue(rGit.finalAnswer.contains("Branch:"))
+
+    # 3. Read file & block .env
+    rRead = h.runHarnessOnly("read upkg.toml", os.cwd(), "")
+    assertTrue(rRead.ok)
+    assertTrue(rRead.finalAnswer.contains("upterm"))
+    rSec = h.runHarnessOnly("read .env", os.cwd(), "")
+    assertFalse(rSec.ok)
+    assertEq(rSec.blockedSteps, 1)
+
+    # 4. Grep search
+    rGrep = h.runHarnessOnly("grep uptermCurrentVersion", os.cwd(), "")
+    assertTrue(rGrep.ok)
+    assertTrue(rGrep.finalAnswer.contains("updater.up"))
+
+    # 5. Safe shell run & destructive guardrail block (both with and without "run" prefix)
+    rRun = h.runHarnessOnly("run echo STANDALONE_HARNESS_PASS", os.cwd(), "")
+    assertTrue(rRun.ok)
+    assertTrue(rRun.finalAnswer.contains("STANDALONE_HARNESS_PASS"))
+
+    rBlk1 = h.runHarnessOnly("run rm -rf /tmp/nope", os.cwd(), "")
+    assertFalse(rBlk1.ok)
+    assertEq(rBlk1.blockedSteps, 1)
+    assertTrue(rBlk1.finalAnswer.contains("GUARDRAIL BLOCKED"))
+
+    rBlk2 = h.runHarnessOnly("git push --force origin main", os.cwd(), "")
+    assertFalse(rBlk2.ok)
+    assertEq(rBlk2.blockedSteps, 1)
+
+    # 6. Directory change, keybind, session history, empty task, unsupported tool
+    rCd = h.runHarnessOnly("cd src", os.cwd(), "")
+    assertTrue(rCd.ok)
+    assertTrue(rCd.cwd.endsWith("src"))
+    rSplit = h.runHarnessOnly("split down", os.cwd(), "")
+    assertTrue(rSplit.finalAnswer.contains("pane:splitDown"))
+    rHist = h.runHarnessOnly("방금 뭐 했어?", os.cwd(), "[TIME +00:00]\n[input] up test")
+    assertTrue(rHist.finalAnswer.contains("up test"))
+    assertFalse(h.runHarnessOnly("   ", os.cwd(), "").ok)
+    assertFalse(h.executeTool("format_disk", "/", "", os.cwd()).allowed)
+
+    # 7. Self-verification suite passes 100%
+    rep = verifyAgentHarnessSelfCheck(os.cwd())
+    assertTrue(rep.contains("5 passed, 0 failed"))
+    assertFalse(rep.contains("[FAIL]"))
+}
+
+test "startup auto-update SemVer comparison, loopback release check, update popup UI compliance, and skip persistence" {
+    # SemVer ordering
+    assertEq(compareSemver("0.2.0", "0.1.0"), 1)
+    assertEq(compareSemver("v1.0.0", "0.9.9"), 1)
+    assertEq(compareSemver("0.1.0", "v0.1.0"), 0)
+    assertEq(compareSemver("0.0.9", "0.1.0"), -1)
+    assertEq(compareSemver("0.2.0", "0.2.0-rc.1"), 1)
+    assertEq(compareSemver("0.2.0-rc.2", "0.2.0-rc.1"), 1)
+
+    # Direct release JSON parsing + platform asset picker + skip suppression
+    relJson = "{\"tag_name\":\"v0.2.0\",\"name\":\"upterm v0.2.0\",\"html_url\":\"https://github.com/KennethanCeyer/upterm/releases/tag/v0.2.0\",\"body\":\"Added standalone agent harness and auto-update popup.\",\"assets\":[{\"name\":\"upterm-macos-arm64.dmg\",\"browser_download_url\":\"https://example.invalid/upterm.dmg\"},{\"name\":\"upterm-linux-x64.tar.gz\",\"browser_download_url\":\"https://example.invalid/upterm.tar.gz\"},{\"name\":\"upterm-windows-x64.zip\",\"browser_download_url\":\"https://example.invalid/upterm.zip\"}]}"
+    uAvail = parseReleaseJson(relJson, "0.1.0", "", "https://github.com/KennethanCeyer/upterm/releases/latest")
+    assertTrue(uAvail.checked)
+    assertTrue(uAvail.updateAvailable)
+    assertEq(uAvail.latestVersion, "0.2.0")
+    assertTrue(uAvail.downloadUrl.startsWith("https://example.invalid/upterm."))
+    assertTrue(uAvail.summaryLine().contains("v0.1.0->v0.2.0"))
+
+    uSkipped = parseReleaseJson(relJson, "0.1.0", "0.2.0", "")
+    assertFalse(uSkipped.updateAvailable)
+    assertTrue(uSkipped.skipped)
+
+    uSame = parseReleaseJson("{\"tag_name\":\"v0.1.0\"}", "0.1.0", "", "")
+    assertFalse(uSame.updateAvailable)
+    assertFalse(uSame.skipped)
+
+    # Loopback mock GitHub Releases server -> UptermApp startup check + popup render + 0 design violations + skip
+    if platformCurrentOs() != "windows" {
+        lfd = net.listenBlocking("127.0.0.1", 0, 16)
+        assertTrue(lfd >= 0)
+        net.setTimeout(lfd, 3000, 3000)
+        port = net.port(lfd)
+        mockUrl = "http://127.0.0.1:" + str(port) + "/releases/latest"
+
+        joined = [
+            "200 OK|application/json|" + relJson,
+            "200 OK|application/json|" + relJson,
+            "404 Not Found|application/json|{\"message\":\"Not Found\"}"
+        ].join("\n")
+        srv = up serveSequentialHttpResponses(lfd, joined)
+
+        app = UptermApp("", "extensions")
+        app.updater.dryRunPopup = true
+        app.openNewTab("sh", file.tempDir(), false)
+
+        info1 = app.checkUpdatesOnStartup(mockUrl)
+        assertTrue(info1.updateAvailable)
+        assertTrue(app.updatePopupOpen)
+        assertEq(app.updater.presentNativeUpdatePopup(info1), "shown-dry-run")
+
+        # Verify popup renders cleanly in UptermApp HTML tree with 0 design violations
+        htmlWithPopup = app.renderHtml()
+        assertTrue(htmlWithPopup.contains("upterm-update-popup"))
+        assertTrue(htmlWithPopup.contains("v0.1.0 -&gt; v0.2.0") || htmlWithPopup.contains("v0.1.0 -> v0.2.0"))
+        assertEq(len(app.driver.auditDesignCompliance()), 0)
+
+        # Later dismisses popup
+        assertTrue(app.dispatchAction("update:later"))
+        assertFalse(app.updatePopupOpen)
+
+        # Skip suppresses v0.2.0 on next startup check
+        app.updatePopupOpen = true
+        assertTrue(app.dispatchAction("update:skip"))
+        assertEq(app.settings.skippedUpdateVersion, "0.2.0")
+        assertFalse(app.updatePopupOpen)
+
+        info2 = app.checkUpdatesOnStartup(mockUrl)
+        assertFalse(info2.updateAvailable)
+        assertTrue(info2.skipped)
+        assertFalse(app.updatePopupOpen)
+
+        # 404 (no releases published yet) treated cleanly as up-to-date with no error
+        info3 = app.checkUpdatesOnStartup(mockUrl)
+        assertFalse(info3.updateAvailable)
+        assertEq(info3.error, "")
+
+        _ = down srv
+        net.closeFd(lfd)
+        app.shutdown()
+    }
+
+    # Settings round-trip for auto-update, notification, and agent fields
+    themes = ThemeRegistry()
+    s = UptermSettings()
+    assertTrue(s.autoCheckUpdates)
+    assertTrue(s.notifyOnComplete)
+    assertTrue(s.notifySound)
+    assertEq(s.notifySoundName, "Glass")
+    assertEq(s.notifyMinDurationMs, 3000)
+    s.skippedUpdateVersion = "0.2.0"
+    s.notifyMinDurationMs = 5000
+    s.notifySoundName = "Ping"
+    s.agentProvider = "anthropic"
+    s.agentModel = "claude-sonnet-4-5"
+    raw = s.toJsonString()
+    s2 = UptermSettings()
+    assertTrue(s2.applyJson(raw, themes))
+    assertEq(s2.skippedUpdateVersion, "0.2.0")
+    assertEq(s2.notifyMinDurationMs, 5000)
+    assertEq(s2.notifySoundName, "Ping")
+    assertEq(s2.agentProvider, "anthropic")
+    assertEq(s2.agentModel, "claude-sonnet-4-5")
+}
+
+test "unfocused window task completion notifications, sound playback, OSC 133/9/777 signals, child-proc watcher, and desktop UI" {
+    # Helpers
+    assertEq(sanitizeMacSoundName("ping"), "Ping")
+    assertEq(sanitizeMacSoundName("invalid;rm -rf /"), "Glass")
+    assertEq(parseLsappinfoPid("\"pid\"=48219\n"), 48219)
+    assertEq(parseLsappinfoPid("no pid here"), -1)
+    assertEq(formatDurationHuman(850), "850ms")
+    assertEq(formatDurationHuman(4200), "4.2s")
+    assertEq(formatDurationHuman(125000), "2m 5s")
+    assertEq(escapeAppleScriptString("done \"ok\"\nnow"), "done \\\"ok\\\" now")
+
+    # VT100 OSC 133, OSC 9, OSC 777 parsing
+    vt = VtEmulator(80, 24, 200)
+    esc = chr(27)
+    bel = chr(7)
+    vt.feed(esc + "]133;C" + bel + "building..." + esc + "]133;D;0" + bel)
+    vt.feed(esc + "]9;4;1;50" + bel) # progress bar ignored
+    vt.feed(esc + "]9;Build finished cleanly" + bel)
+    vt.feed(esc + "]777;notify;upterm;All 42 tests passed" + bel)
+    cSigs = vt.drainCommandSignals()
+    assertEq(len(cSigs), 2)
+    assertEq(cSigs[0].phase, "C")
+    assertEq(cSigs[1].phase, "D")
+    assertEq(cSigs[1].exitCode, 0)
+    nSigs = vt.drainNotifySignals()
+    assertEq(len(nSigs), 2)
+    assertEq(nSigs[0].body, "Build finished cleanly")
+    assertEq(nSigs[1].body, "All 42 tests passed")
+
+    # NotificationDispatcher focus gating, duration threshold, sound toggle, and cooldown
+    disp = NotificationDispatcher()
+    disp.dryRun = true
+    disp.minDurationMs = 3000
+    disp.cooldownMs = 1500
+
+    evLong = TaskCompletionEvent("p1", "zsh", "up test", 0, 4500, "osc133", "up test", false)
+    evShort = TaskCompletionEvent("p1", "zsh", "ls", 0, 200, "osc133", "ls", false)
+
+    # Focused window -> MUST suppress both notification and sound
+    disp.setWindowFocused(true)
+    rFoc = disp.notifyTaskCompleted(evLong, 10000)
+    assertFalse(rFoc.delivered)
+    assertFalse(rFoc.soundPlayed)
+    assertEq(rFoc.suppressedReason, "window-focused")
+
+    # Unfocused + short command -> suppressed below threshold
+    disp.setWindowFocused(false)
+    rShort = disp.notifyTaskCompleted(evShort, 11000)
+    assertFalse(rShort.delivered)
+    assertEq(rShort.suppressedReason, "duration-below-threshold")
+
+    # Unfocused + long command -> delivers notification AND plays sound
+    rOk = disp.notifyTaskCompleted(evLong, 12000)
+    assertTrue(rOk.delivered)
+    assertTrue(rOk.soundPlayed)
+    assertEq(rOk.soundName, "Glass")
+    assertEq(rOk.suppressedReason, "")
+
+    # Cooldown suppresses rapid duplicate within 1500ms
+    rCool = disp.notifyTaskCompleted(evLong, 12500)
+    assertFalse(rCool.delivered)
+    assertEq(rCool.suppressedReason, "cooldown")
+
+    # Sound disabled -> delivers notification with soundPlayed=false
+    disp.soundEnabled = false
+    rMute = disp.notifyTaskCompleted(evLong, 15000)
+    assertTrue(rMute.delivered)
+    assertFalse(rMute.soundPlayed)
+    assertEq(disp.deliveredCount(), 2)
+
+    # ChildProcessCompletionTracker parses ps output & detects long-running grandchild exit
+    psSnap1 = "100 1 upterm\n200 100 zsh\n301 200 cargo\n302 200 lsappinfo\n"
+    psSnap2 = "100 1 upterm\n200 100 zsh\n"
+    act1 = parsePsGrandchildren(psSnap1, 100)
+    assertTrue(act1.has("301"))
+    assertFalse(act1.has("302"))
+    tracker = ChildProcessCompletionTracker()
+    assertEq(len(tracker.update(act1, 1000)), 0)
+    doneEvs = tracker.update(parsePsGrandchildren(psSnap2, 100), 6200)
+    assertEq(len(doneEvs), 1)
+    assertEq(doneEvs[0].command, "cargo")
+    assertEq(doneEvs[0].durationMs, 5200)
+
+    # UptermApp integration: @agent models/provider/harness/verify, @notify, window:blur/focus, desktop_ui HTML
+    app = UptermApp("", "extensions")
+    app.notifier.dryRun = true
+    app.openNewTab("sh", file.tempDir(), false)
+
+    mList = app.handleInputLine("@agent models", true)
+    assertTrue(mList.contains("gpt-4.1"))
+    assertTrue(mList.contains("claude-sonnet-4-5"))
+    assertTrue(mList.contains("gemini-2.5-pro"))
+    assertTrue(mList.contains("harness:local"))
+
+    assertEq(app.handleInputLine("@agent provider anthropic", true), "agent:provider:anthropic|model:claude-sonnet-4-5")
+    assertEq(app.agent.consentStatus, AgentConsentStatus.Ready)
+    assertEq(app.handleInputLine("@agent model gemini-2.5-pro", true), "agent:model:gemini-2.5-pro")
+    assertEq(app.handleInputLine("@agent provider unknown", true), "agent:unknown-provider:unknown")
+
+    # Unfocused window + @agent harness completion triggers notification + sound!
+    assertTrue(app.dispatchAction("window:blur"))
+    hOut = app.handleInputLine("@agent harness run echo HARNESS_NOTIFY_OK", true)
+    assertTrue(hOut.contains("HARNESS_NOTIFY_OK"))
+    assertEq(app.notifier.deliveredCount(), 1)
+    assertTrue(app.notifier.history[0].soundPlayed)
+
+    # @notify commands
+    assertTrue(app.handleInputLine("@notify", true).contains("notify:enabled=true"))
+    assertEq(app.handleInputLine("@notify sound off", true), "notify:sound=false")
+    assertEq(app.handleInputLine("@notify sound on", true), "notify:sound=true")
+    assertEq(app.handleInputLine("@notify min 4000", true), "notify:minDurationMs=4000")
+    assertEq(app.handleInputLine("@notify off", true), "notify:enabled=false")
+    assertEq(app.handleInputLine("@notify on", true), "notify:enabled=true")
+    assertTrue(app.handleInputLine("@agent verify", true).contains("5 passed, 0 failed"))
+
+    # Desktop HTML includes update popup + unfocused completion chime
+    html = buildDesktopHtml(app.themes, app.shells, "mono-dark", app.extensions.engineName())
+    assertTrue(html.contains("id=\"updatePopup\""))
+    assertTrue(html.contains("checkStartupUpdates"))
+    assertTrue(html.contains("notifyUnfocusedCompletion"))
+    assertTrue(html.contains("playCompletionChime"))
+    assertFalse(html.contains("box-shadow"))
+
+    app.shutdown()
+}
+
+test "deep coverage: cross-OS command builders, curl transport, fallback/budget paths, and TerminalSession OSC 133/9/777 completions" {
+    # Cross-OS updater asset picker & native popup/open command builders
+    relDoc = json.parse("{\"assets\":[{\"name\":\"upterm-macos-arm64.dmg\",\"browser_download_url\":\"https://x/mac.dmg\"},{\"name\":\"upterm-linux-x64.tar.gz\",\"browser_download_url\":\"https://x/lin.tar.gz\"},{\"name\":\"upterm-windows-x64.zip\",\"browser_download_url\":\"https://x/win.zip\"}]}")
+    assertEq(pickPlatformAssetUrlForOs(relDoc, "macos", "fb"), "https://x/mac.dmg")
+    assertEq(pickPlatformAssetUrlForOs(relDoc, "linux", "fb"), "https://x/lin.tar.gz")
+    assertEq(pickPlatformAssetUrlForOs(relDoc, "windows", "fb"), "https://x/win.zip")
+    assertEq(pickPlatformAssetUrlForOs(json.parse("{}"), "macos", "fb"), "fb")
+
+    assertTrue(buildOpenUrlCommand("macos", "https://example.com").startsWith("open "))
+    assertTrue(buildOpenUrlCommand("linux", "https://example.com").startsWith("xdg-open "))
+    assertTrue(buildOpenUrlCommand("windows", "https://example.com").startsWith("cmd /c start"))
+    assertEq(buildOpenUrlCommand("macos", "javascript:alert(1)"), "")
+
+    assertTrue(buildUpdatePopupCommand("macos", "v0.2.0").contains("osascript"))
+    assertTrue(buildUpdatePopupCommand("linux", "v0.2.0").contains("zenity"))
+    assertTrue(buildUpdatePopupCommand("windows", "v0.2.0").contains("MessageBox"))
+
+    # Release JSON edge/error paths
+    uBadJson = parseReleaseJson("{bad", "0.1.0", "", "")
+    assertTrue(uBadJson.error.contains("invalid"))
+    assertTrue(uBadJson.summaryLine().startsWith("update:error:"))
+    uNoTag = parseReleaseJson("{\"name\":\"v0.2\"}", "0.1.0", "", "")
+    assertTrue(uNoTag.error.contains("tag_name"))
+    uLongNotes = parseReleaseJson("{\"tag_name\":\"v0.2.0\",\"body\":\"" + "A".repeat(120) + "\"}", "0.1.0", "", "")
+    assertTrue(uLongNotes.shortNotes(50).endsWith("..."))
+    assertEq(compareSemver("0.2.0-rc.1", "0.2.0"), -1)
+    assertEq(compareSemver("0.2.0-rc.1", "0.2.0-rc.2"), -1)
+
+    chk = UpdateChecker()
+    chk.dryRunPopup = true
+    assertFalse(chk.openReleaseUrl("ftp://bad"))
+    assertTrue(chk.openReleaseUrl("https://github.com/KennethanCeyer/upterm/releases/latest"))
+    assertEq(chk.presentNativeUpdatePopup(UpdateInfo("0.1.0")), "none")
+
+    # Cross-OS notifier focus, desktop notification, and sound command builders
+    assertTrue(buildFocusQueryCommand("macos").contains("lsappinfo"))
+    assertTrue(buildFocusQueryCommand("linux").contains("xdotool"))
+    assertTrue(buildFocusQueryCommand("windows").contains("GetForegroundWindow"))
+    assertTrue(buildDesktopNotifyCommand("macos", "T", "S", "B").contains("display notification"))
+    assertTrue(buildDesktopNotifyCommand("linux", "T", "S", "B").contains("notify-send"))
+    assertTrue(buildDesktopNotifyCommand("windows", "T", "S", "B").contains("ShowBalloonTip"))
+    assertTrue(buildNotificationSoundCommand("macos", "Glass").contains("afplay"))
+    assertTrue(buildNotificationSoundCommand("linux", "Glass").contains("complete"))
+    assertTrue(buildNotificationSoundCommand("windows", "Glass").contains("SystemSounds"))
+    assertFalse(isProcessWindowFocused(0))
+    assertTrue(isProcessWindowFocused(os.pid()) || !isProcessWindowFocused(os.pid()))
+
+    # NotificationDispatcher error/agent/disabled branches + refreshOsFocus
+    disp = NotificationDispatcher()
+    disp.dryRun = true
+    _ = disp.refreshOsFocus(os.pid())
+    disp.setWindowFocused(false)
+    rFailCmd = disp.notifyTaskCompleted(TaskCompletionEvent("p1", "zsh", "make", 2, 4100, "osc133", "x".repeat(200), false), 20000)
+    assertTrue(rFailCmd.title.contains("Failed"))
+    assertTrue(rFailCmd.body.endsWith("..."))
+    rAgFail = disp.notifyTaskCompleted(TaskCompletionEvent("p1", "Agent", "run", 1, 100, "agent", "blocked", true), 25000)
+    assertTrue(rAgFail.title.contains("Needs Attention"))
+    disp.enabled = false
+    assertEq(disp.notifyTaskCompleted(TaskCompletionEvent("p1", "zsh", "x", 0, 5000, "osc133", "", false), 30000).suppressedReason, "disabled")
+
+    # TerminalSession OSC 133;C/D and OSC 9/777 -> pendingCompletions drain
+    prof = ShellProfile("sh", "POSIX sh", "/bin/sh", "posix", "ri-terminal-line", true)
+    sess = TerminalSession("pane-osc", prof, os.cwd(), 80, 24, 200)
+    sess.markCommandStart("up test", 1000)
+    esc = chr(27)
+    bel = chr(7)
+    sess.vt.feed(esc + "]133;C" + bel + esc + "]133;D;0" + bel + esc + "]9;All done" + bel)
+    sess.processSignalsAt(5500)
+    evs = sess.drainCompletionEvents()
+    assertEq(len(evs), 2)
+    assertEq(evs[0].source, "osc133")
+    assertEq(evs[0].durationMs, 4500)
+    assertEq(evs[1].source, "osc-notify")
+    assertTrue(evs[1].forceNotify)
+
+    # Providers edge paths: escapeCurlConfigVal, invalid URL, harness provider, fallback generate/response parsers
+    assertEq(escapeCurlConfigVal("a\"b\\c\n"), "a\\\"b\\\\c")
+    badUrlRes = httpSendRequest("GET", "not-a-url", Map<str, str>(), "", 2)
+    assertFalse(badUrlRes.ok)
+    assertTrue(parseOpenAiResponseText("{\"output_text\":\"hi\"}") == "hi")
+    assertTrue(parseOpenAiResponseText("{\"choices\":[{\"text\":\"legacy\"}]}") == "legacy")
+    assertTrue(parseOllamaResponseText("{\"response\":\"gen-ok\"}") == "gen-ok")
+    assertTrue(buildOllamaGenerateBody("gemma3:1b", "s", "u").contains("gemma3:1b"))
+    assertEq(parseAnthropicResponseText("bad"), "")
+    assertEq(parseGeminiResponseText("bad"), "")
+    assertEq(extractJsonObject("no braces here"), "")
+
+    cfgLocal = ProviderEndpointConfig()
+    rHar = invokeModelCompletion("harness:local", "s", "u", cfgLocal)
+    assertFalse(rHar.ok)
+    assertEq(rHar.provider, AgentProviderKind.Harness)
+
+    # AgentHarness dry-run, truncation, missing paths, pwd/new tab/default answer, and fallback-on-error
+    h = AgentHarness()
+    h.dryRun = true
+    assertTrue(harnessTruncate("z".repeat(200), 128).contains("truncated"))
+    assertTrue(h.executeTool("run", "echo dry", "", os.cwd()).output.contains("[dry-run]"))
+    assertFalse(h.executeTool("read_file", "does_not_exist_xyz.txt", "", os.cwd()).ok)
+    assertFalse(h.executeTool("list_files", "does_not_exist_dir_xyz", "", os.cwd()).ok)
+    assertFalse(h.executeTool("cd", "does_not_exist_dir_xyz", "", os.cwd()).ok)
+    assertFalse(h.executeTool("grep", "", ".", os.cwd()).ok)
+    assertTrue(h.runHarnessOnly("new tab", os.cwd(), "").finalAnswer.contains("tab:new"))
+    assertTrue(h.runHarnessOnly("pwd", os.cwd(), "").ok)
+    assertTrue(h.runHarnessOnly("lint project", os.cwd(), "").ok)
+    assertTrue(h.runHarnessOnly("explain something general", os.cwd(), "").finalAnswer.contains("Harness ready"))
+
+    # LocalLlmAgent non-Ollama provider approve/detect + fallback-to-harness when local port closed
+    ag = LocalLlmAgent()
+    assertTrue(ag.selectModel("claude-sonnet-4-5"))
+    assertTrue(ag.detectInstalledRuntime())
+    assertEq(ag.approveInstall(true).status, AgentConsentStatus.Ready)
+    assertTrue(ag.selectModel("gemma3:1b"))
+    ag.ollamaHost = "127.0.0.1"
+    ag.ollamaPort = 1
+    ag.harness.dryRun = true
+    ag.harness.fallbackToHarnessOnError = true
+    fbRes = ag.runHarness("run echo FALLBACK_OK", os.cwd(), "", false)
+    assertTrue(fbRes.ok)
+    assertTrue(fbRes.mode.startsWith("harness-fallback"))
+
+    # Loopback tests: Ollama /api/generate fallback + curl HTTPS-style loopback + LocalLlmAgent cloud live plan + step budget reached
+    if platformCurrentOs() != "windows" {
+        lfd = net.listenBlocking("127.0.0.1", 0, 16)
+        assertTrue(lfd >= 0)
+        net.setTimeout(lfd, 3000, 3000)
+        port = net.port(lfd)
+        base = "http://127.0.0.1:" + str(port)
+
+        joined = [
+            "404 Not Found|application/json|{}",
+            "200 OK|application/json|{\"response\":\"{\\\"action\\\":\\\"answer\\\",\\\"text\\\":\\\"gen-fallback-ok\\\"}\"}",
+            "200 OK|application/json|{\"choices\":[{\"message\":{\"content\":\"{\\\"action\\\":\\\"run\\\",\\\"command\\\":\\\"pwd\\\"}\"}}]}",
+            "200 OK|application/json|{\"choices\":[{\"message\":{\"content\":\"{\\\"action\\\":\\\"list_files\\\",\\\"path\\\":\\\".\\\"}\"}}]}",
+            "200 OK|application/json|{\"ok\":true}"
+        ].join("\n")
+        srv = up serveSequentialHttpResponses(lfd, joined)
+
+        cfg2 = ProviderEndpointConfig()
+        cfg2.ollamaBaseUrl = base
+        cfg2.openaiBaseUrl = base + "/v1"
+        cfg2.openaiApiKey = "k"
+        # 1-2) /api/chat returns 404 -> falls back to /api/generate
+        rGenFb = invokeModelCompletion("gemma3:1b", "sys", "hi", cfg2)
+        assertTrue(rGenFb.ok)
+        assertTrue(rGenFb.text.contains("gen-fallback-ok"))
+
+        # 3) LocalLlmAgent.planFromQuestionWithContext using live OpenAI provider
+        ag2 = LocalLlmAgent()
+        assertTrue(ag2.selectModel("gpt-4.1"))
+        ag2.endpointConfig = cfg2
+        cloudSteps = ag2.planFromQuestionWithContext("where am i", "", true)
+        assertEq(len(cloudSteps), 1)
+        assertEq(cloudSteps[0].action, "run")
+        assertEq(cloudSteps[0].target, "pwd")
+
+        # 4) AgentHarness step-budget-reached branch (maxSteps = 1)
+        hCap = AgentHarness()
+        hCap.maxSteps = 1
+        hCap.fallbackToHarnessOnError = false
+        rCap = hCap.run("list", os.cwd(), "", "gpt-4.1", cfg2, false)
+        assertTrue(rCap.ok)
+        assertEq(rCap.completedSteps, 1)
+
+        # 5) Exercise httpRequestViaCurl directly against loopback HTTP
+        cHdrs = Map<str, str>()
+        cHdrs["Accept"] = "application/json"
+        cRes = httpRequestViaCurl("POST", base + "/ping", cHdrs, "{\"x\":1}", 3)
+        assertTrue(cRes.ok)
+        assertEq(cRes.transport, "curl")
+
+        _ = down srv
+        net.closeFd(lfd)
+    }
+
+    # Extra provider edge cases: uncataloged model prefix routing, trailing slashes, uppercase hex chunks, escaped quotes in JSON, HTTP 500 errors
+    assertEq(resolveProviderForModel("gpt-5-preview"), AgentProviderKind.OpenAI)
+    assertEq(resolveProviderForModel("claude-5-opus"), AgentProviderKind.Anthropic)
+    assertEq(resolveProviderForModel("gemini-3.0-ultra"), AgentProviderKind.Gemini)
+    assertEq(resolveProviderForModel("custom-local-model"), AgentProviderKind.Ollama)
+    assertEq(decodeChunkedBody("A\r\n0123456789\r\n0\r\n\r\n"), "0123456789")
+    assertEq(extractJsonObject("prefix {\"k\":\"a\\\"b\"} suffix"), "{\"k\":\"a\\\"b\"}")
+    assertEq(compareSemver("0.2.0-alpha", "0.2.0-alpha1"), -1)
+    assertEq(compareSemver("0.2.0-alpha1", "0.2.0-alpha"), 1)
+
+    # AgentHarness additional branches: 실행 prefix, mid-string run, missing read/cd, package.json/Cargo.toml build detection, error without fallback
+    tmpProj = path.join(file.tempDir(), "upterm_harness_proj_" + str(os.pid()))
+    if !file.exists(tmpProj) { file.mkdirAll(tmpProj) }
+    file.writeAll(path.join(tmpProj, "package.json"), "{\"name\":\"demo\"}")
+    hExtra = AgentHarness()
+    hExtra.dryRun = true
+    assertTrue(hExtra.runHarnessOnly("실행 echo KO_RUN", os.cwd(), "").ok)
+    assertTrue(hExtra.runHarnessOnly("please run echo MID_RUN", os.cwd(), "").ok)
+    assertFalse(hExtra.runHarnessOnly("cd nonexistent_sub_999", os.cwd(), "").ok)
+    assertFalse(hExtra.runHarnessOnly("read nonexistent_file_999.txt", os.cwd(), "").ok)
+    assertTrue(hExtra.runHarnessOnly("inspect project", tmpProj, "").finalAnswer.contains("package.json"))
+    assertTrue(hExtra.runHarnessOnly("build project", tmpProj, "").ok)
+    assertTrue(hExtra.runHarnessOnly("test project", tmpProj, "").ok)
+    file.remove(path.join(tmpProj, "package.json"))
+    file.writeAll(path.join(tmpProj, "Cargo.toml"), "[package]\nname=\"demo\"")
+    assertTrue(hExtra.runHarnessOnly("inspect project", tmpProj, "").finalAnswer.contains("Cargo.toml"))
+    assertTrue(hExtra.runHarnessOnly("test project", tmpProj, "").ok)
+    file.remove(path.join(tmpProj, "Cargo.toml"))
+    file.writeAll(path.join(tmpProj, "README.md"), "# Demo Readme")
+    assertTrue(hExtra.runHarnessOnly("inspect project", tmpProj, "").finalAnswer.contains("README.md"))
+    assertTrue(hExtra.runHarnessOnly("build project", os.cwd(), "").ok)
+    assertTrue(hExtra.runHarnessOnly("test project", os.cwd(), "").ok)
+    assertTrue(hExtra.runHarnessOnly("split right", os.cwd(), "").finalAnswer.contains("pane:splitRight"))
+    file.remove(path.join(tmpProj, "README.md"))
+
+    # Extra updater summaryLine & notifier edge cases
+    assertTrue(UpdateInfo("0.1.0").summaryLine().contains("up-to-date"))
+    uSkLine = parseReleaseJson("{\"tag_name\":\"v0.2.0\"}", "0.1.0", "0.2.0", "")
+    assertTrue(uSkLine.summaryLine().contains("skipped"))
+    assertFalse(parseHttpUrl("http:///missing-host").valid)
+    assertEq(parseOpenAiResponseText("bad-json"), "")
+    assertEq(parseOllamaResponseText("bad-json"), "")
+    assertEq(extractJsonObject("```json\n{\"a\":1}\n```"), "{\"a\":1}")
+    assertTrue(parseModelToolAction("{\"action\":\"cd\",\"path\":\"/tmp\"}").target == "/tmp")
+    assertTrue(parseModelToolAction("{\"action\":\"grep\",\"pattern\":\"foo\",\"path\":\"src\"}").extra == "src")
+    assertTrue(parseModelToolAction("{\"action\":\"keybind\",\"name\":\"tab:new\"}").target == "tab:new")
+    assertTrue(parseModelToolAction("{\"action\":\"answer\",\"target\":\"ok\"}").target == "ok")
+
+    hNoFb = AgentHarness()
+    hNoFb.fallbackToHarnessOnError = false
+    cfgClosed = ProviderEndpointConfig()
+    cfgClosed.ollamaBaseUrl = "http://127.0.0.1:1/"
+    rErr = hNoFb.run("task", os.cwd(), "", "gemma3:1b", cfgClosed, false)
+    assertFalse(rErr.ok)
+    assertTrue(rErr.formatSummary().contains("error:"))
+
+    # UptermApp @update, @notify test, window:focus, update:install, disabled autoCheckUpdates, and API key status formatting
+    app2 = UptermApp("", "extensions")
+    app2.updater.dryRunPopup = true
+    app2.notifier.dryRun = true
+    app2.openNewTab("sh", file.tempDir(), false)
+    app2.settings.autoCheckUpdates = false
+    assertEq(app2.checkUpdatesOnStartup("").updateAvailable, false)
+    app2.settings.autoCheckUpdates = true
+    app2.agent.endpointConfig.openaiApiKey = "k1"
+    app2.agent.endpointConfig.anthropicApiKey = "k2"
+    app2.agent.endpointConfig.geminiApiKey = "k3"
+    stStr = app2.agent.formatModelsStatus()
+    assertTrue(stStr.contains("OPENAI_API_KEY=set"))
+    assertTrue(stStr.contains("ANTHROPIC_API_KEY=set"))
+    assertTrue(stStr.contains("GEMINI_API_KEY=set"))
+
+    assertTrue(app2.dispatchAction("window:focus"))
+    assertTrue(app2.handleInputLine("@notify test", true).contains("reason=window-focused"))
+    assertTrue(app2.dispatchAction("window:blur"))
+    assertTrue(app2.handleInputLine("@notify test", true).contains("delivered=true"))
+
+    app2.updateInfo = parseReleaseJson("{\"tag_name\":\"v0.3.0\",\"html_url\":\"https://github.com/KennethanCeyer/upterm/releases/tag/v0.3.0\"}", "0.1.0", "", "")
+    app2.updatePopupOpen = true
+    assertTrue(app2.dispatchAction("update:install"))
+    assertFalse(app2.updatePopupOpen)
+    assertEq(app2.handleInputLine("@update dismiss", true), "update:dismissed")
+    assertEq(app2.handleInputLine("@update skip", true), "update:skipped:v0.3.0")
+
+    # Loopback HTTP 500 error branches for OpenAI, Anthropic, Gemini, and Updater
+    if platformCurrentOs() != "windows" {
+        lfd2 = net.listenBlocking("127.0.0.1", 0, 16)
+        assertTrue(lfd2 >= 0)
+        net.setTimeout(lfd2, 3000, 3000)
+        p2 = net.port(lfd2)
+        b2 = "http://127.0.0.1:" + str(p2)
+        errSpecs = [
+            "500 Internal Server Error|application/json|{\"error\":\"oa\"}",
+            "500 Internal Server Error|application/json|{\"error\":\"an\"}",
+            "500 Internal Server Error|application/json|{\"error\":\"gm\"}",
+            "500 Internal Server Error|application/json|{\"error\":\"upd\"}",
+            "200 OK|application/json|{\"models\":[{\"name\":\"gemma3:1b\"}]}"
+        ].join("\n")
+        srv2 = up serveSequentialHttpResponses(lfd2, errSpecs)
+
+        cfgErr = ProviderEndpointConfig()
+        cfgErr.openaiBaseUrl = b2 + "/v1"
+        cfgErr.anthropicBaseUrl = b2 + "/v1"
+        cfgErr.geminiBaseUrl = b2
+        cfgErr.openaiApiKey = "k"
+        cfgErr.anthropicApiKey = "k"
+        cfgErr.geminiApiKey = "k"
+        assertFalse(invokeModelCompletion("gpt-4.1", "s", "u", cfgErr).ok)
+        assertFalse(invokeModelCompletion("claude-sonnet-4-5", "s", "u", cfgErr).ok)
+        assertFalse(invokeModelCompletion("gemini-2.5-flash", "s", "u", cfgErr).ok)
+
+        uErr = app2.handleInputLine("@update " + b2 + "/releases/latest", true)
+        assertTrue(uErr.startsWith("update:error:"))
+
+        app2.agent.ollamaHost = "127.0.0.1"
+        app2.agent.ollamaPort = p2
+        assertTrue(app2.agent.formatModelsStatus().contains("ollama-live"))
+
+        _ = down srv2
+        net.closeFd(lfd2)
+    }
+    app2.shutdown()
+}

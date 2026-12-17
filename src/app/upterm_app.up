@@ -22,7 +22,10 @@ import ExtensionHost, ExtensionBlock from extensions.host
 import AtCommandRegistry from commands.at_commands
 import PluginManager from extensions.plugin_manager
 import LocalLlmAgent, AgentConsentStatus, AgentStep from agent.llm_agent
+import verifyAgentHarnessSelfCheck from agent.harness
 import SessionContextMemory from agent.session_memory
+import UpdateChecker, UpdateInfo, uptermCurrentVersion from app.updater
+import NotificationDispatcher, TaskCompletionEvent, NotificationRecord from app.notifier
 
 class SuspendedWorkspaceItem {
     kind: str
@@ -63,6 +66,10 @@ class UptermApp {
     atCommands: AtCommandRegistry
     plugins: PluginManager
     agent: LocalLlmAgent
+    updater: UpdateChecker
+    updateInfo: UpdateInfo
+    updatePopupOpen: bool
+    notifier: NotificationDispatcher
     sessionMemories: Map<str, SessionContextMemory>
     driver: HeadlessDriver
     sessions: Map<str, TerminalSession>
@@ -89,6 +96,10 @@ class UptermApp {
         this.atCommands = AtCommandRegistry()
         this.plugins = PluginManager("")
         this.agent = LocalLlmAgent()
+        this.updater = UpdateChecker()
+        this.updateInfo = UpdateInfo(uptermCurrentVersion())
+        this.updatePopupOpen = false
+        this.notifier = NotificationDispatcher()
         this.sessionMemories = Map<str, SessionContextMemory>()
         this.driver = HeadlessDriver(platformCurrentOs())
         this.sessions = Map<str, TerminalSession>()
@@ -102,6 +113,7 @@ class UptermApp {
         this.searchOpen = false
         this.searchQuery = ""
 
+        this.syncSettingsToServices()
         this.registerDefaultShortcuts()
         if extensionsDir != "" {
             this.extensions.loadFromDirectory(extensionsDir + "/youtube-preview")
@@ -112,6 +124,48 @@ class UptermApp {
                 this.plugins.registerPluginFromDir(sysPlugin, this.extensions, this.atCommands)
             }
         }
+    }
+
+    func syncSettingsToServices() -> nil {
+        this.notifier.enabled = this.settings.notifyOnComplete
+        this.notifier.soundEnabled = this.settings.notifySound
+        this.notifier.soundName = this.settings.notifySoundName
+        this.notifier.minDurationMs = this.settings.notifyMinDurationMs
+        if this.settings.agentModel != "" {
+            _ = this.agent.selectModel(this.settings.agentModel)
+        }
+    }
+
+    func setWindowFocused(focused: bool) -> nil {
+        this.notifier.setWindowFocused(focused)
+    }
+
+    func checkUpdatesOnStartup(customEndpoint: str) -> UpdateInfo {
+        if !this.settings.autoCheckUpdates && customEndpoint == "" {
+            info = UpdateInfo(uptermCurrentVersion())
+            this.updateInfo = info
+            return info
+        }
+        info = this.updater.checkNow(this.settings.updateRepo, uptermCurrentVersion(), this.settings.skippedUpdateVersion, customEndpoint)
+        this.updateInfo = info
+        if info.updateAvailable {
+            this.updatePopupOpen = true
+        }
+        return info
+    }
+
+    func dismissUpdatePopup() -> nil {
+        this.updatePopupOpen = false
+    }
+
+    func skipAvailableUpdate() -> str {
+        if this.updateInfo.latestVersion != "" {
+            this.settings.skippedUpdateVersion = this.updateInfo.latestVersion
+            this.updateInfo.skipped = true
+            this.updateInfo.updateAvailable = false
+        }
+        this.updatePopupOpen = false
+        return this.settings.skippedUpdateVersion
     }
 
     func registerDefaultShortcuts() -> nil {
@@ -339,6 +393,14 @@ class UptermApp {
 
     func sendCommand(cmd: str) -> int {
         this.recordUserActivity("input", cmd, time.nowMs())
+        targets = this.workspace.broadcastTargets()
+        now = time.nowMs()
+        for i in range(len(targets)) {
+            pid = targets[i]
+            if this.sessions.has(pid) {
+                this.sessions[pid].markCommandStart(cmd, now)
+            }
+        }
         return this.sendInput(cmd + "\n")
     }
 
@@ -364,9 +426,10 @@ class UptermApp {
             sess = this.sessions[pid]
             if sess.suspended { continue }
             chunk = sess.pollOutput(this.host)
+            now = time.nowMs()
             if this.sessionMemories.has(pid) {
-                this.sessionMemories[pid].recordTimeHintIfDue(time.nowMs())
-                if len(chunk) > 0 { this.sessionMemories[pid].recordOutput(chunk, time.nowMs()) }
+                this.sessionMemories[pid].recordTimeHintIfDue(now)
+                if len(chunk) > 0 { this.sessionMemories[pid].recordOutput(chunk, now) }
             }
             if len(chunk) > 0 {
                 totalChunks += 1
@@ -379,6 +442,10 @@ class UptermApp {
                     blocks = this.extensions.dispatchHook("onOutput", payload)
                     this.processExtensionBlocks(pid, len(sess.vt.scrollback) + sess.vt.cursorRow, blocks)
                 }
+            }
+            compEvs = sess.drainCompletionEvents()
+            for ci in range(len(compEvs)) {
+                _ = this.notifier.notifyTaskCompleted(compEvs[ci], now)
             }
         }
         return totalChunks
@@ -583,13 +650,118 @@ class UptermApp {
                     this.lastCommandOutput = "agent:stopped"
                     return this.lastCommandOutput
                 }
-                if sub.startsWith("model ") {
-                    mid = parsed.args.trim().slice(6, len(parsed.args.trim())).trim()
-                    if this.agent.selectModel(mid) { this.lastCommandOutput = "agent:model:" + mid }
-                    else { this.lastCommandOutput = "agent:unknown-model:" + mid }
+                if sub == "models" {
+                    this.lastCommandOutput = this.agent.formatModelsStatus()
                     return this.lastCommandOutput
                 }
-                this.lastCommandOutput = "agent:status=" + this.agent.consentStatus + "|model=" + this.agent.selectedModelId
+                if sub == "verify" {
+                    pid = this.workspace.activePaneId()
+                    workDir = os.cwd()
+                    if pid != "" && this.sessions.has(pid) && this.sessions[pid].cwd != "" { workDir = this.sessions[pid].cwd }
+                    this.lastCommandOutput = verifyAgentHarnessSelfCheck(workDir)
+                    return this.lastCommandOutput
+                }
+                if sub.startsWith("provider ") {
+                    prov = parsed.args.trim().slice(9, len(parsed.args.trim())).trim()
+                    if this.agent.selectProvider(prov) {
+                        this.settings.agentProvider = this.agent.provider
+                        this.settings.agentModel = this.agent.selectedModelId
+                        this.lastCommandOutput = "agent:provider:" + this.agent.provider + "|model:" + this.agent.selectedModelId
+                    } else {
+                        this.lastCommandOutput = "agent:unknown-provider:" + prov
+                    }
+                    return this.lastCommandOutput
+                }
+                if sub.startsWith("model ") {
+                    mid = parsed.args.trim().slice(6, len(parsed.args.trim())).trim()
+                    if this.agent.selectModel(mid) {
+                        this.settings.agentProvider = this.agent.provider
+                        this.settings.agentModel = this.agent.selectedModelId
+                        this.lastCommandOutput = "agent:model:" + mid
+                    } else {
+                        this.lastCommandOutput = "agent:unknown-model:" + mid
+                    }
+                    return this.lastCommandOutput
+                }
+                if sub.startsWith("harness ") {
+                    task = parsed.args.trim().slice(8, len(parsed.args.trim())).trim()
+                    pid = this.workspace.activePaneId()
+                    workDir = os.cwd()
+                    if pid != "" && this.sessions.has(pid) && this.sessions[pid].cwd != "" { workDir = this.sessions[pid].cwd }
+                    hRes = this.agent.runHarness(task, workDir, this.activeSessionContext(), true)
+                    if hRes.cwd != "" && pid != "" && this.sessions.has(pid) {
+                        this.sessions[pid].cwd = hRes.cwd
+                        this.sessions[pid].vt.cwd = hRes.cwd
+                    }
+                    rc = 0
+                    if !hRes.ok { rc = 1 }
+                    _ = this.notifier.notifyTaskCompleted(TaskCompletionEvent(pid, "Agent Harness", task, rc, hRes.elapsedMs, "agent", hRes.finalAnswer, true), time.nowMs())
+                    this.lastCommandOutput = hRes.formatSummary()
+                    return this.lastCommandOutput
+                }
+                this.lastCommandOutput = "agent:status=" + this.agent.consentStatus + "|provider=" + this.agent.provider + "|model=" + this.agent.selectedModelId
+                return this.lastCommandOutput
+            }
+            if c == "update" {
+                sub = parsed.args.trim().toLower()
+                if sub == "skip" {
+                    sk = this.skipAvailableUpdate()
+                    this.lastCommandOutput = "update:skipped:v" + sk
+                    return this.lastCommandOutput
+                }
+                if sub == "dismiss" || sub == "later" {
+                    this.dismissUpdatePopup()
+                    this.lastCommandOutput = "update:dismissed"
+                    return this.lastCommandOutput
+                }
+                endpoint = ""
+                if parsed.args.trim().startsWith("http://") || parsed.args.trim().startsWith("https://") {
+                    endpoint = parsed.args.trim()
+                }
+                uInfo = this.checkUpdatesOnStartup(endpoint)
+                this.lastCommandOutput = uInfo.summaryLine()
+                return this.lastCommandOutput
+            }
+            if c == "notify" {
+                sub = parsed.args.trim().toLower()
+                if sub == "on" {
+                    this.settings.notifyOnComplete = true
+                    this.syncSettingsToServices()
+                    this.lastCommandOutput = "notify:enabled=true"
+                    return this.lastCommandOutput
+                }
+                if sub == "off" {
+                    this.settings.notifyOnComplete = false
+                    this.syncSettingsToServices()
+                    this.lastCommandOutput = "notify:enabled=false"
+                    return this.lastCommandOutput
+                }
+                if sub == "sound on" {
+                    this.settings.notifySound = true
+                    this.syncSettingsToServices()
+                    this.lastCommandOutput = "notify:sound=true"
+                    return this.lastCommandOutput
+                }
+                if sub == "sound off" {
+                    this.settings.notifySound = false
+                    this.syncSettingsToServices()
+                    this.lastCommandOutput = "notify:sound=false"
+                    return this.lastCommandOutput
+                }
+                if sub.startsWith("min ") {
+                    ms = sub.slice(4, len(sub)).trim().toInt()
+                    this.settings.notifyMinDurationMs = clamp(ms, 0, 300000)
+                    this.syncSettingsToServices()
+                    this.lastCommandOutput = "notify:minDurationMs=" + str(this.settings.notifyMinDurationMs)
+                    return this.lastCommandOutput
+                }
+                if sub == "test" {
+                    ev = TaskCompletionEvent(this.workspace.activePaneId(), "upterm", "test-task", 0, max(this.notifier.minDurationMs, 3500), "manual", "Terminal task completed", true)
+                    rec = this.notifier.notifyTaskCompleted(ev, time.nowMs())
+                    this.lastCommandOutput = "notify:delivered=" + str(rec.delivered) + "|sound=" + str(rec.soundPlayed) + "|reason=" + rec.suppressedReason
+                    return this.lastCommandOutput
+                }
+                this.lastCommandOutput = "notify:enabled=" + str(this.notifier.enabled) + "|sound=" + str(this.notifier.soundEnabled) + "|soundName=" + this.notifier.soundName + "|minMs=" + str(this.notifier.minDurationMs) + "|focused=" + str(this.notifier.windowFocused)
                 return this.lastCommandOutput
             }
             # Plugin-registered @ command invocation
@@ -662,6 +834,27 @@ class UptermApp {
         if action.startsWith("lightbox:open:") {
             mid = action.slice(14, len(action))
             return this.media.openLightbox(mid)
+        }
+        if action == "window:focus" {
+            this.setWindowFocused(true)
+            return true
+        }
+        if action == "window:blur" {
+            this.setWindowFocused(false)
+            return true
+        }
+        if action == "update:later" {
+            this.dismissUpdatePopup()
+            return true
+        }
+        if action == "update:skip" {
+            _ = this.skipAvailableUpdate()
+            return true
+        }
+        if action == "update:install" {
+            _ = this.updater.openReleaseUrl(this.updateInfo.releaseUrl)
+            this.dismissUpdatePopup()
+            return true
         }
         if action.startsWith("tab:select:") {
             tid = action.slice(11, len(action))
@@ -763,7 +956,31 @@ class UptermApp {
             sBody.addChild(uiSlider("set-font", 10.0, 28.0, float(this.settings.fontSize), 1.0, "settings:fontSize"))
             sBody.addChild(uiToggle("set-media", "Inline Media", this.settings.enableInlineMedia, "settings:media"))
             sBody.addChild(uiToggle("set-ext", "JS Extensions", this.settings.enableJsExtensions, "settings:ext"))
+            sBody.addChild(uiToggle("set-auto-update", "Check Updates on Startup", this.settings.autoCheckUpdates, "settings:autoUpdate"))
+            sBody.addChild(uiToggle("set-notify", "Notify When Unfocused", this.settings.notifyOnComplete, "settings:notify"))
+            sBody.addChild(uiToggle("set-notify-sound", "Notification Sound", this.settings.notifySound, "settings:notifySound"))
             root.addChild(uiDrawer("settings-drawer", "Settings", "right", true, "settings:toggle", sBody))
+        }
+
+        # Startup Auto-Update Popup Notification (flat monochrome)
+        if this.updatePopupOpen && this.updateInfo.updateAvailable {
+            uModal = uiColumn("upterm-update-popup", 10)
+            uModal.setProp("class", "upterm-update-popup")
+            uModal.setAria("role", "dialog")
+            uModal.setAria("aria-label", "upterm Update Available")
+            uHdr = uiRow("upterm-update-hdr", 8)
+            uHdr.addChild(uiHeading("upterm-update-title", 3, "Update Available"))
+            uHdr.addChild(uiBadge("upterm-update-ver", "v" + this.updateInfo.currentVersion + " -> v" + this.updateInfo.latestVersion))
+            uModal.addChild(uHdr)
+            notesTxt = this.updateInfo.shortNotes(220)
+            if notesTxt == "" { notesTxt = "A newer release of upterm is available to download." }
+            uModal.addChild(uiText("upterm-update-notes", notesTxt, "secondary"))
+            uBtns = uiRow("upterm-update-actions", 8)
+            uBtns.addChild(uiButton("upterm-update-now", "Update Now", "primary", "update:install"))
+            uBtns.addChild(uiButton("upterm-update-later", "Later", "ghost", "update:later"))
+            uBtns.addChild(uiButton("upterm-update-skip", "Skip Version", "ghost", "update:skip"))
+            uModal.addChild(uBtns)
+            root.addChild(uModal)
         }
 
         # Command Palette

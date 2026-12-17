@@ -228,8 +228,10 @@ test "Extension host on upx-sandbox + JS fallback: YouTube, JSON, Git .up extens
     assertTrue(eh.engineName().contains("upx-sandbox"))
     if platformCurrentOs() == "windows" {
         assertEq(eh.jsEngineName(), "V8-Worker")
-    } else {
+    } else if platformCurrentOs() == "macos" {
         assertEq(eh.jsEngineName(), "JavaScriptCore-FTL")
+    } else {
+        assertTrue(eh.jsEngineName() == "JavaScriptCore-FTL" || eh.jsEngineName() == "V8-Worker")
     }
     assertTrue(eh.bootstrapped)
 

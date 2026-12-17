@@ -227,6 +227,9 @@ jobs:
           ./upterm --themes
           ./upterm --guardrail "rm -rf /tmp/x"
           ./upterm --guardrail "tail -f /var/log/app.log"
+          ./upterm --agent-models
+          ./upterm --agent-verify
+          ./upterm --agent-run "inspect project structure" --harness-only
           ./upterm --module-info
           ./upterm --module-invoke status
 
@@ -248,6 +251,12 @@ jobs:
           & .\upterm.exe --guardrail "rm -rf /tmp/x"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\upterm.exe --guardrail "tail -f /var/log/app.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\upterm.exe --agent-models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\upterm.exe --agent-verify
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\upterm.exe --agent-run "inspect project structure" --harness-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\upterm.exe --module-info
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
