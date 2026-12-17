@@ -27,7 +27,7 @@ export func Footer({ navigate }) {
             { label: "Preview", href: "/playground" },
             { label: "GitHub", href: "https://github.com/KennethanCeyer/upterm", external: true }
         ]}
-        ecosystemSites={ECOSYSTEM_SITES}
+        ecosystemCurrent="upterm"
         ecosystemLabel="Ecosystem"
         navigate={navigate}
     />

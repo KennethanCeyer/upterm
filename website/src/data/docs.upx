@@ -130,11 +130,11 @@ export const DOC_CHAPTERS = [
         ]
     },
     {
-        slug: "themes-and-settings",
+        slug: "settings-drawer",
         group: "Workspace & UI",
-        title: "88 Themes & Settings Drawer",
-        subtitle: "Live palettes, .colortheme import, icons & font scale",
-        description: "Preview 88 built-in Light and Dark palettes live from the right-docked Settings drawer, toggle monochrome modes, choose app icons, scale fonts, and import custom .colortheme files.",
+        title: "Settings Drawer",
+        subtitle: "Live right-docked drawer, app icons & font scaling",
+        description: "Configure themes, app icons, and typography live from the right-docked Settings drawer without interrupting your active shell.",
         sections: [
             {
                 id: "settings-drawer",
@@ -146,7 +146,16 @@ export const DOC_CHAPTERS = [
                     alt: "upterm Settings drawer switching across 88 built-in themes live",
                     caption: "Real upterm capture showing the right-docked Settings drawer with dual-swatch theme selection."
                 }
-            },
+            }
+        ]
+    },
+    {
+        slug: "themes",
+        group: "Workspace & UI",
+        title: "88 Themes",
+        subtitle: "Built-in palettes and custom .colortheme import",
+        description: "Switch across 88 built-in Light and Dark palettes or import custom `.colortheme` files inline via `@theme`.",
+        sections: [
             {
                 id: "palettes",
                 heading: "Built-In Palettes & Custom .colortheme",
@@ -172,11 +181,11 @@ export const DOC_CHAPTERS = [
         ]
     },
     {
-        slug: "at-commands-and-agent",
+        slug: "at-commands",
         group: "Agent & Media",
-        title: "Inline @ Commands & Local Agent",
-        subtitle: "Opt-in local models, RAM memory & safety guardrails",
-        description: "Trigger inline @ command autocomplete without touching the shell line, query opt-in local open-weights LLMs backed by RAM-only context, and block destructive operations automatically.",
+        title: "Inline @ Commands",
+        subtitle: "Non-intrusive @ IntelliSense overlay at any prompt",
+        description: "Trigger inline `@` command autocomplete for themes, attachments, splits, plugins, and agent controls without touching your shell line.",
         sections: [
             {
                 id: "at-overlay",
@@ -194,7 +203,16 @@ export const DOC_CHAPTERS = [
                         ["@plugin install <dir>", "Register a sandboxed .up (upx) or legacy JS plugin"]
                     ]
                 }
-            },
+            }
+        ]
+    },
+    {
+        slug: "local-agent",
+        group: "Agent & Media",
+        title: "Local LLM Agent",
+        subtitle: "Opt-in local models, volatile RAM memory & safety guardrails",
+        description: "Query opt-in local open-weights LLMs backed by RAM-only context with automatic safety guardrails.",
+        sections: [
             {
                 id: "local-agent",
                 heading: "Opt-In Local LLM, Blue Aura & Floating HUD",
@@ -234,11 +252,11 @@ export const DOC_CHAPTERS = [
         ]
     },
     {
-        slug: "inline-media-and-clipboard",
+        slug: "inline-media",
         group: "Agent & Media",
-        title: "Inline Media & Clipboard History",
-        subtitle: "Inline thumbnails, hover links, 25 to 400% Lightbox & multi-image paste",
-        description: "Display local images directly inside terminal output, hover mixed-text image paths without shifting lines, zoom images up to 400% in the Lightbox, and manage multi-image clipboard history.",
+        title: "Inline Media",
+        subtitle: "Inline image thumbnails and smart hover links",
+        description: "Display local images directly inside terminal output and preview mixed-text image paths on hover without shifting lines.",
         sections: [
             {
                 id: "inline-thumbs",
@@ -253,7 +271,16 @@ export const DOC_CHAPTERS = [
                 codeTitle: "attaching media inline",
                 codeLang: "bash",
                 code: "@attach ./architecture-chart.png\n# Or print pure local image paths from any script:\necho ./dist/chart.png ./dist/capture.png"
-            },
+            }
+        ]
+    },
+    {
+        slug: "clipboard",
+        group: "Agent & Media",
+        title: "Lightbox & Clipboard History",
+        subtitle: "25% to 400% Lightbox zoom and multi-image clipboard history",
+        description: "Inspect inline media at up to 400% zoom and copy/paste text and multiple images with built-in Clipboard History.",
+        sections: [
             {
                 id: "lightbox-and-clipboard",
                 heading: "25% to 400% Lightbox & Multi-Image Clipboard",
@@ -268,11 +295,11 @@ export const DOC_CHAPTERS = [
         ]
     },
     {
-        slug: "ime-search-and-history",
+        slug: "ime",
         group: "Agent & Media",
-        title: "Native IME, Search & Fuzzy History",
-        subtitle: "CJK cursor preedit, Ctrl+F highlight, fzf bar & ghost suggestions",
-        description: "Compose Korean, Japanese, and Chinese inline right at the terminal cursor, highlight Unicode matches across scrollback, search history with fzf-style subsequence ranking, and accept ghost auto-suggestions.",
+        title: "Native CJK IME",
+        subtitle: "Inline Korean, Japanese, and Chinese cursor preedit composition",
+        description: "Compose Korean, Japanese, and Chinese inline directly on the active terminal cursor without detached composition windows.",
         sections: [
             {
                 id: "native-ime",
@@ -284,7 +311,16 @@ export const DOC_CHAPTERS = [
                     alt: "upterm inline Korean IME composition directly at the cursor",
                     caption: "Real upterm capture demonstrating inline Korean (Hangul) IME composition at the active cursor."
                 }
-            },
+            }
+        ]
+    },
+    {
+        slug: "search-history",
+        group: "Agent & Media",
+        title: "Search & Fuzzy History",
+        subtitle: "Ctrl+F scrollback highlight, Ctrl+Shift+F fzf bar & ghost suggestions",
+        description: "Highlight Unicode matches across scrollback, search history with fzf-style subsequence ranking, and accept ghost auto-suggestions.",
+        sections: [
             {
                 id: "search-and-fzf",
                 heading: "Ctrl+F Scrollback Search & Ctrl+Shift+F Fuzzy History",
@@ -385,9 +421,17 @@ export const DOC_CHAPTERS = [
     }
 ]
 
+const DOC_SLUG_ALIASES = {
+    "themes-and-settings": "themes",
+    "at-commands-and-agent": "at-commands",
+    "inline-media-and-clipboard": "inline-media",
+    "ime-search-and-history": "ime"
+}
+
 export func findDocChapter(slug) {
+    const resolved = DOC_SLUG_ALIASES[slug] || slug
     for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
-        if DOC_CHAPTERS[i].slug === slug {
+        if DOC_CHAPTERS[i].slug === resolved {
             return DOC_CHAPTERS[i]
         }
     }
