@@ -173,7 +173,7 @@ if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopEl
     let layer = (w[kCGWindowLayer as String] as? Int) ?? 0
     if layer != 0 { continue }
     guard let b = w[kCGWindowBounds as String] as? [String: Any],
-          let width = b["Width"] as? Double, width > 320,
+          let width = b["Width"] as? Double, width > 220,
           let height = b["Height"] as? Double, height > 220,
           let num = w[kCGWindowNumber as String] as? Int else { continue }
     if mode == "pid" {
@@ -269,12 +269,13 @@ echo "[upterm-mac] /Applications/upterm.app installed & signature verified"
 
 osascript <<'EOF' 2>/dev/null || true
 tell application "Finder"
+  close every window
   activate
   open information window of (POSIX file "/Applications/upterm.app" as alias)
 end tell
 EOF
 sleep 1.2
-WID_APPS="$(/tmp/upterm_wid --owner Finder --title "upterm.app Info" 2>/dev/null || /tmp/upterm_wid --owner Finder --title "Info" 2>/dev/null || /tmp/upterm_wid --owner Finder 2>/dev/null || true)"
+WID_APPS="$(/tmp/upterm_wid --owner Finder --title "upterm.app Info" 2>/dev/null || /tmp/upterm_wid --owner Finder --title "Info" 2>/dev/null || /tmp/upterm_wid --owner Finder --title "정보" 2>/dev/null || /tmp/upterm_wid --owner Finder 2>/dev/null || true)"
 if [ -n "$WID_APPS" ]; then
   screencapture -x -o -l "$WID_APPS" /tmp/upterm_dmg_shots/step2_applications.png || screencapture -x -l "$WID_APPS" /tmp/upterm_dmg_shots/step2_applications.png
 fi
@@ -416,30 +417,37 @@ run_upterm_capture "dark" "still" "$STEP4_SCRIPT" /tmp/upterm_dmg_shots/step4_la
 echo "[upterm-mac] 4/5 recording REAL-TIME live macOS video (Dark & Light) + scene stills..."
 
 LIVE_DEMO_SCRIPT=$(cat <<'EOF'
-sleep 0.25
-type_cmd 'upterm --version'
-upterm --version
-sleep 0.35
-type_cmd 'upterm font size 15 --no-persist'
-upterm font size 15 --no-persist
-sleep 0.45
-type_cmd 'upterm pref search upterm --no-persist'
-upterm pref search upterm --no-persist
-sleep 0.95
-upterm pref search close --no-persist >/dev/null
-type_cmd 'upterm layout agent open --no-persist'
-upterm layout agent open --no-persist
-sleep 1.15
-upterm layout agent close --no-persist >/dev/null
-type_cmd 'upterm pref settings open appearance --no-persist'
-upterm pref settings open appearance --no-persist
-sleep 1.1
-upterm pref settings open typography --no-persist >/dev/null
-sleep 1.1
-upterm pref settings close --no-persist >/dev/null
-type_cmd 'upterm layout split right --no-persist'
-upterm layout split right --no-persist
-sleep 1.1
+if [ ! -f "$ZDOTDIR/.live_once" ]; then
+  touch "$ZDOTDIR/.live_once"
+  sleep 0.25
+  type_cmd 'upterm --version'
+  upterm --version
+  sleep 0.35
+  type_cmd 'upterm font size 15 --no-persist'
+  upterm font size 15 --no-persist
+  sleep 0.45
+  type_cmd 'upterm pref search upterm --no-persist'
+  upterm pref search upterm --no-persist
+  sleep 0.95
+  upterm pref search close --no-persist >/dev/null
+  type_cmd 'upterm layout agent open --no-persist'
+  upterm layout agent open --no-persist
+  sleep 1.15
+  upterm layout agent close --no-persist >/dev/null
+  type_cmd 'upterm pref settings open appearance --no-persist'
+  upterm pref settings open appearance --no-persist
+  sleep 1.1
+  upterm pref settings open typography --no-persist >/dev/null
+  sleep 1.1
+  upterm pref settings close --no-persist >/dev/null
+  type_cmd 'upterm layout split right --no-persist'
+  upterm layout split right --no-persist
+  sleep 1.1
+else
+  p10k_prompt
+  printf 'upterm --version\n'
+  upterm --version
+fi
 EOF
 )
 
@@ -448,13 +456,24 @@ run_upterm_capture "light" "live" "$LIVE_DEMO_SCRIPT" /tmp/upterm_live_light 9.2
 
 # Dedicated high-res Retina stills for website showcase tabs & README feature demos
 SPLIT_SCRIPT=$(cat <<'EOF'
-p10k_prompt
-printf 'git log -n 4 --oneline\n'
-git log -n 4 --oneline
-printf '\n'
-p10k_prompt
-printf 'upterm layout split right --no-persist\n'
-upterm layout split right --no-persist
+if [ ! -f "$ZDOTDIR/.split_once" ]; then
+  touch "$ZDOTDIR/.split_once"
+  p10k_prompt
+  printf 'git log -n 4 --oneline\n'
+  git log -n 4 --oneline
+  printf '\n'
+  p10k_prompt
+  printf 'upterm layout split right --no-persist\n'
+  upterm layout split right --no-persist
+else
+  p10k_prompt
+  printf 'upterm --no-gui\n'
+  upterm --no-gui
+  printf '\n'
+  p10k_prompt
+  printf 'upterm --profiles\n'
+  upterm --profiles | sed -E 's|/Users/[^/ ]+|~|g'
+fi
 EOF
 )
 run_upterm_capture "dark" "still" "$SPLIT_SCRIPT" /tmp/upterm_dmg_shots/scene_split_dark.png 2.4
