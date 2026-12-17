@@ -540,10 +540,10 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
             return
         }
 
-        if lower.indexOf("한글") >= 0 || lower.indexOf("ime") >= 0 {
+        if lower.indexOf("unicode") >= 0 || lower.indexOf("ime") >= 0 {
             setEntries((prev) => prev.concat([{
                 id: id, path: path, sym: sym, cmd: trimmed,
-                lines: [{ text: "한글 IME preedit composed inline at active cursor", tone: "green" }]
+                lines: [{ text: "UTF-8 IME preedit composed inline at active cursor", tone: "green" }]
             }]))
             setInputVal("")
             return

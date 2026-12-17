@@ -867,7 +867,7 @@ func drawMediaFzfCanvas(ctx, w, h, t, pal, state, reduced) {
     ctx.fillStyle = pal.ink
     ctx.fillText("echo '", 42, imeY)
 
-    const preedit = "한글 · 日本語"
+    const preedit = "café · naïve"
     const preX = 42 + ctx.measureText("echo '").width
     const preW = ctx.measureText(preedit).width
     ctx.fillStyle = hexAlpha(pal.cyan, 0.16)

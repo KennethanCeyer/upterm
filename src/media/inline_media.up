@@ -38,7 +38,7 @@ func trimImageExtToken(raw: str) -> str {
             endIdx = idx + len(ext)
             if endIdx == len(raw) { return raw }
             after = raw.byteAt(endIdx)
-            # Non-ASCII particle (e.g. Korean 에서/을/를) or punctuation directly after extension
+            # Non-ASCII multibyte suffix or punctuation directly after extension
             if after >= 128 || after == 46 || after == 44 || after == 59 || after == 58 || after == 41 || after == 93 || after == 33 || after == 63 {
                 trimEnd = endIdx
                 break

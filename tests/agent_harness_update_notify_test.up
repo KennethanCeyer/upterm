@@ -256,7 +256,7 @@ test "standalone agent harness executes key workflows without external LLM and e
     assertTrue(rInsp.formatSummary().contains("[agent-harness]"))
 
     # 2. Git diagnostics (multi-step branch + status + log)
-    rGit = h.runHarnessOnly("git 상태 확인해줘", os.cwd(), "")
+    rGit = h.runHarnessOnly("check git status", os.cwd(), "")
     assertTrue(rGit.ok)
     assertEq(rGit.completedSteps, 3)
     assertTrue(rGit.finalAnswer.contains("Branch:"))
@@ -294,7 +294,7 @@ test "standalone agent harness executes key workflows without external LLM and e
     assertTrue(rCd.cwd.endsWith("src"))
     rSplit = h.runHarnessOnly("split down", os.cwd(), "")
     assertTrue(rSplit.finalAnswer.contains("pane:splitDown"))
-    rHist = h.runHarnessOnly("방금 뭐 했어?", os.cwd(), "[TIME +00:00]\n[input] up test")
+    rHist = h.runHarnessOnly("show recent history", os.cwd(), "[TIME +00:00]\n[input] up test")
     assertTrue(rHist.finalAnswer.contains("up test"))
     assertFalse(h.runHarnessOnly("   ", os.cwd(), "").ok)
     assertFalse(h.executeTool("format_disk", "/", "", os.cwd()).allowed)
@@ -719,13 +719,13 @@ test "deep coverage: cross-OS command builders, curl transport, fallback/budget 
     assertEq(compareSemver("0.2.0-alpha", "0.2.0-alpha1"), -1)
     assertEq(compareSemver("0.2.0-alpha1", "0.2.0-alpha"), 1)
 
-    # AgentHarness additional branches: 실행 prefix, mid-string run, missing read/cd, package.json/Cargo.toml build detection, error without fallback
+    # AgentHarness additional branches: exec prefix, mid-string run, missing read/cd, package.json/Cargo.toml build detection, error without fallback
     tmpProj = path.join(file.tempDir(), "upterm_harness_proj_" + str(os.pid()))
     if !file.exists(tmpProj) { file.mkdirAll(tmpProj) }
     file.writeAll(path.join(tmpProj, "package.json"), "{\"name\":\"demo\"}")
     hExtra = AgentHarness()
     hExtra.dryRun = true
-    assertTrue(hExtra.runHarnessOnly("실행 echo KO_RUN", os.cwd(), "").ok)
+    assertTrue(hExtra.runHarnessOnly("exec echo EXEC_RUN", os.cwd(), "").ok)
     assertTrue(hExtra.runHarnessOnly("please run echo MID_RUN", os.cwd(), "").ok)
     assertFalse(hExtra.runHarnessOnly("cd nonexistent_sub_999", os.cwd(), "").ok)
     assertFalse(hExtra.runHarnessOnly("read nonexistent_file_999.txt", os.cwd(), "").ok)

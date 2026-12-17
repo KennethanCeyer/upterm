@@ -134,7 +134,7 @@ test "local lightweight LLM agent consent flow, cd/run/keybind control, guardrai
     pid = app.workspace.activePaneId()
 
     # Unknown @ question triggers local lightweight neutral LLM install consent prompt
-    ask1 = app.handleInputLine("@ 현재 폴더 파일 목록 보여줘", true)
+    ask1 = app.handleInputLine("@ show files in current directory", true)
     assertEq(app.agent.consentStatus, AgentConsentStatus.AwaitingApproval)
     assertTrue(ask1.contains("gemma3:1b"))
     assertTrue(app.agent.selectModel("phi4-mini"))
@@ -162,7 +162,7 @@ test "local lightweight LLM agent consent flow, cd/run/keybind control, guardrai
     assertEq(len(app.driver.auditDesignCompliance()), 0)
 
     # Agent can trigger keybindings (split pane) and safe run (tail -f), while guardrail blocks rm -rf
-    kbOut = app.handleInputLine("@ 화면 오른쪽으로 분할해줘", true)
+    kbOut = app.handleInputLine("@ split pane right", true)
     assertTrue(kbOut.contains("[agent:keybind] pane:splitRight"))
     assertEq(len(app.workspace.paneIdsInActiveTab()), 2)
 
@@ -230,12 +230,12 @@ test "ephemeral in-memory LLM session context: 5s time hinting, byte cutoff, key
 
     app.openNewTab("sh", file.tempDir(), false)
     pid = app.workspace.activePaneId()
-    app.handleInputLine("@ 현재 작업 정리해줘", true)
+    app.handleInputLine("@ summarize current workspace", true)
     app.handleInputLine("@agent approve", true)
     assertTrue(app.sessionMemories[pid].enabled)
     app.sendCommand("git status")
     app.dispatchAction("palette:toggle")
-    histReply = app.handleInputLine("@ 방금 뭐 했어?", true)
+    histReply = app.handleInputLine("@ show recent history", true)
     assertTrue(histReply.contains("[input] git status"))
     assertTrue(histReply.contains("[keybind] palette:toggle"))
 

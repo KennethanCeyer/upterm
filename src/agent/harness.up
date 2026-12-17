@@ -298,11 +298,11 @@ class AgentHarness {
             return res
         }
 
-        # 1. Explicit shell execution: "run <cmd>" or "실행 <cmd>"
-        if ql.startsWith("run ") || ql.contains(" run ") || ql.startsWith("실행 ") {
+        # 1. Explicit shell execution: "run <cmd>" or "exec <cmd>"
+        if ql.startsWith("run ") || ql.contains(" run ") || ql.startsWith("exec ") {
             cmd = q
             if ql.startsWith("run ") { cmd = q.slice(4, len(q)).trim() }
-            else if ql.startsWith("실행 ") { cmd = q.slice(len("실행 "), len(q)).trim() }
+            else if ql.startsWith("exec ") { cmd = q.slice(5, len(q)).trim() }
             else {
                 idx = ql.indexOf(" run ")
                 cmd = q.slice(idx + 5, len(q)).trim()
@@ -398,7 +398,7 @@ class AgentHarness {
         }
 
         # 6. Multi-step Git Diagnostics workflow
-        if ql.contains("git") || ql.contains("branch") || ql.contains("커밋") || ql.contains("브랜치") {
+        if ql.contains("git") || ql.contains("branch") || ql.contains("commit") {
             tr1 = this.executeTool("run", "git branch --show-current", "", workDir)
             res.toolResults.push(tr1)
             res.completedSteps += 1
@@ -422,7 +422,7 @@ class AgentHarness {
         }
 
         # 7. Multi-step Project Inspection workflow (list_files + manifest inspection)
-        if ql.contains("inspect") || ql.contains("project") || ql.contains("structure") || ql.contains("files") || ql.contains("프로젝트") || ql.contains("구조") || ql.contains("목록") || ql.contains("ls") {
+        if ql.contains("inspect") || ql.contains("project") || ql.contains("structure") || ql.contains("files") || ql.contains("ls") {
             tr1 = this.executeTool("list_files", ".", "", workDir)
             res.toolResults.push(tr1)
             res.completedSteps += 1
@@ -449,7 +449,7 @@ class AgentHarness {
         }
 
         # 8. Multi-step Build / Test / Lint workflow
-        if ql.contains("test") || ql.contains("lint") || ql.contains("build") || ql.contains("테스트") || ql.contains("빌드") {
+        if ql.contains("test") || ql.contains("lint") || ql.contains("build") {
             detectCmd = "pwd"
             if file.exists(path.join(workDir, "upkg.toml")) {
                 if ql.contains("lint") { detectCmd = "up lint src/ tests/" }
@@ -477,9 +477,9 @@ class AgentHarness {
         }
 
         # 9. Keybind / terminal actions
-        if ql.contains("split") || ql.contains("분할") {
+        if ql.contains("split") {
             kb = "pane:splitRight"
-            if ql.contains("down") || ql.contains("아래") || ql.contains("수직") { kb = "pane:splitDown" }
+            if ql.contains("down") || ql.contains("vertical") { kb = "pane:splitDown" }
             tr = this.executeTool("keybind", kb, "", workDir)
             res.toolResults.push(tr)
             res.completedSteps += 1
@@ -488,7 +488,7 @@ class AgentHarness {
             res.elapsedMs = max(0, time.nowMs() - t0)
             return res
         }
-        if ql.contains("new tab") || ql.contains("새 탭") {
+        if ql.contains("new tab") {
             tr = this.executeTool("keybind", "tab:new", "", workDir)
             res.toolResults.push(tr)
             res.completedSteps += 1
@@ -497,7 +497,7 @@ class AgentHarness {
             res.elapsedMs = max(0, time.nowMs() - t0)
             return res
         }
-        if ql.contains("pwd") || ql.contains("현재 경로") || ql.contains("어디") {
+        if ql.contains("pwd") || ql.contains("current directory") || ql.contains("where am i") {
             tr = this.executeTool("run", "pwd", "", workDir)
             res.toolResults.push(tr)
             res.completedSteps += 1
@@ -506,7 +506,7 @@ class AgentHarness {
             res.elapsedMs = max(0, time.nowMs() - t0)
             return res
         }
-        if (ql.contains("방금") || ql.contains("최근") || ql.contains("history") || ql.contains("context") || ql.contains("뭐 했")) && sessionContext != "" {
+        if (ql.contains("recent") || ql.contains("history") || ql.contains("context") || ql.contains("what did i")) && sessionContext != "" {
             res.completedSteps += 1
             res.trace.push("step 1 [OK] answer: session-context")
             res.finalAnswer = "Session context:\n" + sessionContext
@@ -534,8 +534,8 @@ class AgentHarness {
             return res
         }
 
-        # 11. System / date / disk / workspace quick queries (Korean & English)
-        if ql.contains("시간") || ql.contains("날짜") || ql.contains("what time") || ql.contains("current date") {
+        # 11. System / date / disk / workspace quick queries
+        if ql.contains("what time") || ql.contains("current date") {
             tr = this.executeTool("run", "date", "", workDir)
             res.toolResults.push(tr)
             res.completedSteps += 1
@@ -544,7 +544,7 @@ class AgentHarness {
             res.elapsedMs = max(0, time.nowMs() - t0)
             return res
         }
-        if ql.contains("디스크") || ql.contains("disk") || ql.contains("용량") {
+        if ql.contains("disk") || ql.contains("storage") {
             tr = this.executeTool("run", "df -h .", "", workDir)
             res.toolResults.push(tr)
             res.completedSteps += 1
@@ -553,7 +553,7 @@ class AgentHarness {
             res.elapsedMs = max(0, time.nowMs() - t0)
             return res
         }
-        if ql.contains("시스템") || ql.contains("os") || ql.contains("system info") || ql.contains("커널") {
+        if ql.contains("system") || ql.contains("os") || ql.contains("system info") || ql.contains("kernel") {
             tr = this.executeTool("run", "uname -a", "", workDir)
             res.toolResults.push(tr)
             res.completedSteps += 1

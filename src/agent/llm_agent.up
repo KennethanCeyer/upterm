@@ -331,15 +331,15 @@ class LocalLlmAgent {
             steps.push(this.evaluateAction("cd", dir))
             return steps
         }
-        if ql.contains("split") || ql.contains("분할") {
-            if ql.contains("down") || ql.contains("아래") || ql.contains("수직") {
+        if ql.contains("split") {
+            if ql.contains("down") || ql.contains("vertical") {
                 steps.push(this.evaluateAction("keybind", "pane:splitDown"))
             } else {
                 steps.push(this.evaluateAction("keybind", "pane:splitRight"))
             }
             return steps
         }
-        if ql.contains("new tab") || ql.contains("새 탭") {
+        if ql.contains("new tab") {
             steps.push(this.evaluateAction("keybind", "tab:new"))
             return steps
         }
@@ -349,15 +349,15 @@ class LocalLlmAgent {
             steps.push(this.evaluateAction("run", cmd))
             return steps
         }
-        if ql.contains("files") || ql.contains("목록") || ql.contains("ls") {
+        if ql.contains("files") || ql.contains("ls") {
             steps.push(this.evaluateAction("run", "ls -la"))
             return steps
         }
-        if ql.contains("pwd") || ql.contains("현재 경로") || ql.contains("어디") {
+        if ql.contains("pwd") || ql.contains("current directory") {
             steps.push(this.evaluateAction("run", "pwd"))
             return steps
         }
-        if (ql.contains("방금") || ql.contains("최근") || ql.contains("history") || ql.contains("context") || ql.contains("뭐 했")) && sessionContext != "" {
+        if (ql.contains("recent") || ql.contains("history") || ql.contains("context")) && sessionContext != "" {
             steps.push(this.evaluateAction("answer", "Session context:\n" + sessionContext))
             return steps
         }

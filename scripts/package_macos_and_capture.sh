@@ -574,9 +574,9 @@ EOF
 
 SEARCH_SCRIPT=$(cat <<'EOF'
 p10k_prompt
-printf 'upterm --version && echo "한글 IME · Powerlevel10k Unicode OK"\n'
+printf 'upterm --version && echo "UTF-8 IME · Powerlevel10k Unicode OK"\n'
 upterm --version
-printf '한글 IME · Powerlevel10k Unicode OK · ╭─   ~/upterm   main ✔ \n\n'
+printf 'UTF-8 IME · Powerlevel10k Unicode OK · ╭─   ~/upterm   main ✔ \n\n'
 p10k_prompt
 printf 'upterm pref search upterm --no-persist\n'
 upterm pref search upterm --no-persist
