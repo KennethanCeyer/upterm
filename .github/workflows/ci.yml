@@ -96,6 +96,8 @@ jobs:
         run: |
           set -euo pipefail
           sh ./install.sh
+          export UP_NO_AUTO_DISPATCH=1
+          echo "UP_NO_AUTO_DISPATCH=1" >> "$GITHUB_ENV"
           export UP_RUNTIME_DIR="$PWD/runtime"
           if [ -n "${{ matrix.bootstrap_target }}" ]; then
             UP_NO_SPLIT=1 up build -O2 --no-cache --target ${{ matrix.bootstrap_target }} -o "${RUNNER_TEMP:-/tmp}/up-stage1" src/main.up
@@ -133,6 +135,8 @@ jobs:
           $env:PATH = "C:\Program Files\Git\usr\bin;$UpBinDir;$OrigPath"
           $env:UP_RUNTIME_DIR = (Resolve-Path "runtime").Path
           $env:UP_NO_SPLIT = "1"
+          $env:UP_NO_AUTO_DISPATCH = "1"
+          Add-Content -Path $env:GITHUB_ENV -Value "UP_NO_AUTO_DISPATCH=1"
           $env:UP_CACHE_DIR = Join-Path $env:RUNNER_TEMP "up-boot-cache"
 
           $Stage1 = Join-Path $env:RUNNER_TEMP "up-stage1.exe"
