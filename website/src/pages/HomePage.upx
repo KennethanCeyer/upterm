@@ -293,7 +293,7 @@ export func HomePage({ navigate, theme }) {
                         <h3 className="feature-title">Tabs & Split Panes</h3>
                         <p className="feature-text">Recursive splits, drag-to-split docking, window tear-off, and 5-second tab recovery.</p>
                     </a>
-                    <a href="/docs/at-commands-and-agent" className="feature-item" onClick={(e) => go(e, "/docs/at-commands-and-agent")}>
+                    <a href="/docs/at-commands" className="feature-item" onClick={(e) => go(e, "/docs/at-commands")}>
                         <i className="ri-shield-keyhole-line feature-icon" aria-hidden="true" />
                         <h3 className="feature-title">Local Agent & Guardrails</h3>
                         <p className="feature-text">Opt-in local models, RAM-only timeline memory, and destructive command blocking.</p>

@@ -21,7 +21,7 @@ export func PlaygroundPage({ navigate, theme }) {
                     <i className="ri-download-line" aria-hidden="true" />
                     <span>Install Native Binary</span>
                 </a>
-                <a href="/docs/at-commands-and-agent" className="btn-secondary" onClick={(e) => go(e, "/docs/at-commands-and-agent")}>
+                <a href="/docs/at-commands" className="btn-secondary" onClick={(e) => go(e, "/docs/at-commands")}>
                     <i className="ri-shield-check-line" aria-hidden="true" />
                     <span>Agent & Guardrail Docs</span>
                 </a>
