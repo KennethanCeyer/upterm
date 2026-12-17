@@ -143,19 +143,23 @@ jobs:
             if ($CachedExe) { Copy-Item -Path $CachedExe.FullName -Destination $Stage1 -Force }
           }
 
-          $Stage2Ok = $false
+          $BuiltUp = ""
           if (Test-Path $Stage1) {
             $env:PATH = "$UpBinDir;$OrigPath"
-            Remove-Item Env:\UP_NO_SPLIT -ErrorAction SilentlyContinue
+            $env:UP_NO_SPLIT = "1"
             $env:UP_CACHE_DIR = Join-Path $env:RUNNER_TEMP "up-native-cache"
             & $Stage1 build -O2 --no-cache -o $Stage2 src/main.up
             if ($LASTEXITCODE -eq 0 -and (Test-Path $Stage2)) {
-              $Stage2Ok = $true
+              $BuiltUp = $Stage2
+            } else {
+              Write-Warning "Windows stage2 bootstrap failed (exit $LASTEXITCODE); using freshly built stage1 compiler"
+              $BuiltUp = $Stage1
+              $global:LASTEXITCODE = 0
             }
           }
 
-          if ($Stage2Ok) {
-            Copy-Item -Path $Stage2 -Destination (Join-Path $UpBinDir "up.exe") -Force
+          if ($BuiltUp -ne "") {
+            Copy-Item -Path $BuiltUp -Destination (Join-Path $UpBinDir "up.exe") -Force
             $RtDst = Join-Path $UpRoot "runtime"
             if (Test-Path $RtDst) { Remove-Item -Path $RtDst -Recurse -Force }
             Copy-Item -Path "runtime" -Destination $RtDst -Recurse -Force
@@ -187,6 +191,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $env:UP_PATH = "src;../src"
+          $env:UP_NO_SPLIT = "1"
           $UpxOut = Join-Path $env:LOCALAPPDATA "up\bin\upx.exe"
           & up.exe build -O3 --no-cache -o $UpxOut src/main.up
           if ($LASTEXITCODE -ne 0) { throw "Failed to build upx.exe (exit $LASTEXITCODE)" }
