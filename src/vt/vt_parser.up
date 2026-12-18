@@ -1,0 +1,168 @@
+# upterm/src/vt/vt_parser.up - VT100/XTerm/OSC/DCS/APC state machine enum, CSI subparameter parser, Base64 decoder (OSC 52), and Sixel/Kitty Graphics payload parsers
+
+import GraphicsCommand from vt.vt_screen
+
+enum VtParseState {
+    Normal = 0
+    Esc = 1
+    Csi = 2
+    Osc = 3
+    OscEsc = 4
+    Dcs = 5
+    DcsEsc = 6
+    Apc = 7
+    ApcEsc = 8
+}
+
+func vtParseCsiNums(raw: str) -> List<int> {
+    out = List<int>()
+    if raw == "" { return out }
+    parts = raw.split(";")
+    for i in range(len(parts)) {
+        t = parts[i].trim()
+        if t == "" {
+            out.push(0)
+        } else if t.contains(":") {
+            sub = t.split(":")
+            out.push(sub[0].trim().toInt())
+        } else {
+            out.push(t.toInt())
+        }
+    }
+    return out
+}
+
+func vtBase64Value(b: int) -> int {
+    if b >= 65 && b <= 90 { return b - 65 }
+    if b >= 97 && b <= 122 { return b - 71 }
+    if b >= 48 && b <= 57 { return b + 4 }
+    if b == 43 || b == 45 { return 62 }
+    if b == 47 || b == 95 { return 63 }
+    return -1
+}
+
+func vtDecodeBase64(raw: str) -> str {
+    n = len(raw)
+    if n == 0 { return "" }
+    sb = StrBuf()
+    acc = 0
+    bits = 0
+    for i in range(n) {
+        b = raw.byteAt(i)
+        if b == 61 { break }
+        if b == 32 || b == 10 || b == 13 || b == 9 { continue }
+        v = vtBase64Value(b)
+        if v < 0 { continue }
+        acc = (acc * 64) + v
+        bits += 6
+        if bits >= 8 {
+            bits -= 8
+            shift = 1
+            for s in range(bits) { shift *= 2 }
+            byteVal = (acc // shift) % 256
+            sb.append(chr(byteVal))
+            acc = acc % shift
+        }
+    }
+    return sb.str()
+}
+
+func vtSanitizeClipboardText(text: str) -> str {
+    n = len(text)
+    if n == 0 { return "" }
+    sb = StrBuf()
+    for i in range(n) {
+        b = text.byteAt(i)
+        # Allow printable ASCII, tab, LF, CR, and UTF-8 high bytes; strip raw ESC/C0 controls
+        if b == 9 || b == 10 || b == 13 || b >= 32 {
+            sb.append(text.readN(i, 1).toStr())
+        }
+    }
+    return sb.str()
+}
+
+func vtParseKittyGraphics(payload: str, lineIdx: int) -> GraphicsCommand {
+    # Format: G<k=v,k=v,...>;<base64-data>
+    body = payload
+    if body.startsWith("G") { body = body.slice(1, len(body)) }
+    semi = body.indexOf(";")
+    hdr = body
+    dataLen = 0
+    if semi >= 0 {
+        hdr = body.slice(0, semi)
+        dataLen = len(body) - semi - 1
+    }
+    action = "t"
+    fmt = 32
+    imgId = 0
+    w = 0
+    h = 0
+    kvs = hdr.split(",")
+    for i in range(len(kvs)) {
+        kv = kvs[i].trim()
+        eq = kv.indexOf("=")
+        if eq <= 0 { continue }
+        k = kv.readN(0, eq).toStr().trim()
+        v = kv.readN(eq + 1, len(kv) - eq - 1).toStr().trim()
+        if k == "a" { action = v }
+        else if k == "f" { fmt = v.toInt() }
+        else if k == "i" { imgId = v.toInt() }
+        else if k == "s" || k == "c" { w = v.toInt() }
+        else if k == "v" || k == "r" { h = v.toInt() }
+    }
+    return GraphicsCommand("kitty", action, fmt, imgId, w, h, dataLen, lineIdx)
+}
+
+func vtParseSixelGraphics(payload: str, lineIdx: int) -> GraphicsCommand {
+    # Format: [P1;P2;P3]q["Pan;Pad;Ph;Pv]<sixel-data>
+    qIdx = payload.indexOf("q")
+    data = payload
+    if qIdx >= 0 && qIdx + 1 < len(payload) {
+        data = payload.slice(qIdx + 1, len(payload))
+    }
+    w = 0
+    h = 0
+    if data.startsWith("\"") {
+        endRaster = 1
+        while endRaster < len(data) {
+            cb = data.byteAt(endRaster)
+            if (cb >= 48 && cb <= 57) || cb == 59 {
+                endRaster += 1
+            } else {
+                break
+            }
+        }
+        raster = data.slice(1, endRaster)
+        parts = raster.split(";")
+        if len(parts) >= 4 {
+            w = parts[2].toInt()
+            h = parts[3].toInt()
+        }
+    }
+    return GraphicsCommand("sixel", "draw", 6, 0, w, h, len(data), lineIdx)
+}
+
+func vtHasControlBytes(chunk: str) -> bool {
+    if chunk.indexOf(chr(27)) >= 0 { return true }
+    if chunk.indexOf(chr(13)) >= 0 { return true }
+    if chunk.indexOf(chr(7)) >= 0 { return true }
+    if chunk.indexOf(chr(8)) >= 0 { return true }
+    if chunk.indexOf(chr(9)) >= 0 { return true }
+    if chunk.indexOf(chr(24)) >= 0 { return true }
+    if chunk.indexOf(chr(26)) >= 0 { return true }
+    return false
+}
+
+func vtSplitFastLines(chunk: str, startIdx: int, n: int, maxCols: int) -> List<str> {
+    if startIdx == 0 && n >= 128 && chunk.byteAt(n - 1) == 10 && !vtHasControlBytes(chunk) {
+        parts = chunk.split("\n")
+        cnt = len(parts) - 1
+        if cnt >= 2 {
+            for k in range(cnt) {
+                if len(parts[k]) > maxCols { return List<str>() }
+            }
+            return parts
+        }
+    }
+    return List<str>()
+}

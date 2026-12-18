@@ -1,0 +1,314 @@
+# upterm/src/workspace/session_layout.up - tmux-resurrect style workspace layout save/restore and Ctrl+R fuzzy command/directory history index
+
+import file
+import path
+import json
+import time
+import SplitAxis, SplitNode, splitMakeBranch from upkit.core.layout
+import WorkspaceManager, WorkspaceTab, WorkspacePane, splitCollectPaneIds from workspace.manager
+
+func serializeSplitNodeJson(node: SplitNode) -> Json {
+    obj = json.object()
+    obj.setStr("id", node.id)
+    obj.setBool("isLeaf", node.isLeaf)
+    obj.setStr("paneId", node.paneId)
+    obj.setStr("axis", node.axis)
+    obj.setFloat("ratio", node.ratio)
+    if !node.isLeaf {
+        if !isNil(node.first) { obj.set("first", serializeSplitNodeJson(expect(node.first, "first"))) }
+        if !isNil(node.second) { obj.set("second", serializeSplitNodeJson(expect(node.second, "second"))) }
+    }
+    return obj
+}
+
+func deserializeSplitNodeJson(doc: Json) -> SplitNode {
+    id = "leaf"
+    if doc.has("id") { id = doc.get("id").asStr() }
+    isLeaf = true
+    if doc.has("isLeaf") { isLeaf = doc.get("isLeaf").asBool() }
+    paneId = ""
+    if doc.has("paneId") { paneId = doc.get("paneId").asStr() }
+    if isLeaf {
+        return SplitNode(id, paneId)
+    }
+    axis = SplitAxis.Horizontal
+    if doc.has("axis") {
+        ax = doc.get("axis").asStr()
+        if ax == SplitAxis.Vertical { axis = SplitAxis.Vertical }
+    }
+    ratio = 0.5
+    if doc.has("ratio") { ratio = clamp(doc.get("ratio").asFloat(), 0.1, 0.9) }
+    firstNode = SplitNode("empty-first", "")
+    if doc.has("first") { firstNode = deserializeSplitNodeJson(doc.get("first")) }
+    secondNode = SplitNode("empty-second", "")
+    if doc.has("second") { secondNode = deserializeSplitNodeJson(doc.get("second")) }
+    return splitMakeBranch(id, axis, ratio, firstNode, secondNode)
+}
+
+func serializeWorkspaceLayout(ws: WorkspaceManager) -> str {
+    root = json.object()
+    root.setInt("version", 1)
+    root.setStr("activeTabId", ws.activeTabId)
+    root.setBool("broadcastEnabled", ws.broadcastEnabled)
+    root.setInt("nextTabSeq", ws.nextTabSeq)
+    root.setInt("nextPaneSeq", ws.nextPaneSeq)
+    root.setInt("nextBranchSeq", ws.nextBranchSeq)
+
+    tabsArr = json.array()
+    for i in range(len(ws.tabs)) {
+        t = ws.tabs[i]
+        to = json.object()
+        to.setStr("id", t.id)
+        to.setStr("title", t.title)
+        to.setStr("icon", t.icon)
+        to.setBool("customTitle", t.customTitle)
+        to.setStr("activePaneId", t.activePaneId)
+        to.setStr("zoomedPaneId", t.zoomedPaneId)
+        to.set("rootSplit", serializeSplitNodeJson(t.rootSplit))
+        tabsArr.push(to)
+    }
+    root.set("tabs", tabsArr)
+
+    panesArr = json.array()
+    pKeys = ws.panes.keys()
+    for i in range(len(pKeys)) {
+        p = ws.panes[pKeys[i]]
+        po = json.object()
+        po.setStr("id", p.id)
+        po.setStr("tabId", p.tabId)
+        po.setStr("title", p.title)
+        po.setStr("profileId", p.profileId)
+        po.setStr("cwd", p.cwd)
+        panesArr.push(po)
+    }
+    root.set("panes", panesArr)
+    return root.stringify()
+}
+
+func restoreWorkspaceLayout(ws: WorkspaceManager, rawJson: str) -> int {
+    doc = json.parse(rawJson)
+    if !doc.isValid() || doc.kind() != "object" || !doc.has("tabs") { return 0 }
+    tabsDoc = doc.get("tabs")
+    if tabsDoc.len() == 0 { return 0 }
+
+    ws.tabs.clear()
+    ws.panes.clear()
+
+    if doc.has("panes") {
+        pDoc = doc.get("panes")
+        for i in range(pDoc.len()) {
+            po = pDoc.at(i)
+            pid = po.get("id").asStr()
+            tid = po.get("tabId").asStr()
+            ttl = po.get("title").asStr()
+            prof = po.get("profileId").asStr()
+            cwd = po.get("cwd").asStr()
+            if pid != "" {
+                ws.panes[pid] = WorkspacePane(pid, tid, ttl, prof, cwd)
+            }
+        }
+    }
+
+    for i in range(tabsDoc.len()) {
+        to = tabsDoc.at(i)
+        tid = to.get("id").asStr()
+        ttl = to.get("title").asStr()
+        ic = to.get("icon").asStr()
+        ap = to.get("activePaneId").asStr()
+        zp = ""
+        if to.has("zoomedPaneId") { zp = to.get("zoomedPaneId").asStr() }
+        tab = WorkspaceTab(tid, ttl, ic, ap)
+        if to.has("customTitle") { tab.customTitle = to.get("customTitle").asBool() }
+        if to.has("rootSplit") { tab.rootSplit = deserializeSplitNodeJson(to.get("rootSplit")) }
+        tab.activePaneId = ap
+        tab.zoomedPaneId = zp
+        # Ensure every leaf in rootSplit exists in ws.panes
+        leafIds = List<str>()
+        splitCollectPaneIds(tab.rootSplit, leafIds)
+        for li in range(len(leafIds)) {
+            lid = leafIds[li]
+            if lid != "" && !ws.panes.has(lid) {
+                ws.panes[lid] = WorkspacePane(lid, tid, ttl, "zsh", "")
+            }
+        }
+        ws.tabs.push(tab)
+    }
+
+    if doc.has("activeTabId") { ws.activeTabId = doc.get("activeTabId").asStr() }
+    if ws.activeTabId == "" && len(ws.tabs) > 0 { ws.activeTabId = ws.tabs[0].id }
+    if doc.has("broadcastEnabled") { ws.broadcastEnabled = doc.get("broadcastEnabled").asBool() }
+    if doc.has("nextTabSeq") { ws.nextTabSeq = max(len(ws.tabs) + 1, doc.get("nextTabSeq").asInt()) }
+    if doc.has("nextPaneSeq") { ws.nextPaneSeq = max(len(ws.panes.keys()) + 1, doc.get("nextPaneSeq").asInt()) }
+    if doc.has("nextBranchSeq") { ws.nextBranchSeq = max(1, doc.get("nextBranchSeq").asInt()) }
+    return len(ws.tabs)
+}
+
+func saveSessionLayoutToFile(ws: WorkspaceManager, filePath: str) -> bool {
+    if filePath.trim() == "" { return false }
+    dir = path.dir(filePath)
+    if dir != "" && !file.exists(dir) { file.mkdirAll(dir) }
+    return file.writeAll(filePath, serializeWorkspaceLayout(ws)) >= 0
+}
+
+func loadSessionLayoutFromFile(ws: WorkspaceManager, filePath: str) -> int {
+    if filePath.trim() == "" || !file.exists(filePath) { return 0 }
+    return restoreWorkspaceLayout(ws, file.readAll(filePath))
+}
+
+class HistoryEntry {
+    command: str
+    cwd: str
+    exitCode: int
+    timestampMs: int
+    frequency: int
+
+    func init(command: str, cwd: str, exitCode: int, timestampMs: int) {
+        this.command = command
+        this.cwd = cwd
+        this.exitCode = exitCode
+        this.timestampMs = timestampMs
+        this.frequency = 1
+    }
+}
+
+class FuzzyMatchResult {
+    text: str
+    cwd: str
+    exitCode: int
+    score: int
+
+    func init(text: str, cwd: str, exitCode: int, score: int) {
+        this.text = text
+        this.cwd = cwd
+        this.exitCode = exitCode
+        this.score = score
+    }
+}
+
+func fuzzyScoreText(query: str, candidate: str) -> int {
+    q = query.trim().toLower()
+    if q == "" { return 100 }
+    c = candidate.toLower()
+    if c == q { return 1000 }
+    if c.startsWith(q) { return 800 - min(200, len(c) - len(q)) }
+    subIdx = c.indexOf(q)
+    if subIdx >= 0 { return 600 - min(200, subIdx * 4) }
+
+    # Subsequence fuzzy match with consecutive bonus
+    qi = 0
+    qn = len(q)
+    cn = len(c)
+    score = 0
+    streak = 0
+    for ci in range(cn) {
+        if qi < qn && c.byteAt(ci) == q.byteAt(qi) {
+            qi += 1
+            streak += 1
+            score += 12 + streak * 8
+            if ci == 0 || c.byteAt(ci - 1) == 32 || c.byteAt(ci - 1) == 47 || c.byteAt(ci - 1) == 45 {
+                score += 15
+            }
+        } else {
+            streak = 0
+        }
+    }
+    if qi < qn { return -1 }
+    return max(1, score - min(100, cn - qn))
+}
+
+class CommandHistoryIndex {
+    entries: List<HistoryEntry>
+    recentDirs: List<str>
+    maxEntries: int
+
+    func init(maxEntries: int) {
+        this.entries = List<HistoryEntry>()
+        this.recentDirs = List<str>()
+        this.maxEntries = max(50, maxEntries)
+    }
+
+    func recordCommand(cmd: str, cwd: str, exitCode: int, nowMs: int) -> nil {
+        clean = cmd.trim()
+        if clean == "" { return }
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        if cwd.trim() != "" { this.recordDirectory(cwd.trim()) }
+        for i in range(len(this.entries)) {
+            if this.entries[i].command == clean {
+                this.entries[i].frequency += 1
+                this.entries[i].timestampMs = ts
+                this.entries[i].exitCode = exitCode
+                if cwd.trim() != "" { this.entries[i].cwd = cwd.trim() }
+                return
+            }
+        }
+        this.entries.push(HistoryEntry(clean, cwd.trim(), exitCode, ts))
+        while len(this.entries) > this.maxEntries {
+            this.entries.remove(0)
+        }
+    }
+
+    func recordDirectory(dirPath: str) -> nil {
+        d = dirPath.trim()
+        if d == "" { return }
+        for i in range(len(this.recentDirs)) {
+            if this.recentDirs[i] == d {
+                this.recentDirs.remove(i)
+                break
+            }
+        }
+        this.recentDirs.push(d)
+        while len(this.recentDirs) > 128 {
+            this.recentDirs.remove(0)
+        }
+    }
+
+    func fuzzySearchCommands(query: str, limit: int) -> List<FuzzyMatchResult> {
+        lim = max(1, limit)
+        scored = List<FuzzyMatchResult>()
+        n = len(this.entries)
+        for i in range(n) {
+            e = this.entries[i]
+            base = fuzzyScoreText(query, e.command)
+            if base < 0 { continue }
+            recencyBonus = (i * 40) // max(1, n)
+            freqBonus = min(80, e.frequency * 10)
+            total = base + recencyBonus + freqBonus
+            scored.push(FuzzyMatchResult(e.command, e.cwd, e.exitCode, total))
+        }
+        # Selection sort top-K descending by score
+        out = List<FuzzyMatchResult>()
+        used = List<bool>()
+        for i in range(len(scored)) { used.push(false) }
+        take = min(lim, len(scored))
+        for k in range(take) {
+            bestIdx = -1
+            bestScore = -1
+            for i in range(len(scored)) {
+                if !used[i] && scored[i].score > bestScore {
+                    bestScore = scored[i].score
+                    bestIdx = i
+                }
+            }
+            if bestIdx < 0 { break }
+            used[bestIdx] = true
+            out.push(scored[bestIdx])
+        }
+        return out
+    }
+
+    func fuzzySearchDirectories(query: str, limit: int) -> List<FuzzyMatchResult> {
+        lim = max(1, limit)
+        out = List<FuzzyMatchResult>()
+        i = len(this.recentDirs) - 1
+        while i >= 0 && len(out) < lim {
+            d = this.recentDirs[i]
+            sc = fuzzyScoreText(query, d)
+            if sc >= 0 {
+                out.push(FuzzyMatchResult(d, d, 0, sc))
+            }
+            i -= 1
+        }
+        return out
+    }
+}

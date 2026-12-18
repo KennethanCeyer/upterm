@@ -161,6 +161,9 @@ jobs:
           UP_BIN="$HOME/.local/bin/up" UP_LEAK_STRICT=1 OPT=0 \
             bash scripts/check_leaks.sh \
               src/main.up \
+              tests/vt_protocol_vttest_test.up \
+              tests/vt_unicode_stress_test.up \
+              tests/workspace_agent_ux_test.up \
               tests/vt_shells_config_test.up \
               tests/rich_bridge_test.up \
               tests/desktop_ui_test.up \

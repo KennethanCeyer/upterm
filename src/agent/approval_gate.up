@@ -1,0 +1,209 @@
+# upterm/src/agent/approval_gate.up - Explicit dangerous command approval gate with command/diff preview, streaming response chunks, and non-zero exit code auto-diagnosis
+
+import time
+import GuardrailDecision, guardrailEvaluate, guardrailHasPrivilegedSudo from agent.guardrail
+
+class AgentApprovalRequest {
+    id: str
+    command: str
+    cwd: str
+    riskLevel: str
+    reason: str
+    flagContext: str
+    previewDiff: str
+    status: str
+    createdAtMs: int
+
+    func init(id: str, command: str, cwd: str, riskLevel: str, reason: str, flagContext: str, previewDiff: str, createdAtMs: int) {
+        this.id = id
+        this.command = command
+        this.cwd = cwd
+        this.riskLevel = riskLevel
+        this.reason = reason
+        this.flagContext = flagContext
+        this.previewDiff = previewDiff
+        this.status = "pending"
+        this.createdAtMs = createdAtMs
+    }
+}
+
+class AgentStreamChunk {
+    index: int
+    kind: str
+    text: str
+    timestampMs: int
+
+    func init(index: int, kind: str, text: str, timestampMs: int) {
+        this.index = index
+        this.kind = kind
+        this.text = text
+        this.timestampMs = timestampMs
+    }
+}
+
+class CommandDiagnosis {
+    command: str
+    exitCode: int
+    category: str
+    summary: str
+    suggestedFix: str
+    safeCheckCommand: str
+
+    func init(command: str, exitCode: int, category: str, summary: str, suggestedFix: str, safeCheckCommand: str) {
+        this.command = command
+        this.exitCode = exitCode
+        this.category = category
+        this.summary = summary
+        this.suggestedFix = suggestedFix
+        this.safeCheckCommand = safeCheckCommand
+    }
+
+    func formatSuggestion() -> str {
+        return "[AI Diagnosis rc=" + str(this.exitCode) + " (" + this.category + ")] " + this.summary + " | Fix: " + this.suggestedFix + " | Check: " + this.safeCheckCommand
+    }
+}
+
+func buildCommandApprovalPreview(command: str, cwd: str, riskLevel: str, reason: str, flagContext: str) -> str {
+    impact = "- impact: high-risk system or data mutation"
+    low = command.toLower()
+    if low.contains("rm ") || low.contains("clean") || low.contains("-delete") {
+        impact = "- impact: irreversible filesystem deletion; verify target path before approving"
+    } else if low.contains("sudo") || low.contains("doas") {
+        impact = "- impact: elevated root/superuser privileges requested"
+    } else if flagContext == "pipe-to-shell" {
+        impact = "- impact: downloads and executes unverified remote script directly in shell"
+    } else if low.contains("git push") || low.contains("git reset") {
+        impact = "- impact: rewrites git history or discards uncommitted local work"
+    }
+    return "--- approval-gate (risk=" + riskLevel + ", context=" + flagContext + ")\n+++ cwd: " + cwd + "\n! command: " + command + "\n! reason: " + reason + "\n" + impact + "\n+ action: run '@agent approve-cmd <id>' to allow once, or '@agent deny-cmd <id>' to reject"
+}
+
+class AgentApprovalGate {
+    requests: List<AgentApprovalRequest>
+    streamBuffer: List<AgentStreamChunk>
+    nextReqSeq: int
+    nextChunkSeq: int
+
+    func init() {
+        this.requests = List<AgentApprovalRequest>()
+        this.streamBuffer = List<AgentStreamChunk>()
+        this.nextReqSeq = 1
+        this.nextChunkSeq = 1
+    }
+
+    func checkRequiresApproval(command: str) -> GuardrailDecision {
+        dec = guardrailEvaluate(command)
+        if !dec.allowed { return dec }
+        if guardrailHasPrivilegedSudo(command) {
+            return GuardrailDecision(false, "high", "privileged sudo execution requires explicit user approval", "sudo-elevation")
+        }
+        return dec
+    }
+
+    func requestApproval(command: str, cwd: str, dec: GuardrailDecision, nowMs: int) -> AgentApprovalRequest {
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        reqId = "apr-" + str(this.nextReqSeq)
+        this.nextReqSeq += 1
+        preview = buildCommandApprovalPreview(command, cwd, dec.riskLevel, dec.reason, dec.flagContext)
+        req = AgentApprovalRequest(reqId, command, cwd, dec.riskLevel, dec.reason, dec.flagContext, preview, ts)
+        this.requests.push(req)
+        this.emitStreamChunk("approval", "[" + reqId + "] " + preview, ts)
+        return req
+    }
+
+    func approve(reqId: str) -> AgentApprovalRequest? {
+        for i in range(len(this.requests)) {
+            if this.requests[i].id == reqId && this.requests[i].status == "pending" {
+                this.requests[i].status = "approved"
+                this.emitStreamChunk("tool", "Approved command [" + reqId + "]: " + this.requests[i].command, time.nowMs())
+                return this.requests[i]
+            }
+        }
+        return nil
+    }
+
+    func deny(reqId: str) -> bool {
+        for i in range(len(this.requests)) {
+            if this.requests[i].id == reqId && this.requests[i].status == "pending" {
+                this.requests[i].status = "denied"
+                this.emitStreamChunk("tool", "Denied command [" + reqId + "]: " + this.requests[i].command, time.nowMs())
+                return true
+            }
+        }
+        return false
+    }
+
+    func pendingRequests() -> List<AgentApprovalRequest> {
+        out = List<AgentApprovalRequest>()
+        for i in range(len(this.requests)) {
+            if this.requests[i].status == "pending" { out.push(this.requests[i]) }
+        }
+        return out
+    }
+
+    func emitStreamChunk(kind: str, text: str, nowMs: int) -> AgentStreamChunk {
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        ch = AgentStreamChunk(this.nextChunkSeq, kind, text, ts)
+        this.nextChunkSeq += 1
+        this.streamBuffer.push(ch)
+        while len(this.streamBuffer) > 256 {
+            this.streamBuffer.remove(0)
+        }
+        return ch
+    }
+
+    func streamTextOutput(text: str, chunkSize: int, nowMs: int) -> int {
+        if text == "" { return 0 }
+        step = max(16, chunkSize)
+        pos = 0
+        n = len(text)
+        emitted = 0
+        while pos < n {
+            take = min(step, n - pos)
+            this.emitStreamChunk("delta", text.readN(pos, take).toStr(), nowMs)
+            pos += take
+            emitted += 1
+        }
+        this.emitStreamChunk("done", "", nowMs)
+        return emitted
+    }
+
+    func drainStreamChunks() -> List<AgentStreamChunk> {
+        out = this.streamBuffer
+        this.streamBuffer = List<AgentStreamChunk>()
+        return out
+    }
+}
+
+func diagnoseFailedCommand(command: str, exitCode: int, output: str, cwd: str) -> CommandDiagnosis {
+    cmd = command.trim()
+    lowOut = output.toLower()
+    lowCmd = cmd.toLower()
+    if exitCode == 127 || lowOut.contains("command not found") || lowOut.contains("not recognized") {
+        toks = cmd.split(" ")
+        exe = cmd
+        if len(toks) > 0 { exe = toks[0] }
+        return CommandDiagnosis(cmd, exitCode, "command-not-found", "Executable '" + exe + "' is not installed or missing from PATH.", "Install '" + exe + "' or add its bin directory to PATH.", "which " + exe + " || echo $PATH")
+    }
+    if exitCode == 126 || lowOut.contains("permission denied") || lowOut.contains("eacces") {
+        return CommandDiagnosis(cmd, exitCode, "permission-denied", "Insufficient filesystem or execute permissions.", "Inspect file ownership/permissions or make the script executable with chmod +x.", "ls -la " + cwd)
+    }
+    if lowOut.contains("address already in use") || lowOut.contains("eaddrinuse") {
+        return CommandDiagnosis(cmd, exitCode, "port-in-use", "Target network port is already bound by another process.", "Stop the conflicting process or bind to a different port.", "lsof -i -P -n | head -n 20")
+    }
+    if lowOut.contains("no such file or directory") || lowOut.contains("enoent") {
+        return CommandDiagnosis(cmd, exitCode, "missing-path", "Referenced file or directory does not exist in " + cwd + ".", "Verify relative paths and current working directory before retrying.", "pwd && ls -la")
+    }
+    if lowOut.contains("merge conflict") || lowOut.contains("not a git repository") || (lowCmd.startsWith("git ") && exitCode != 0) {
+        return CommandDiagnosis(cmd, exitCode, "git-error", "Git operation failed with exit code " + str(exitCode) + ".", "Inspect branch state, uncommitted changes, or remote refs.", "git status --short && git branch -vv")
+    }
+    if lowOut.contains("syntax error") || lowOut.contains("compile failed") || lowOut.contains("error[") {
+        return CommandDiagnosis(cmd, exitCode, "build-error", "Compiler or syntax check failed (exit " + str(exitCode) + ").", "Review the first reported file/line diagnostic and re-run lint/tests.", "up lint src/ tests/")
+    }
+    if lowOut.contains("fail") || lowCmd.contains("test") {
+        return CommandDiagnosis(cmd, exitCode, "test-failure", "Test suite failed with exit code " + str(exitCode) + ".", "Re-run the single failing test case with verbose output to isolate the assertion.", "git diff --stat")
+    }
+    return CommandDiagnosis(cmd, exitCode, "runtime-error", "Command '" + cmd + "' exited with non-zero status " + str(exitCode) + ".", "Inspect stderr/stdout above and verify arguments or environment variables.", "env | head -n 20")
+}

@@ -3,7 +3,9 @@
 import file
 import path
 import ThemeRegistry from upkit.theme.tokens
-import VtEmulator, ansi256ToHex, searchNextIndex, searchPrevIndex, utf8CharCount, utf8ByteOffsetForChar, isAsciiOnly from src.vt.emulator
+import VtEmulator from src.vt.emulator
+import ansi256ToHex, searchNextIndex, searchPrevIndex from src.vt.vt_screen
+import utf8CharCount, utf8ByteOffsetForChar, isAsciiOnly from src.vt.vt_unicode
 import ShellProfile, ShellProfileManager, shellCleanWslName from src.shell.profiles
 import UptermSettings, defaultSettingsPath from src.config.settings
 
@@ -65,7 +67,7 @@ test "VT100 ANSI SGR 16/256/TrueColor, cursor movement, erase, alt-screen, and O
     for i in range(12) {
         vt.feed("row-item-" + str(i) + "\r\n")
     }
-    assertTrue(len(vt.scrollback) > 0)
+    assertTrue(vt.scrollbackCount() > 0)
     hitsInsens = vt.search("ROW-ITEM-5", false)
     assertTrue(len(hitsInsens) >= 1)
     hitsSens = vt.search("ROW-ITEM-5", true)
@@ -73,7 +75,7 @@ test "VT100 ANSI SGR 16/256/TrueColor, cursor movement, erase, alt-screen, and O
     vt.resize(80, 4)
     vt.resize(80, 10)
     vt.feed(esc + "[0J" + esc + "[2J" + esc + "[3J")
-    assertEq(len(vt.scrollback), 0)
+    assertEq(vt.scrollbackCount(), 0)
 }
 
 test "cross-platform shell profile discovery including zsh, bash, PowerShell, and WSL" {
@@ -282,7 +284,7 @@ test "VT100 multi-hit search, OSC 8 + implicit hyperlinks, scrollback viewport, 
     assertEq(vt.scrollDown(2), prevOff - 1)
     assertEq(vt.scrollUp(0), vt.scrollOffset)
     assertEq(vt.scrollDown(0), vt.scrollOffset)
-    assertEq(vt.scrollToTop(), len(vt.scrollback))
+    assertEq(vt.scrollToTop(), vt.scrollbackCount())
     assertEq(vt.scrollToBottom(), 0)
 
     # Prompt jump backward and forward
@@ -299,7 +301,7 @@ test "VT100 multi-hit search, OSC 8 + implicit hyperlinks, scrollback viewport, 
     for i in range(110) {
         vt.feed("evict-row-" + str(i) + "\r\n")
     }
-    assertEq(len(vt.scrollback), 100)
+    assertEq(vt.scrollbackCount(), 100)
 }
 
 test "VT100 broken UTF-8, runaway OSC/CSI abort, scrollback byte cap, regex search, and bell drain" {
@@ -359,10 +361,10 @@ test "VT100 broken UTF-8, runaway OSC/CSI abort, scrollback byte cap, regex sear
     for i in range(150) {
         vtCap.pushScrollback("L" + str(i) + ":" + "z".repeat(80))
     }
-    assertTrue(len(vtCap.scrollback) <= 100)
+    assertTrue(vtCap.scrollbackCount() <= 100)
     assertTrue(vtCap.scrollbackBytes <= vtCap.maxScrollbackBytes)
     vtCap.pushScrollback("H".repeat(5000))
-    assertTrue(len(vtCap.scrollback[len(vtCap.scrollback) - 1]) <= 4096)
+    assertTrue(len(vtCap.scrollbackLineAt(vtCap.scrollbackCount() - 1)) <= 4096)
 
     # Bell mode normalization in settings
     themes = ThemeRegistry()

@@ -1,0 +1,312 @@
+# upterm/src/vt/vt_handlers.up - SGR (TrueColor/Undercurl/UnderlineColor), Kitty Keyboard mode stack, OSC 7/8/52/133/777/1337, and DCS/APC protocol handlers
+
+import CellStyle, OscMediaSignal, OscNotifySignal, OscClipboardEvent, GraphicsCommand, CommandBlock, OscCommandSignal, ansiBasicColor, ansi256ToHex from vt.vt_screen
+import vtDecodeBase64, vtSanitizeClipboardText, vtParseKittyGraphics, vtParseSixelGraphics from vt.vt_parser
+
+func vtApplySgrColonToken(style: CellStyle, tok: str) -> bool {
+    parts = tok.split(":")
+    if len(parts) < 2 { return false }
+    head = parts[0].trim().toInt()
+    if head == 4 {
+        sub = parts[1].trim().toInt()
+        if sub == 0 {
+            style.underline = false
+            style.underlineStyle = ""
+        } else {
+            style.underline = true
+            if sub == 2 { style.underlineStyle = "double" }
+            else if sub == 3 { style.underlineStyle = "curly" }
+            else if sub == 4 { style.underlineStyle = "dotted" }
+            else if sub == 5 { style.underlineStyle = "dashed" }
+            else { style.underlineStyle = "single" }
+        }
+        return true
+    }
+    if head == 38 || head == 48 || head == 58 {
+        mode = parts[1].trim().toInt()
+        col = ""
+        if mode == 5 && len(parts) >= 3 {
+            col = ansi256ToHex(parts[2].trim().toInt())
+        } else if mode == 2 {
+            # Both 38:2::R:G:B (ITU T.416) and 38:2:R:G:B forms
+            rIdx = 2
+            if len(parts) >= 6 { rIdx = 3 }
+            if rIdx + 2 < len(parts) {
+                r = clamp(parts[rIdx].trim().toInt(), 0, 255)
+                g = clamp(parts[rIdx + 1].trim().toInt(), 0, 255)
+                b = clamp(parts[rIdx + 2].trim().toInt(), 0, 255)
+                col = "rgb(" + str(r) + "," + str(g) + "," + str(b) + ")"
+            }
+        }
+        if col != "" {
+            if head == 38 { style.fg = col }
+            else if head == 48 { style.bg = col }
+            else { style.underlineColor = col }
+            return true
+        }
+    }
+    return false
+}
+
+func vtApplySgrBasicCode(style: CellStyle, p: int) -> nil {
+    if p == 0 { style.reset() }
+    else if p == 1 { style.bold = true }
+    else if p == 2 { style.dim = true }
+    else if p == 3 { style.italic = true }
+    else if p == 4 { style.underline = true; style.underlineStyle = "single" }
+    else if p == 5 || p == 6 { style.blink = true }
+    else if p == 7 { style.inverse = true }
+    else if p == 8 { style.hidden = true }
+    else if p == 9 { style.strike = true }
+    else if p == 22 { style.bold = false; style.dim = false }
+    else if p == 23 { style.italic = false }
+    else if p == 24 { style.underline = false; style.underlineStyle = "" }
+    else if p == 25 { style.blink = false }
+    else if p == 27 { style.inverse = false }
+    else if p == 28 { style.hidden = false }
+    else if p == 29 { style.strike = false }
+    else if p >= 30 && p <= 37 { style.fg = ansiBasicColor(p - 30) }
+    else if p == 39 { style.fg = "" }
+    else if p >= 40 && p <= 47 { style.bg = ansiBasicColor(p - 40) }
+    else if p == 49 { style.bg = "" }
+    else if p == 59 { style.underlineColor = "" }
+    else if p >= 90 && p <= 97 { style.fg = ansiBasicColor(p - 90 + 8) }
+    else if p >= 100 && p <= 107 { style.bg = ansiBasicColor(p - 100 + 8) }
+}
+
+func vtApplySgrRaw(style: CellStyle, raw: str) -> nil {
+    if raw.trim() == "" {
+        style.reset()
+        return
+    }
+    toks = raw.split(";")
+    i = 0
+    while i < len(toks) {
+        tok = toks[i].trim()
+        if tok == "" {
+            style.reset()
+            i += 1
+            continue
+        }
+        if tok.contains(":") {
+            if vtApplySgrColonToken(style, tok) {
+                i += 1
+                continue
+            }
+        }
+        p = tok.toInt()
+        if (p == 38 || p == 48 || p == 58) && i + 2 < len(toks) && toks[i + 1].trim().toInt() == 5 {
+            col = ansi256ToHex(toks[i + 2].trim().toInt())
+            if p == 38 { style.fg = col }
+            else if p == 48 { style.bg = col }
+            else { style.underlineColor = col }
+            i += 3
+            continue
+        }
+        if (p == 38 || p == 48 || p == 58) && i + 4 < len(toks) && toks[i + 1].trim().toInt() == 2 {
+            r = clamp(toks[i + 2].trim().toInt(), 0, 255)
+            g = clamp(toks[i + 3].trim().toInt(), 0, 255)
+            b = clamp(toks[i + 4].trim().toInt(), 0, 255)
+            col = "rgb(" + str(r) + "," + str(g) + "," + str(b) + ")"
+            if p == 38 { style.fg = col }
+            else if p == 48 { style.bg = col }
+            else { style.underlineColor = col }
+            i += 5
+            continue
+        }
+        vtApplySgrBasicCode(style, p)
+        i += 1
+    }
+}
+
+func vtCurrentKittyFlags(stack: List<int>) -> int {
+    if len(stack) == 0 { return 0 }
+    return stack[len(stack) - 1]
+}
+
+func vtHandleKittyKeyboardCsi(stack: List<int>, prefix: str, nums: List<int>) -> str {
+    p0 = 0
+    if len(nums) >= 1 { p0 = nums[0] }
+    p1 = 1
+    if len(nums) >= 2 { p1 = nums[1] }
+
+    if prefix == "?" {
+        return chr(27) + "[?" + str(vtCurrentKittyFlags(stack)) + "u"
+    }
+    if prefix == ">" {
+        flags = clamp(p0, 0, 31)
+        if len(stack) >= 32 { stack.remove(0) }
+        stack.push(flags)
+        return ""
+    }
+    if prefix == "<" {
+        cnt = max(1, p0)
+        for k in range(cnt) {
+            if len(stack) == 0 { break }
+            stack.remove(len(stack) - 1)
+        }
+        return ""
+    }
+    if prefix == "=" {
+        cur = vtCurrentKittyFlags(stack)
+        flags = clamp(p0, 0, 31)
+        nxt = flags
+        if p1 == 2 {
+            # Bitwise OR for 5-bit flags (0..31)
+            nxt = 0
+            bit = 1
+            for b in range(5) {
+                cBit = (cur // bit) % 2
+                fBit = (flags // bit) % 2
+                if cBit == 1 || fBit == 1 { nxt += bit }
+                bit *= 2
+            }
+        } else if p1 == 3 {
+            # Bitwise AND NOT (clear specified bits)
+            nxt = 0
+            bit = 1
+            for b in range(5) {
+                cBit = (cur // bit) % 2
+                fBit = (flags // bit) % 2
+                if cBit == 1 && fBit == 0 { nxt += bit }
+                bit *= 2
+            }
+        }
+        if len(stack) == 0 { stack.push(nxt) } else { stack[len(stack) - 1] = nxt }
+        return ""
+    }
+    return ""
+}
+
+func vtParseOsc7Cwd(rest: str) -> str {
+    if rest.startsWith("file://") {
+        noProto = rest.slice(7, len(rest))
+        sl = noProto.indexOf("/")
+        if sl >= 0 { return noProto.slice(sl, len(noProto)) }
+        return ""
+    }
+    return rest
+}
+
+func vtParseOsc8Hyperlink(rest: str) -> str {
+    sep = rest.indexOf(";")
+    if sep < 0 { return "" }
+    return rest.slice(sep + 1, len(rest))
+}
+
+func vtEvaluateOsc52(rest: str, policy: str, lineIdx: int) -> OscClipboardEvent {
+    semi = rest.indexOf(";")
+    if semi < 0 {
+        return OscClipboardEvent("c", "", "", false, "malformed-osc52", lineIdx)
+    }
+    sel = rest.slice(0, semi).trim()
+    if sel == "" { sel = "c" }
+    b64 = rest.slice(semi + 1, len(rest)).trim()
+    if b64 == "?" {
+        return OscClipboardEvent(sel, "?", "", false, "read-query-blocked", lineIdx)
+    }
+    if len(b64) > 65536 {
+        return OscClipboardEvent(sel, "", "", false, "payload-too-large", lineIdx)
+    }
+    pol = policy.trim().toLower()
+    decoded = vtSanitizeClipboardText(vtDecodeBase64(b64))
+    if pol == "deny" {
+        return OscClipboardEvent(sel, b64, decoded, false, "denied-by-policy", lineIdx)
+    }
+    if pol == "ask" {
+        return OscClipboardEvent(sel, b64, decoded, false, "requires-user-approval", lineIdx)
+    }
+    return OscClipboardEvent(sel, b64, decoded, true, "allowed", lineIdx)
+}
+
+func vtParseOsc1337File(rest: str, lineIdx: int) -> OscMediaSignal? {
+    if !rest.startsWith("File=") { return nil }
+    body = rest.slice(5, len(rest))
+    colon = body.indexOf(":")
+    if colon < 0 { return nil }
+    meta = body.slice(0, colon)
+    b64 = body.slice(colon + 1, len(body))
+    name = "inline-media"
+    mime = "image/png"
+    kvs = meta.split(";")
+    for i in range(len(kvs)) {
+        kv = kvs[i].trim()
+        if kv.startsWith("name=") { name = kv.readN(5, len(kv) - 5).toStr() }
+        if kv.startsWith("mime=") { mime = kv.readN(5, len(kv) - 5).toStr() }
+    }
+    return OscMediaSignal(name, mime, b64, lineIdx)
+}
+
+func vtParseOsc777Notify(rest: str, lineIdx: int) -> OscNotifySignal {
+    sub = rest.slice(7, len(rest))
+    s2 = sub.indexOf(";")
+    nTitle = "upterm"
+    nBody = sub.trim()
+    if s2 >= 0 {
+        nTitle = sub.slice(0, s2).trim()
+        nBody = sub.slice(s2 + 1, len(sub)).trim()
+    }
+    if nTitle == "" { nTitle = "upterm" }
+    return OscNotifySignal(nTitle, nBody, lineIdx)
+}
+
+func vtHandleDcsPayload(payload: str, lineIdx: int) -> GraphicsCommand? {
+    if payload.contains("q") {
+        return vtParseSixelGraphics(payload, lineIdx)
+    }
+    return nil
+}
+
+func vtHandleApcPayload(payload: str, lineIdx: int) -> GraphicsCommand? {
+    if payload.startsWith("G") {
+        return vtParseKittyGraphics(payload, lineIdx)
+    }
+    return nil
+}
+
+func vtApplyOsc133(rest: str, absSeq: int, lineIdx: int, cwd: str, inputLineText: str, promptSeqs: List<int>, blocks: List<CommandBlock>, commandSignals: List<OscCommandSignal>, nextBlockSeq: int) -> int {
+    parts = rest.split(";")
+    phase = ""
+    if len(parts) >= 1 { phase = parts[0].trim().toUpper() }
+    rc = 0
+    if len(parts) >= 2 && parts[1].trim() != "" { rc = parts[1].trim().toInt() }
+    seqOut = nextBlockSeq
+    if phase == "A" {
+        if len(promptSeqs) == 0 || promptSeqs[len(promptSeqs) - 1] != absSeq {
+            promptSeqs.push(absSeq)
+        }
+        if len(blocks) > 0 && !blocks[len(blocks) - 1].finished {
+            prev = blocks[len(blocks) - 1]
+            prev.endSeq = max(prev.promptStartSeq, absSeq - 1)
+            prev.finished = true
+        }
+        blocks.push(CommandBlock("blk-" + str(seqOut), absSeq, cwd))
+        seqOut += 1
+    } else if phase == "B" {
+        if len(blocks) == 0 || blocks[len(blocks) - 1].finished {
+            blocks.push(CommandBlock("blk-" + str(seqOut), absSeq, cwd))
+            seqOut += 1
+        }
+        blocks[len(blocks) - 1].inputStartSeq = absSeq
+    } else if phase == "C" {
+        if len(blocks) == 0 || blocks[len(blocks) - 1].finished {
+            blocks.push(CommandBlock("blk-" + str(seqOut), absSeq, cwd))
+            seqOut += 1
+        }
+        cur = blocks[len(blocks) - 1]
+        cur.execStartSeq = absSeq
+        if inputLineText.trim() != "" { cur.commandText = inputLineText.trim() }
+    } else if phase == "D" {
+        if len(blocks) > 0 {
+            cur = blocks[len(blocks) - 1]
+            cur.endSeq = absSeq
+            cur.exitCode = rc
+            cur.finished = true
+            cur.failed = rc != 0
+        }
+    }
+    if phase == "A" || phase == "B" || phase == "C" || phase == "D" {
+        commandSignals.push(OscCommandSignal(phase, rc, lineIdx))
+    }
+    return seqOut
+}

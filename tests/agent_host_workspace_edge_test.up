@@ -17,7 +17,8 @@ import PluginManager from src.extensions.plugin_manager
 import resolveLocalImagePath from src.media.inline_media
 import TerminalSession from src.pty.session
 import ShellProfile, ShellProfileManager from src.shell.profiles
-import VtEmulator, ansiBasicColor, ansi256ToHex from src.vt.emulator
+import VtEmulator from src.vt.emulator
+import ansiBasicColor, ansi256ToHex from src.vt.vt_screen
 import WorkspaceManager, WorkspacePane, splitFirstLeafId, splitFindParentMeta, splitFindLeafDepth from src.workspace.manager
 import UptermApp from src.app.upterm_app
 
@@ -335,7 +336,7 @@ test "VT100, ShellProfileManager, TabAutoNamer, Guardrail, InlineMedia, and AtCo
     for li in range(110) {
         vt.feed("line-" + str(li) + "\r\n")
     }
-    assertEq(len(vt.scrollback), 100)
+    assertEq(vt.scrollbackCount(), 100)
 
     # ShellProfileManager defaultProfile fallbacks when empty and when only unavailable profile exists
     smEmpty = ShellProfileManager()

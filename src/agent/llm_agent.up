@@ -8,6 +8,7 @@ import platformCurrentOs from upkit.platform.platform
 import GuardrailDecision, guardrailEvaluate, guardrailSystemPrompt from agent.guardrail
 import AgentProviderKind, ModelSpec, ProviderEndpointConfig, agentAllModels, defaultModelForProvider, resolveProviderForModel, stripProviderPrefix, isRecognizedModelId, listLiveOllamaModels, invokeModelCompletion from agent.providers
 import AgentHarness, HarnessRunResult, parseModelToolAction from agent.harness
+import AgentApprovalGate, AgentApprovalRequest, AgentStreamChunk, CommandDiagnosis, diagnoseFailedCommand from agent.approval_gate
 
 enum AgentConsentStatus {
     NotInstalled = "not-installed"
@@ -89,6 +90,7 @@ class LocalLlmAgent {
     allModels: List<ModelSpec>
     endpointConfig: ProviderEndpointConfig
     harness: AgentHarness
+    approvalGate: AgentApprovalGate
 
     func init() {
         this.consentStatus = AgentConsentStatus.NotInstalled
@@ -104,6 +106,7 @@ class LocalLlmAgent {
         this.allModels = agentAllModels()
         this.endpointConfig = ProviderEndpointConfig()
         this.harness = AgentHarness()
+        this.approvalGate = AgentApprovalGate()
     }
 
     func syncOllamaEndpoint() -> nil {
@@ -283,9 +286,25 @@ class LocalLlmAgent {
     func runHarness(task: str, cwd: str, sessionContext: str, forceHarnessOnly: bool) -> HarnessRunResult {
         this.syncOllamaEndpoint()
         this.beginOperation()
+        this.approvalGate.emitStreamChunk("thought", "Planning task: " + task, 0)
         res = this.harness.run(task, cwd, sessionContext, this.selectedModelId, this.endpointConfig, forceHarnessOnly)
+        if res.finalAnswer != "" {
+            _ = this.approvalGate.streamTextOutput(res.finalAnswer, 96, 0)
+        }
         this.endOperation()
         return res
+    }
+
+    func requestDangerousApproval(command: str, cwd: str) -> AgentApprovalRequest? {
+        dec = this.approvalGate.checkRequiresApproval(command)
+        if dec.allowed { return nil }
+        return this.approvalGate.requestApproval(command, cwd, dec, 0)
+    }
+
+    func diagnoseCommandFailure(command: str, exitCode: int, output: str, cwd: str) -> CommandDiagnosis {
+        diag = diagnoseFailedCommand(command, exitCode, output, cwd)
+        this.approvalGate.emitStreamChunk("delta", diag.formatSuggestion(), 0)
+        return diag
     }
 
     func planFromQuestionWithContext(question: str, sessionContext: str, useLiveModel: bool) -> List<AgentStep> {

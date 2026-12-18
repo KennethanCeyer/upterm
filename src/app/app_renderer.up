@@ -1,0 +1,334 @@
+# upterm/src/app/app_renderer.up - Modular upkit UiNode builders for tabs, split panes, OSC 133 command blocks, search/history/palette/settings/approval overlays
+
+import NodeKind, UiNode from upkit.core.node
+import SplitNode from upkit.core.layout
+import ShortcutRegistry from upkit.core.events
+import ThemeRegistry from upkit.theme.tokens
+import TabSpec, PaletteItem, uiColumn, uiRow, uiBox, uiSpacer, uiText, uiHeading, uiIcon, uiBadge, uiButton, uiIconButton, uiToggle, uiSlider, uiSelect, uiTextInput, uiSearchInput, uiTabBar, uiSplitView, uiCommandPalette, uiImageView, uiAudioPlayer, uiVideoPlayer, uiMediaLightbox from upkit.widgets.widgets
+import ShellProfileManager from shell.profiles
+import TerminalSession from pty.session
+import CommandBlock from vt.vt_screen
+import UptermSettings from config.settings
+import MediaKind, InlineMediaManager from media.inline_media
+import WorkspaceManager from workspace.manager
+import FuzzyMatchResult from workspace.session_layout
+import AgentApprovalRequest from agent.approval_gate
+import UpdateInfo from app.updater
+import appBuildPaletteCatalog, appFilterPaletteItems from app.app_actions
+
+func appBuildTopBar(ws: WorkspaceManager, shells: ShellProfileManager, settings: UptermSettings, tabBellCounts: Map<str, int>) -> UiNode {
+    tabSpecs = List<TabSpec>()
+    for i in range(len(ws.tabs)) {
+        wt = ws.tabs[i]
+        tLabel = wt.title
+        if tabBellCounts.has(wt.id) && tabBellCounts[wt.id] > 0 {
+            tLabel = tLabel + " (" + str(tabBellCounts[wt.id]) + ")"
+        }
+        tabSpecs.push(TabSpec(wt.id, tLabel, wt.icon, true))
+    }
+    defProf = shells.get(settings.defaultShellId)
+    topRow = uiRow("upterm-topbar", 4)
+    topRow.addChild(uiTabBar("upterm-tabs", tabSpecs, ws.activeTabId, "tab:select", "tab:close"))
+    topRow.addChild(uiIconButton("btn-new-tab", "ri-add-line", "New Tab", "tab:new"))
+    topRow.addChild(uiIconButton("btn-default-shell", defProf.icon, "Default Shell", "shell:menu"))
+    topRow.addChild(uiSpacer("top-spacer"))
+    if ws.broadcastEnabled {
+        topRow.addChild(uiBadge("btn-broadcast-badge", "BROADCAST"))
+    }
+    topRow.addChild(uiIconButton("btn-more", "ri-more-fill", "Settings", "settings:toggle"))
+    return topRow
+}
+
+func appBuildCommandBlockBar(paneId: str, blocks: List<CommandBlock>) -> UiNode {
+    bar = uiColumn("pane-blocks-" + paneId, 4)
+    bar.setProp("class", "upterm-blocks-list")
+    startIdx = max(0, len(blocks) - 4)
+    for i in range(startIdx, len(blocks)) {
+        blk = blocks[i]
+        row = uiRow("block-" + blk.id, 6)
+        cls = "upterm-block-card"
+        if blk.failed { cls = cls + " upterm-block-failed" }
+        row.setProp("class", cls)
+        lbl = blk.commandText
+        if lbl == "" { lbl = blk.id }
+        row.addChild(uiText("block-cmd-" + blk.id, lbl, "primary"))
+        if blk.finished {
+            rcLbl = "ok"
+            if blk.failed { rcLbl = "exit " + str(blk.exitCode) }
+            row.addChild(uiBadge("block-rc-" + blk.id, rcLbl))
+        }
+        row.addChild(uiSpacer("block-sp-" + blk.id))
+        row.addChild(uiButton("block-copy-" + blk.id, "Copy", "ghost", "block:copy:" + blk.id))
+        if blk.failed {
+            row.addChild(uiButton("block-diag-" + blk.id, "AI Diagnose", "primary", "block:diagnose:" + blk.id))
+        }
+        bar.addChild(row)
+    }
+    return bar
+}
+
+func appBuildPaneNode(paneId: str, activePaneId: str, sessions: Map<str, TerminalSession>, media: InlineMediaManager) -> UiNode {
+    paneNode = uiColumn("pane-" + paneId, 4)
+    paneNode.setProp("class", "upterm-pane")
+    if paneId == activePaneId { paneNode.setProp("active", "true") }
+
+    outText = ""
+    blocks = List<CommandBlock>()
+    if sessions.has(paneId) {
+        sess = sessions[paneId]
+        outText = sess.vt.snapshotText()
+        blocks = sess.vt.commandBlocks()
+    }
+
+    termBody = UiNode("term-out-" + paneId, NodeKind.Terminal)
+    termBody.setProp("class", "upterm-screen upkit-mono")
+    termBody.setText(outText)
+    paneNode.addChild(termBody)
+
+    if len(blocks) > 0 {
+        paneNode.addChild(appBuildCommandBlockBar(paneId, blocks))
+    }
+
+    if outText.trim() == "" {
+        hint = uiRow("pane-empty-" + paneId, 8)
+        hint.setProp("class", "upterm-pane-empty-hint")
+        hint.addChild(uiText("pane-empty-txt-" + paneId, "Ready — Split: Mod+D · Find: Mod+F · History: Ctrl+R · Palette: Mod+Shift+P", "secondary"))
+        paneNode.addChild(hint)
+    }
+
+    mItems = media.itemsForPane(paneId)
+    for i in range(len(mItems)) {
+        mi = mItems[i]
+        if mi.kind == MediaKind.Image {
+            paneNode.addChild(uiImageView(mi.id, mi.src, mi.title, 440, 260, "lightbox:open:" + mi.id))
+        } else if mi.kind == MediaKind.Audio {
+            paneNode.addChild(uiAudioPlayer(mi.id, mi.src, mi.title, mi.durationSec, mi.mimeType))
+        } else if mi.kind == MediaKind.Video {
+            paneNode.addChild(uiVideoPlayer(mi.id, mi.src, mi.title, mi.poster, mi.mimeType, "lightbox:open:" + mi.id))
+        } else if mi.kind == MediaKind.Embed {
+            card = uiRow(mi.id, 8)
+            card.setProp("class", "upkit-media-card upterm-embed-card")
+            card.onEvent("click", "lightbox:open:" + mi.id)
+            card.addChild(uiIcon(mi.id + "-ic", "ri-youtube-line", 18))
+            card.addChild(uiText(mi.id + "-title", mi.title, "primary"))
+            card.addChild(uiBadge(mi.id + "-prov", mi.provider))
+            paneNode.addChild(card)
+        }
+    }
+    return paneNode
+}
+
+func appBuildSplitNode(node: SplitNode, activePaneId: str, sessions: Map<str, TerminalSession>, media: InlineMediaManager) -> UiNode {
+    if node.isLeaf { return appBuildPaneNode(node.paneId, activePaneId, sessions, media) }
+    leftUi = uiBox("empty-l-" + node.id)
+    rightUi = uiBox("empty-r-" + node.id)
+    if !isNil(node.first) { leftUi = appBuildSplitNode(expect(node.first, "first"), activePaneId, sessions, media) }
+    if !isNil(node.second) { rightUi = appBuildSplitNode(expect(node.second, "second"), activePaneId, sessions, media) }
+    return uiSplitView(node.id, node.axis, node.ratio, leftUi, rightUi)
+}
+
+func appBuildEmptyState(hasSuspended: bool) -> UiNode {
+    emptyBox = uiColumn("upterm-empty-state", 10)
+    emptyBox.setProp("class", "upterm-empty-state")
+    emptyBox.addChild(uiHeading("empty-title", 3, "No Active Terminal"))
+    emptyBox.addChild(uiText("empty-desc", "Open a new shell tab, reopen your last closed session, or adjust Settings.", "secondary"))
+    emptyActs = uiRow("empty-actions", 8)
+    emptyActs.addChild(uiButton("empty-new-tab", "New Tab (Mod+T)", "primary", "tab:new"))
+    if hasSuspended {
+        emptyActs.addChild(uiButton("empty-reopen", "Reopen Closed (Mod+Shift+T)", "ghost", "tab:reopen"))
+    }
+    emptyActs.addChild(uiButton("empty-settings", "Settings (Mod+,)", "ghost", "settings:toggle"))
+    emptyBox.addChild(emptyActs)
+    return emptyBox
+}
+
+func appBuildSearchBar(query: str, matchLabel: str, caseSens: bool, useRegex: bool) -> UiNode {
+    sBar = uiRow("upterm-search-bar", 8)
+    sBar.setProp("class", "upterm-search-bar")
+    sBar.addChild(uiIcon("search-ic", "ri-search-line", 14))
+    sBar.addChild(uiSearchInput("search-input", query, "Find in terminal...", "search:input"))
+    sBar.addChild(uiBadge("search-count", matchLabel))
+    caseVar = "ghost"
+    if caseSens { caseVar = "primary" }
+    regexVar = "ghost"
+    if useRegex { regexVar = "primary" }
+    sBar.addChild(uiButton("search-case", "Aa", caseVar, "search:toggleCase"))
+    sBar.addChild(uiButton("search-regex", ".*", regexVar, "search:toggleRegex"))
+    sBar.addChild(uiIconButton("search-prev", "ri-arrow-up-s-line", "Previous Match", "search:prev"))
+    sBar.addChild(uiIconButton("search-next", "ri-arrow-down-s-line", "Next Match", "search:next"))
+    sBar.addChild(uiIconButton("search-close", "ri-close-line", "Close Search", "search:toggle"))
+    return sBar
+}
+
+func appBuildHistoryOverlay(query: str, matches: List<FuzzyMatchResult>) -> UiNode {
+    box = uiColumn("upterm-history-overlay", 8)
+    box.setProp("class", "upterm-history-overlay")
+    box.setAria("role", "dialog")
+    box.setAria("aria-label", "Fuzzy Command History")
+    hdr = uiRow("history-hdr", 8)
+    hdr.addChild(uiIcon("history-ic", "ri-history-line", 14))
+    hdr.addChild(uiHeading("history-title", 3, "History Search (Ctrl+R)"))
+    hdr.addChild(uiSpacer("history-sp"))
+    hdr.addChild(uiIconButton("history-close", "ri-close-line", "Close History", "history:toggle"))
+    box.addChild(hdr)
+    box.addChild(uiSearchInput("history-input", query, "Fuzzy search commands & directories...", "history:input"))
+    for i in range(len(matches)) {
+        m = matches[i]
+        row = uiRow("hist-item-" + str(i), 8)
+        row.addChild(uiText("hist-cmd-" + str(i), m.text, "primary"))
+        if m.cwd != "" { row.addChild(uiBadge("hist-cwd-" + str(i), m.cwd)) }
+        box.addChild(row)
+    }
+    return box
+}
+
+func appBuildPasteWarningOverlay(warningMsg: str, previewText: str) -> UiNode {
+    dlg = uiColumn("upterm-paste-warning", 10)
+    dlg.setProp("class", "upterm-paste-warning")
+    dlg.setAria("role", "alertdialog")
+    dlg.setAria("aria-label", "Dangerous Paste Warning")
+    dlg.addChild(uiHeading("paste-warn-title", 3, "Confirm Pasted Command"))
+    dlg.addChild(uiText("paste-warn-msg", warningMsg, "secondary"))
+    dlg.addChild(uiText("paste-warn-preview", previewText, "primary"))
+    btns = uiRow("paste-warn-actions", 8)
+    btns.addChild(uiButton("paste-confirm-btn", "Paste Anyway", "primary", "paste:confirm"))
+    btns.addChild(uiButton("paste-cancel-btn", "Cancel", "ghost", "paste:cancel"))
+    dlg.addChild(btns)
+    return dlg
+}
+
+func appBuildApprovalBanner(req: AgentApprovalRequest) -> UiNode {
+    card = uiColumn("upterm-approval-gate", 8)
+    card.setProp("class", "upterm-approval-gate")
+    card.setAria("role", "alertdialog")
+    card.setAria("aria-label", "Agent Command Approval Required")
+    hdr = uiRow("apr-hdr", 8)
+    hdr.addChild(uiHeading("apr-title", 3, "Approval Required: " + req.id))
+    hdr.addChild(uiBadge("apr-risk", req.riskLevel))
+    card.addChild(hdr)
+    card.addChild(uiText("apr-diff", req.previewDiff, "secondary"))
+    acts = uiRow("apr-actions", 8)
+    acts.addChild(uiButton("apr-allow", "Approve Once", "primary", "agent:approveCmd:" + req.id))
+    acts.addChild(uiButton("apr-deny", "Deny", "ghost", "agent:denyCmd:" + req.id))
+    card.addChild(acts)
+    return card
+}
+
+func appBuildAgentSplit(modelId: str, pendingReqs: List<AgentApprovalRequest>) -> UiNode {
+    agSplit = uiColumn("upterm-agent-split", 8)
+    agSplit.setProp("class", "upterm-agent-split")
+    agHdr = uiRow("agent-split-hdr", 8)
+    agHdr.addChild(uiIcon("agent-split-ic", "ri-sparkling-line", 14))
+    agHdr.addChild(uiHeading("agent-split-title", 3, "Agent"))
+    agHdr.addChild(uiBadge("agent-split-model", modelId))
+    agHdr.addChild(uiSpacer("agent-split-spacer"))
+    agHdr.addChild(uiIconButton("agent-split-close", "ri-close-line", "Close Agent Split", "agent:toggleSplit"))
+    agSplit.addChild(agHdr)
+    for i in range(len(pendingReqs)) {
+        agSplit.addChild(appBuildApprovalBanner(pendingReqs[i]))
+    }
+    agSplit.addChild(uiTextInput("agent-split-input", "", "Ask Agent or run guarded shell actions...", "agent:prompt"))
+    return agSplit
+}
+
+func appBuildSettingsWindow(settings: UptermSettings, themes: ThemeRegistry) -> UiNode {
+    sWin = uiColumn("settings-window", 12)
+    sWin.setProp("class", "upterm-settings-window")
+    sWin.setAria("role", "dialog")
+    sWin.setAria("aria-label", "Settings")
+    sHdr = uiRow("settings-win-hdr", 8)
+    sHdr.addChild(uiHeading("set-h", 3, "Settings"))
+    sHdr.addChild(uiSpacer("set-hdr-sp"))
+    sHdr.addChild(uiIconButton("set-close", "ri-close-line", "Close Settings", "settings:toggle"))
+    sWin.addChild(sHdr)
+    sTabs = uiRow("settings-win-tabs", 4)
+    sTabs.addChild(uiButton("set-tab-general", "General", "ghost", "settings:tab:general"))
+    sTabs.addChild(uiButton("set-tab-appearance", "Appearance", "ghost", "settings:tab:appearance"))
+    sTabs.addChild(uiButton("set-tab-typography", "Typography", "ghost", "settings:tab:typography"))
+    sTabs.addChild(uiButton("set-tab-layout", "Layout", "ghost", "settings:tab:layout"))
+    sTabs.addChild(uiButton("set-tab-agent", "Agent", "ghost", "settings:tab:agent"))
+    sWin.addChild(sTabs)
+    sBody = uiColumn("settings-body", 10)
+    sBody.addChild(uiSelect("set-theme", settings.themeId, themes.listIds(), "settings:theme"))
+    sBody.addChild(uiSelect("set-font-family", settings.fontFamily, ["Menlo", "MesloLGS NF", "SF Mono", "JetBrains Mono", "Fira Code", "Hack", "Roboto Mono", "Monaco"], "settings:fontFamily"))
+    fsRow = uiRow("set-font-row", 8)
+    fsRow.addChild(uiSlider("set-font", 9.0, 36.0, float(settings.fontSize), 1.0, "settings:fontSize"))
+    fsRow.addChild(uiTextInput("set-font-num", str(settings.fontSize), "14", "settings:fontSizeNum"))
+    sBody.addChild(fsRow)
+    opRow = uiRow("set-opacity-row", 8)
+    opRow.addChild(uiSlider("set-opacity", 40.0, 100.0, settings.opacity * 100.0, 1.0, "settings:opacity"))
+    opRow.addChild(uiTextInput("set-opacity-num", str(int(settings.opacity * 100.0 + 0.5)), "100", "settings:opacityNum"))
+    sBody.addChild(opRow)
+    sBody.addChild(uiSelect("set-bell-mode", settings.bellMode, ["off", "subtle", "flash"], "settings:bellMode"))
+    sBody.addChild(uiToggle("set-media", "Inline Media", settings.enableInlineMedia, "settings:media"))
+    sBody.addChild(uiToggle("set-ext", "JS Extensions", settings.enableJsExtensions, "settings:ext"))
+    sBody.addChild(uiToggle("set-auto-update", "Check Updates on Startup", settings.autoCheckUpdates, "settings:autoUpdate"))
+    sBody.addChild(uiToggle("set-notify", "Notify When Unfocused", settings.notifyOnComplete, "settings:notify"))
+    sBody.addChild(uiToggle("set-notify-sound", "Notification Sound", settings.notifySound, "settings:notifySound"))
+    sWin.addChild(sBody)
+    return sWin
+}
+
+func appBuildUpdatePopup(info: UpdateInfo) -> UiNode {
+    uModal = uiColumn("upterm-update-popup", 10)
+    uModal.setProp("class", "upterm-update-popup")
+    uModal.setAria("role", "dialog")
+    uModal.setAria("aria-label", "upterm Update Available")
+    uHdr = uiRow("upterm-update-hdr", 8)
+    uHdr.addChild(uiHeading("upterm-update-title", 3, "Update Available"))
+    uHdr.addChild(uiBadge("upterm-update-ver", "v" + info.currentVersion + " -> v" + info.latestVersion))
+    uModal.addChild(uHdr)
+    notesTxt = info.shortNotes(220)
+    if notesTxt == "" { notesTxt = "A newer release of upterm is available to download." }
+    uModal.addChild(uiText("upterm-update-notes", notesTxt, "secondary"))
+    uBtns = uiRow("upterm-update-actions", 8)
+    uBtns.addChild(uiButton("upterm-update-now", "Update Now", "primary", "update:install"))
+    uBtns.addChild(uiButton("upterm-update-later", "Later", "ghost", "update:later"))
+    uBtns.addChild(uiButton("upterm-update-skip", "Skip Version", "ghost", "update:skip"))
+    uModal.addChild(uBtns)
+    return uModal
+}
+
+func appBuildPaletteOverlay(shortcuts: ShortcutRegistry, query: str) -> UiNode {
+    allItems = appBuildPaletteCatalog(shortcuts)
+    filtered = appFilterPaletteItems(allItems, query)
+    return uiCommandPalette("upterm-palette", true, query, filtered, "palette:run")
+}
+
+func appBuildTelemetryBar(themeId: str) -> UiNode {
+    sBar = uiRow("upterm-telemetry-bar", 8)
+    sBar.setProp("class", "upterm-telemetry-bar")
+    sBar.addChild(uiBadge("sb-theme", themeId))
+    sBar.addChild(uiSpacer("sb-spacer"))
+    sBar.addChild(uiBadge("sb-cpu", "CPU"))
+    sBar.addChild(uiBadge("sb-mem", "MEM"))
+    sBar.addChild(uiBadge("sb-bat", "BAT"))
+    sBar.addChild(uiIconButton("sb-agent-btn", "ri-sparkling-line", "Agent Status", "agent:toggleSplit"))
+    return sBar
+}
+
+func appBuildVisualBellOverlay(kind: str) -> UiNode {
+    vBell = uiBox("upterm-visual-bell")
+    vBell.setProp("class", "upterm-visual-bell upterm-bell-" + kind)
+    vBell.setAria("role", "status")
+    vBell.setAria("aria-live", "polite")
+    vBell.setAria("aria-label", "Terminal Bell")
+    return vBell
+}
+
+func appBuildToastOverlay(msg: str, kind: str) -> UiNode {
+    toast = uiRow("upterm-toast", 6)
+    toast.setProp("class", "upterm-toast upterm-toast-" + kind)
+    toast.setAria("role", "status")
+    toast.setAria("aria-live", "polite")
+    toast.addChild(uiText("upterm-toast-text", msg, "primary"))
+    return toast
+}
+
+func appBuildAgentAura() -> UiNode {
+    aura = uiBox("upterm-agent-aura")
+    aura.setProp("class", "upterm-agent-aura")
+    aura.setAria("role", "status")
+    aura.setAria("aria-label", "Local LLM Agent Operating Terminal")
+    return aura
+}

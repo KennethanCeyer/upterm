@@ -1,0 +1,163 @@
+# upterm/src/app/app_themes.up - UpLight theme registration, bundled .colortheme loading, and light/dark mode toggling
+
+import file
+import path
+import ThemeMode, ThemeRegistry, ThemeSpec, themeMonoLight from upkit.theme.tokens
+
+func registerUpLightDarkVariants(reg: ThemeRegistry) -> nil {
+    dk = ThemeSpec("uplight-dark", "UpLight Dark", ThemeMode.Dark)
+    dk.bgCanvas = "#0A0C10"
+    dk.bgSubtle = "#101217"
+    dk.bgElevated = "#161920"
+    dk.bgActive = "#1F242D"
+    dk.textPrimary = "#F2F5FA"
+    dk.textSecondary = "#AAB4C4"
+    dk.textTertiary = "#7A8496"
+    dk.borderSubtle = "#1C2028"
+    dk.borderFocus = "#3A4E6E"
+    dk.accent = "#6EB8FF"
+    dk.accentSoft = "#162942"
+    dk.accentContrast = "#0A0C10"
+    dk.statusSuccess = "#82E5B4"
+    dk.statusWarning = "#F7DA8C"
+    dk.statusDanger = "#F7969B"
+    dk.termBg = "#0A0C10"
+    dk.termFg = "#F2F5FA"
+    dk.termCursor = "#6EB8FF"
+    dk.termSelection = "#1A3252"
+    dk.ansiPalette = [
+        "#1A1E26", "#F7969B", "#A6E89F", "#F7DA8C",
+        "#6EB8FF", "#F7A6BE", "#7FE5F2", "#E2E8F2",
+        "#768092", "#FBB5B9", "#C2F2BC", "#FCE8AD",
+        "#99CEFF", "#FBC4D4", "#A8F0F8", "#F7FAFE"
+    ]
+    reg.register(dk)
+
+    du = ThemeSpec("uplight-dusk", "UpLight Dusk", ThemeMode.Dark)
+    du.bgCanvas = "#11141B"
+    du.bgSubtle = "#161A23"
+    du.bgElevated = "#1D222D"
+    du.bgActive = "#262D3B"
+    du.textPrimary = "#F3F6FC"
+    du.textSecondary = "#AEB8C8"
+    du.textTertiary = "#808B9E"
+    du.borderSubtle = "#222836"
+    du.borderFocus = "#445A7D"
+    du.accent = "#7EC2FF"
+    du.accentSoft = "#1B304D"
+    du.accentContrast = "#11141B"
+    du.statusSuccess = "#90ECBF"
+    du.statusWarning = "#FAE19B"
+    du.statusDanger = "#F9A3A8"
+    du.termBg = "#11141B"
+    du.termFg = "#F3F6FC"
+    du.termCursor = "#7EC2FF"
+    du.termSelection = "#20395C"
+    du.ansiPalette = [
+        "#202530", "#F9A3A8", "#B2EDA9", "#FAE19B",
+        "#7EC2FF", "#F9B4C9", "#8AEAF6", "#E5ECF6",
+        "#7C879B", "#FCC0C4", "#CCF5C5", "#FDECB8",
+        "#A6D6FF", "#FDD0DF", "#B2F2FA", "#F7FAFE"
+    ]
+    reg.register(du)
+}
+
+func registerUpLightLightVariants(reg: ThemeRegistry) -> nil {
+    lt = themeMonoLight()
+    lt.id = "uplight-light"
+    lt.name = "UpLight Light"
+    lt.bgCanvas = "#FFFFFF"
+    lt.bgSubtle = "#F3F4F6"
+    lt.bgElevated = "#E8EAEE"
+    lt.bgActive = "#DCE0E6"
+    lt.textPrimary = "#0E131B"
+    lt.textSecondary = "#3D4858"
+    lt.textTertiary = "#596577"
+    lt.borderSubtle = "#DFE2E7"
+    lt.borderFocus = "#7FA4D4"
+    lt.accent = "#1864CF"
+    lt.accentSoft = "#E6F0FF"
+    lt.accentContrast = "#FFFFFF"
+    lt.statusSuccess = "#13734A"
+    lt.statusWarning = "#9A5D06"
+    lt.statusDanger = "#BE3445"
+    lt.termBg = "#FFFFFF"
+    lt.termFg = "#0E131B"
+    lt.termCursor = "#1864CF"
+    lt.termSelection = "#CCE2FF"
+    lt.ansiPalette = [
+        "#171D26", "#BE3445", "#1E753E", "#9A5D06",
+        "#1864CF", "#AE3762", "#07718A", "#E6E8EC",
+        "#5B6778", "#D44859", "#288D4E", "#B4710E",
+        "#327BE6", "#C54E78", "#108AA6", "#0E131B"
+    ]
+    reg.register(lt)
+
+    pa = themeMonoLight()
+    pa.id = "uplight-paper"
+    pa.name = "UpLight Paper"
+    pa.bgCanvas = "#FAF8F5"
+    pa.bgSubtle = "#F1EFE9"
+    pa.bgElevated = "#E6E3DB"
+    pa.bgActive = "#DAD6CC"
+    pa.textPrimary = "#131820"
+    pa.textSecondary = "#414A59"
+    pa.textTertiary = "#5C6675"
+    pa.borderSubtle = "#DFDBD2"
+    pa.borderFocus = "#8A9AB2"
+    pa.accent = "#1760C6"
+    pa.accentSoft = "#E5EFFD"
+    pa.accentContrast = "#FFFFFF"
+    pa.statusSuccess = "#126E47"
+    pa.statusWarning = "#945906"
+    pa.statusDanger = "#B73242"
+    pa.termBg = "#FAF8F5"
+    pa.termFg = "#131820"
+    pa.termCursor = "#1760C6"
+    pa.termSelection = "#CFE2FA"
+    pa.ansiPalette = [
+        "#1E242E", "#B73242", "#1C703B", "#945906",
+        "#1760C6", "#A8355E", "#076C84", "#E8E4DC",
+        "#5C6675", "#CE4858", "#27884B", "#AE6E0E",
+        "#3178DC", "#BE4D75", "#1185A0", "#131820"
+    ]
+    reg.register(pa)
+}
+
+func registerUpLightThemes(reg: ThemeRegistry) -> nil {
+    registerUpLightDarkVariants(reg)
+    registerUpLightLightVariants(reg)
+}
+
+func loadBundledThemeFiles(themes: ThemeRegistry, themesDir: str) -> int {
+    if themesDir == "" || !file.exists(themesDir) { return 0 }
+    loaded = 0
+    presets = [
+        "uplight-dark.colortheme",
+        "uplight-light.colortheme",
+        "uplight-dusk.colortheme",
+        "uplight-paper.colortheme",
+        "brogrammer.colortheme",
+        "dracula.colortheme",
+        "tokyo-night.colortheme"
+    ]
+    for i in range(len(presets)) {
+        fp = path.join(themesDir, presets[i])
+        if file.exists(fp) {
+            id = themes.loadColorThemeFile(fp)
+            if id != "" { loaded += 1 }
+        }
+    }
+    registerUpLightThemes(themes)
+    return loaded
+}
+
+func computeToggledThemeId(themes: ThemeRegistry, curId: str) -> str {
+    if curId == "uplight-dark" { return "uplight-light" }
+    if curId == "uplight-light" { return "uplight-dark" }
+    if curId == "uplight-dusk" { return "uplight-paper" }
+    if curId == "uplight-paper" { return "uplight-dusk" }
+    cur = themes.get(curId)
+    if cur.mode == "dark" { return "mono-light" }
+    return "mono-dark"
+}

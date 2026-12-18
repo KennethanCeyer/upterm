@@ -1,0 +1,102 @@
+# upterm/src/app/app_agent.up - Agent execution, dangerous command approval gate, and @agent command handlers
+
+import os
+import time
+import NativeHost from upkit.platform.native_host
+import TerminalSession from pty.session
+import UptermSettings from config.settings
+import WorkspaceManager from workspace.manager
+import LocalLlmAgent, AgentConsentStatus, AgentStep from agent.llm_agent
+import verifyAgentHarnessSelfCheck from agent.harness
+import NotificationDispatcher, TaskCompletionEvent from app.notifier
+
+func appRunAgentStepRun(st: AgentStep, pid: str, workDir: str, host: NativeHost, sessions: Map<str, TerminalSession>, agent: LocalLlmAgent) -> str {
+    aprOpt = agent.requestDangerousApproval(st.target, workDir)
+    if !isNil(aprOpt) {
+        req = expect(aprOpt, "approval")
+        return "[APPROVAL REQUIRED " + req.id + "] " + req.previewDiff
+    }
+    if sessions.has(pid) && sessions[pid].running {
+        sessions[pid].sendLine(host, st.target)
+    }
+    return "[agent:run] " + st.target
+}
+
+func appRunAgentCommandApproval(sub: str, rawArgs: str, pid: str, host: NativeHost, sessions: Map<str, TerminalSession>, agent: LocalLlmAgent) -> str {
+    if sub.startsWith("approve-cmd ") {
+        reqId = rawArgs.trim().slice(12, len(rawArgs.trim())).trim()
+        reqOpt = agent.approvalGate.approve(reqId)
+        if isNil(reqOpt) { return "agent:approval-not-found:" + reqId }
+        req = expect(reqOpt, "approved")
+        if pid != "" && sessions.has(pid) && sessions[pid].running {
+            sessions[pid].sendLine(host, req.command)
+        }
+        return "agent:approved-cmd:" + req.id + ":" + req.command
+    }
+    if sub.startsWith("deny-cmd ") {
+        reqId = rawArgs.trim().slice(9, len(rawArgs.trim())).trim()
+        if agent.approvalGate.deny(reqId) { return "agent:denied-cmd:" + reqId }
+        return "agent:approval-not-found:" + reqId
+    }
+    return ""
+}
+
+func appHandleAgentConfigCommand(sub: str, rawArgs: str, pid: str, sessions: Map<str, TerminalSession>, settings: UptermSettings, agent: LocalLlmAgent, notifier: NotificationDispatcher, sessionCtx: str) -> str {
+    if sub == "decline" { return agent.declineInstall().message }
+    if sub == "stop" { agent.endOperation(); return "agent:stopped" }
+    if sub == "models" { return agent.formatModelsStatus() }
+    if sub == "verify" {
+        workDir = os.cwd()
+        if pid != "" && sessions.has(pid) && sessions[pid].cwd != "" { workDir = sessions[pid].cwd }
+        return verifyAgentHarnessSelfCheck(workDir)
+    }
+    if sub.startsWith("provider ") {
+        prov = rawArgs.trim().slice(9, len(rawArgs.trim())).trim()
+        if agent.selectProvider(prov) {
+            settings.agentProvider = agent.provider
+            settings.agentModel = agent.selectedModelId
+            return "agent:provider:" + agent.provider + "|model:" + agent.selectedModelId
+        }
+        return "agent:unknown-provider:" + prov
+    }
+    if sub.startsWith("model ") {
+        mid = rawArgs.trim().slice(6, len(rawArgs.trim())).trim()
+        if agent.selectModel(mid) {
+            settings.agentProvider = agent.provider
+            settings.agentModel = agent.selectedModelId
+            return "agent:model:" + mid
+        }
+        return "agent:unknown-model:" + mid
+    }
+    if sub.startsWith("harness ") {
+        task = rawArgs.trim().slice(8, len(rawArgs.trim())).trim()
+        workDir = os.cwd()
+        if pid != "" && sessions.has(pid) && sessions[pid].cwd != "" { workDir = sessions[pid].cwd }
+        hRes = agent.runHarness(task, workDir, sessionCtx, true)
+        if hRes.cwd != "" && pid != "" && sessions.has(pid) {
+            sessions[pid].cwd = hRes.cwd
+            sessions[pid].vt.cwd = hRes.cwd
+        }
+        rc = 0
+        if !hRes.ok { rc = 1 }
+        _ = notifier.notifyTaskCompleted(TaskCompletionEvent(pid, "Agent Harness", task, rc, hRes.elapsedMs, "agent", hRes.finalAnswer, true), time.nowMs())
+        return hRes.formatSummary()
+    }
+    return "agent:status=" + agent.consentStatus + "|provider=" + agent.provider + "|model=" + agent.selectedModelId
+}
+
+func appFormatFailedBlockDiagnosis(pid: str, blockId: str, sessions: Map<str, TerminalSession>, agent: LocalLlmAgent) -> str {
+    if pid == "" || !sessions.has(pid) { return "no-failed-blocks" }
+    sess = sessions[pid]
+    failed = sess.vt.failedCommandBlocks()
+    if len(failed) == 0 { return "no-failed-blocks" }
+    blk = failed[len(failed) - 1]
+    if blockId != "" {
+        for i in range(len(failed)) {
+            if failed[i].id == blockId { blk = failed[i]; break }
+        }
+    }
+    outTxt = sess.vt.commandBlockOutput(blk.id)
+    diag = agent.diagnoseCommandFailure(blk.commandText, blk.exitCode, outTxt, sess.cwd)
+    return diag.formatSuggestion()
+}

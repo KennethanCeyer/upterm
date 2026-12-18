@@ -3,7 +3,7 @@
 import file
 import os
 import ClipboardKind, ClipboardPayload, platformClipboardFromFile, platformMediaKindFromMime from upkit.platform.platform
-import OscMediaSignal from vt.emulator
+import OscMediaSignal from vt.vt_screen
 
 enum ImagePathDisplayMode {
     None = "none"

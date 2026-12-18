@@ -1,0 +1,364 @@
+# upterm/tests/vt_protocol_vttest_test.up - vttest-level VT100/VT220/XTerm/OSC133/Mode2026/KittyKeyboard/OSC52/OSC8/Graphics compliance suite
+
+import VtEmulator from src.vt.emulator
+import vtDecodeBase64, vtSanitizeClipboardText from src.vt.vt_parser
+
+test "vttest DECSTBM scroll regions, Origin Mode, IL/DL, RI/IND/NEL, DSR, and RIS full reset" {
+    vt = VtEmulator(40, 6, 200)
+    esc = chr(27)
+
+    # Populate 6 rows: row 0 header, rows 1..4 body, row 5 footer
+    vt.feed("HEADER\r\nR1\r\nR2\r\nR3\r\nR4\r\nFOOTER")
+    assertEq(vt.screen[0], "HEADER")
+    assertEq(vt.screen[1], "R1")
+    assertEq(vt.screen[4], "R4")
+    assertEq(vt.screen[5], "FOOTER")
+
+    # Set DECSTBM scroll region to lines 2..5 (0-based 1..4)
+    vt.feed(esc + "[2;5r")
+    assertEq(vt.scrollTop, 1)
+    assertEq(vt.scrollBottom, 4)
+    assertEq(vt.cursorRow, 0)
+    assertEq(vt.cursorCol, 0)
+
+    # Move to bottom of scroll region (row 4, 1-based line 5) and newline -> scrolls only rows 1..4!
+    vt.feed(esc + "[5;1H\nR5")
+    assertEq(vt.screen[0], "HEADER")
+    assertEq(vt.screen[1], "R2")
+    assertEq(vt.screen[2], "R3")
+    assertEq(vt.screen[3], "R4")
+    assertEq(vt.screen[4], "R5")
+    assertEq(vt.screen[5], "FOOTER")
+
+    # Reverse Index (ESC M) at scrollTop (row 1, line 2) scrolls region down without touching HEADER/FOOTER
+    vt.feed(esc + "[2;1H" + esc + "MNEWTOP")
+    assertEq(vt.screen[0], "HEADER")
+    assertEq(vt.screen[1], "NEWTOP")
+    assertEq(vt.screen[2], "R2")
+    assertEq(vt.screen[4], "R4")
+    assertEq(vt.screen[5], "FOOTER")
+
+    # CSI L (Insert Lines) and CSI M (Delete Lines) strictly inside scroll region
+    vt.feed(esc + "[3;1H" + esc + "[1LINS")
+    assertEq(vt.screen[0], "HEADER")
+    assertEq(vt.screen[1], "NEWTOP")
+    assertEq(vt.screen[2], "INS")
+    assertEq(vt.screen[3], "R2")
+    assertEq(vt.screen[5], "FOOTER")
+
+    vt.feed(esc + "[3;1H" + esc + "[1M")
+    assertEq(vt.screen[2], "R2")
+    assertEq(vt.screen[5], "FOOTER")
+
+    # ESC D (IND) and ESC E (NEL)
+    vt.feed(esc + "[2;5H" + esc + "D")
+    assertEq(vt.cursorRow, 2)
+    assertEq(vt.cursorCol, 4)
+    vt.feed(esc + "E")
+    assertEq(vt.cursorRow, 3)
+    assertEq(vt.cursorCol, 0)
+
+    # Origin Mode (?6h): CUP 1;1 maps to scrollTop (row 1)
+    vt.feed(esc + "[?6h")
+    assertTrue(vt.originMode)
+    assertEq(vt.cursorRow, 1)
+    vt.feed(esc + "[2;4H")
+    assertEq(vt.cursorRow, 2)
+    assertEq(vt.cursorCol, 3)
+    vt.feed(esc + "[?6l")
+    assertFalse(vt.originMode)
+    assertEq(vt.cursorRow, 0)
+
+    # DSR Cursor Position Report (CSI 6n)
+    vt.feed(esc + "[4;7H" + esc + "[6n")
+    resps = vt.drainResponses()
+    assertEq(len(resps), 1)
+    assertEq(resps[0], esc + "[4;7R")
+    assertEq(len(vt.drainResponses()), 0)
+
+    # Auto-wrap off (?7l) clamps at last column; DECCKM (?1h)
+    vt.feed(esc + "[?7l" + esc + "[?1h")
+    assertFalse(vt.autoWrap)
+    assertTrue(vt.appCursorKeys)
+    vt.feed(esc + "[1;39HXYZ")
+    assertEq(vt.cursorRow, 0)
+
+    # Invalid DECSTBM resets to full screen; RIS (ESC c) resets everything
+    vt.feed(esc + "[5;2r")
+    assertEq(vt.scrollTop, 0)
+    assertEq(vt.scrollBottom, 5)
+    vt.feed(esc + "c")
+    assertTrue(vt.autoWrap)
+    assertFalse(vt.appCursorKeys)
+    assertEq(vt.screen[0], "")
+    assertEq(vt.cursorRow, 0)
+    assertEq(vt.cursorCol, 0)
+}
+
+test "vttest Alt Screen vim/htop simulation and SGR TrueColor, Undercurl, Underline Color, Blink, and Hidden" {
+    vt = VtEmulator(60, 8, 200)
+    esc = chr(27)
+
+    # Main shell session before entering vim/htop
+    vt.feed("shell$ ls\r\nREADME.md\r\nsrc/\r\n")
+    vt.feed(esc + "[2;6r" + esc + "[3;5H")
+    assertEq(vt.scrollTop, 1)
+    assertEq(vt.scrollBottom, 5)
+    assertEq(vt.cursorRow, 2)
+    assertEq(vt.cursorCol, 4)
+
+    # Enter Alt Screen (?1049h) -> clean screen, full scroll region, draw TUI
+    vt.feed(esc + "[?1049h")
+    assertTrue(vt.altScreenActive)
+    assertEq(vt.screen[0], "")
+    assertEq(vt.scrollTop, 0)
+    assertEq(vt.scrollBottom, 7)
+    vt.feed(esc + "[1;1H  PID USER  CPU%  COMMAND\r\n 1001 dev   12.4  upterm")
+    vt.feed(esc + "[8;1H-- INSERT --")
+    assertEq(vt.screen[0], "  PID USER  CPU%  COMMAND")
+    assertEq(vt.screen[7], "-- INSERT --")
+
+    # Exit Alt Screen (?1049l) -> exact main screen, cursor, and scroll region restored!
+    vt.feed(esc + "[?1049l")
+    assertFalse(vt.altScreenActive)
+    assertEq(vt.screen[0], "shell$ ls")
+    assertEq(vt.screen[1], "README.md")
+    assertEq(vt.screen[2], "src/")
+    assertEq(vt.scrollTop, 1)
+    assertEq(vt.scrollBottom, 5)
+    assertEq(vt.cursorRow, 2)
+    assertEq(vt.cursorCol, 4)
+
+    # SGR Undercurl (4:3), double (4:2), dotted (4:4), dashed (4:5), off (4:0)
+    vt.feed(esc + "[4:3m")
+    assertTrue(vt.style.underline)
+    assertEq(vt.style.underlineStyle, "curly")
+    vt.feed(esc + "[4:2m")
+    assertEq(vt.style.underlineStyle, "double")
+    vt.feed(esc + "[4:4m")
+    assertEq(vt.style.underlineStyle, "dotted")
+    vt.feed(esc + "[4:5m")
+    assertEq(vt.style.underlineStyle, "dashed")
+    vt.feed(esc + "[4:1m")
+    assertEq(vt.style.underlineStyle, "single")
+    vt.feed(esc + "[4:0m")
+    assertFalse(vt.style.underline)
+    assertEq(vt.style.underlineStyle, "")
+
+    # SGR colon-form TrueColor & Underline Color (38:2::R:G:B, 48:5:N, 58:2::R:G:B, 58:5:N, 59)
+    vt.feed(esc + "[1;3;5;8;9;38:2::110:184:255;48:5:236;58:2::247:150:155m")
+    assertTrue(vt.style.bold)
+    assertTrue(vt.style.italic)
+    assertTrue(vt.style.blink)
+    assertTrue(vt.style.hidden)
+    assertTrue(vt.style.strike)
+    assertEq(vt.style.fg, "rgb(110,184,255)")
+    assertEq(vt.style.bg, "rgb(48,48,48)")
+    assertEq(vt.style.underlineColor, "rgb(247,150,155)")
+
+    vt.feed(esc + "[58;5;196;25;28;29m")
+    assertFalse(vt.style.blink)
+    assertFalse(vt.style.hidden)
+    assertFalse(vt.style.strike)
+    assertEq(vt.style.underlineColor, "rgb(255,0,0)")
+    vt.feed(esc + "[58;2;10;20;30m")
+    assertEq(vt.style.underlineColor, "rgb(10,20,30)")
+    vt.feed(esc + "[59m")
+    assertEq(vt.style.underlineColor, "")
+    vt.feed(esc + "[0m")
+    assertEq(vt.style.fg, "")
+    assertEq(vt.style.bg, "")
+    assertFalse(vt.style.bold)
+}
+
+test "Mode 2026 Synchronized Output buffers intermediate tearing frames until atomic commit" {
+    vt = VtEmulator(40, 4, 200)
+    esc = chr(27)
+
+    vt.feed("FRAME-0-LINE-0\r\nFRAME-0-LINE-1")
+    v0 = vt.visibleLines()
+    assertEq(v0[0], "FRAME-0-LINE-0")
+    assertEq(v0[1], "FRAME-0-LINE-1")
+    assertFalse(vt.syncOutputActive)
+    assertEq(vt.syncFrameCount, 0)
+
+    # Begin Mode 2026 synchronized update (?2026h)
+    vt.feed(esc + "[?2026h")
+    assertTrue(vt.syncOutputActive)
+    # Clear screen + partial write inside sync block -> visibleLines() MUST still show FRAME-0!
+    vt.feed(esc + "[2J" + esc + "[1;1HPARTIAL-TEAR-ONLY")
+    vMid = vt.visibleLines()
+    assertEq(vMid[0], "FRAME-0-LINE-0")
+    assertEq(vMid[1], "FRAME-0-LINE-1")
+
+    # Complete frame and end Mode 2026 (?2026l) -> atomic swap!
+    vt.feed("\r\nFRAME-1-COMPLETE")
+    vt.feed(esc + "[?2026l")
+    assertFalse(vt.syncOutputActive)
+    assertEq(vt.syncFrameCount, 1)
+    v1 = vt.visibleLines()
+    assertEq(v1[0], "PARTIAL-TEAR-ONLY")
+    assertEq(v1[1], "FRAME-1-COMPLETE")
+
+    # Second synchronized frame
+    vt.feed(esc + "[?2026h" + esc + "[2J" + esc + "[1;1HFRAME-2-OK" + esc + "[?2026l")
+    assertEq(vt.syncFrameCount, 2)
+    assertEq(vt.visibleLines()[0], "FRAME-2-OK")
+}
+
+test "OSC 133 Semantic Shell Integration command blocks, failed badges, prompt jumps, and nested/malformed recovery" {
+    vt = VtEmulator(80, 6, 500)
+    esc = chr(27)
+    bel = chr(7)
+    vt.feed(esc + "]7;file://host/workspace/upterm" + bel)
+    assertEq(vt.cwd, "/workspace/upterm")
+
+    # Block 1: Successful command
+    vt.feed(esc + "]133;A" + bel + "$ " + esc + "]133;B" + bel + "echo hello" + esc + "]133;C" + bel + "\r\nhello world\r\n" + esc + "]133;D;0" + bel)
+
+    # Block 2: Failed command (exit 2)
+    vt.feed(esc + "]133;A" + bel + "$ " + esc + "]133;B" + bel + "up build" + esc + "]133;C" + bel + "\r\nerror: compile failed\r\n" + esc + "]133;D;2" + bel)
+
+    # Block 3: Nested/unclosed A followed by B/C/D without exit code (defaults to 0)
+    vt.feed(esc + "]133;A" + bel + "$ " + esc + "]133;B" + bel + "interrupted\r\n")
+    vt.feed(esc + "]133;A" + bel + "$ " + esc + "]133;B" + bel + "git status" + esc + "]133;C" + bel + "\r\nclean tree\r\n" + esc + "]133;D" + bel)
+
+    blks = vt.commandBlocks()
+    assertEq(len(blks), 4)
+    assertEq(blks[0].id, "blk-1")
+    assertTrue(blks[0].commandText.contains("echo hello"))
+    assertTrue(blks[0].finished)
+    assertFalse(blks[0].failed)
+    assertEq(blks[0].exitCode, 0)
+    assertEq(blks[0].cwd, "/workspace/upterm")
+
+    assertEq(blks[1].id, "blk-2")
+    assertTrue(blks[1].commandText.contains("up build"))
+    assertTrue(blks[1].finished)
+    assertTrue(blks[1].failed)
+    assertEq(blks[1].exitCode, 2)
+
+    # Block 3 was auto-closed when Block 4's A arrived
+    assertTrue(blks[2].finished)
+    assertEq(blks[3].id, "blk-4")
+    assertTrue(blks[3].commandText.contains("git status"))
+    assertFalse(blks[3].failed)
+
+    failed = vt.failedCommandBlocks()
+    assertEq(len(failed), 1)
+    assertEq(failed[0].id, "blk-2")
+    assertTrue(vt.commandBlockOutput("blk-2").contains("compile failed"))
+    assertTrue(vt.commandBlockOutput("blk-1").contains("hello world"))
+    assertEq(vt.commandBlockOutput("missing-id"), "")
+
+    latest = vt.latestCommandBlock()
+    assertFalse(isNil(latest))
+    assertEq(expect(latest, "latest").id, "blk-4")
+
+    # Prompt jump backward and forward through scrollback
+    vt.feed("\r\nL1\r\nL2\r\nL3\r\nL4\r\nL5")
+    p1 = vt.scrollToPrevPrompt()
+    assertTrue(p1 >= 0)
+    assertTrue(vt.isScrolledUp())
+    p2 = vt.scrollToPrevPrompt()
+    assertTrue(p2 >= 0 && p2 < p1)
+    n1 = vt.scrollToNextPrompt()
+    assertTrue(n1 > p2)
+}
+
+test "Kitty Keyboard Protocol, OSC 52 policy guard, OSC 8 click regions, Bracketed Paste, and Sixel/Kitty Graphics" {
+    vt = VtEmulator(80, 6, 200)
+    esc = chr(27)
+    bel = chr(7)
+
+    # 1. Kitty Keyboard Protocol stack: legacy -> push -> query -> set/OR/AND-NOT -> pop
+    assertEq(vt.kittyKeyboardFlags(), 0)
+    assertEq(vt.encodeKey("Enter", false, false, true, false, 1), "\r")
+    assertEq(vt.encodeKey("c", false, false, true, false, 1), chr(3))
+    assertEq(vt.encodeKey("ArrowUp", false, false, false, false, 1), esc + "[A")
+
+    vt.feed(esc + "[>1u")
+    assertEq(vt.kittyKeyboardFlags(), 1)
+    assertEq(vt.encodeKey("Enter", false, false, true, false, 1), esc + "[13;5u")
+    assertEq(vt.encodeKey("Enter", true, false, false, false, 1), esc + "[13;2u")
+    assertEq(vt.encodeKey("Enter", true, false, true, false, 1), esc + "[13;6u")
+    assertEq(vt.encodeKey("Enter", false, true, false, false, 1), esc + "[13;3u")
+    assertEq(vt.encodeKey("Escape", false, false, false, false, 1), esc + "[27u")
+    assertEq(vt.encodeKey("Tab", false, false, true, false, 1), esc + "[9;5u")
+    assertEq(vt.encodeKey("Backspace", false, false, true, false, 1), esc + "[127;5u")
+    assertEq(vt.encodeKey("i", false, false, true, false, 1), esc + "[105;5u")
+    assertEq(vt.encodeKey("ArrowUp", true, false, true, false, 1), esc + "[1;6A")
+
+    # Push flags=3 (disambiguate + event types) and test repeat/release encoding
+    vt.feed(esc + "[>3u" + esc + "[?u")
+    assertEq(vt.kittyKeyboardFlags(), 3)
+    kResps = vt.drainResponses()
+    assertEq(len(kResps), 1)
+    assertEq(kResps[0], esc + "[?3u")
+    assertEq(vt.encodeKey("Enter", false, false, true, false, 2), esc + "[13;5:2u")
+    assertEq(vt.encodeKey("ArrowDown", false, false, false, false, 3), esc + "[1;1:3B")
+
+    # Bitwise OR (=8;2u -> 11) and clear (=2;3u -> 9), then pop (<2u -> 0)
+    vt.feed(esc + "[=8;2u")
+    assertEq(vt.kittyKeyboardFlags(), 11)
+    vt.feed(esc + "[=2;3u")
+    assertEq(vt.kittyKeyboardFlags(), 9)
+    vt.feed(esc + "[<2u")
+    assertEq(vt.kittyKeyboardFlags(), 0)
+
+    # 2. OSC 52 clipboard write policy guard (default "ask", "deny", "allow", query "?" blocked)
+    assertEq(vtDecodeBase64("SGVsbG8gdXB0ZXJt"), "Hello upterm")
+    assertEq(vtSanitizeClipboardText("ok" + esc + "[31m!"), "ok[31m!")
+    vt.feed(esc + "]52;c;SGVsbG8gdXB0ZXJt" + bel)
+    cAsk = vt.drainClipboardEvents()
+    assertEq(len(cAsk), 1)
+    assertFalse(cAsk[0].allowed)
+    assertEq(cAsk[0].reason, "requires-user-approval")
+    assertEq(cAsk[0].decodedText, "Hello upterm")
+
+    vt.setOsc52Policy("deny")
+    vt.feed(esc + "]52;c;SGVsbG8gdXB0ZXJt" + bel)
+    cDeny = vt.drainClipboardEvents()
+    assertFalse(cDeny[0].allowed)
+    assertEq(cDeny[0].reason, "denied-by-policy")
+
+    vt.setOsc52Policy("allow")
+    vt.feed(esc + "]52;c;SGVsbG8gdXB0ZXJt" + bel)
+    vt.feed(esc + "]52;c;?" + bel)
+    cAllow = vt.drainClipboardEvents()
+    assertEq(len(cAllow), 2)
+    assertTrue(cAllow[0].allowed)
+    assertEq(cAllow[0].decodedText, "Hello upterm")
+    assertFalse(cAllow[1].allowed)
+    assertEq(cAllow[1].reason, "read-query-blocked")
+
+    # 3. OSC 8 Hyperlink click regions & Bracketed Paste Mode (2004)
+    vt.feed(esc + "[2J" + esc + "[1;1HDocs: " + esc + "]8;id=doc1;https://upterm.uplang.dev" + esc + "\\UpTerm Docs" + esc + "]8;;" + esc + "\\ end")
+    assertEq(vt.hyperlinkAt(0, 2), "")
+    assertEq(vt.hyperlinkAt(0, 6), "https://upterm.uplang.dev")
+    assertEq(vt.hyperlinkAt(0, 16), "https://upterm.uplang.dev")
+    assertEq(vt.hyperlinkAt(0, 18), "")
+
+    assertEq(vt.formatPaste("hello"), "hello")
+    vt.feed(esc + "[?2004h")
+    assertTrue(vt.bracketedPaste)
+    assertEq(vt.formatPaste("line1\nline2"), esc + "[200~line1\nline2" + esc + "[201~")
+    vt.feed(esc + "[?2004l")
+    assertFalse(vt.bracketedPaste)
+
+    # 4. Sixel (DCS ... q ... ST) and Kitty Graphics Protocol (APC G ... ST)
+    vt.feed(esc + "P0;1;0q\"1;1;640;480#0;2;100;100;100~~~~" + esc + "\\")
+    vt.feed(esc + "_Ga=T,f=32,i=42,s=320,v=240;AAAA" + esc + "\\")
+    gfx = vt.drainGraphicsCommands()
+    assertEq(len(gfx), 2)
+    assertEq(gfx[0].protocol, "sixel")
+    assertEq(gfx[0].width, 640)
+    assertEq(gfx[0].height, 480)
+    assertEq(gfx[1].protocol, "kitty")
+    assertEq(gfx[1].action, "T")
+    assertEq(gfx[1].format, 32)
+    assertEq(gfx[1].imageId, 42)
+    assertEq(gfx[1].width, 320)
+    assertEq(gfx[1].height, 240)
+    assertEq(gfx[1].payloadBytes, 4)
+}

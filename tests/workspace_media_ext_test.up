@@ -5,7 +5,7 @@ import path
 import json
 import Rect, SplitAxis from upkit.core.layout
 import ClipboardKind, ClipboardPayload, platformClipboardFromDataUri, platformCurrentOs from upkit.platform.platform
-import OscMediaSignal from src.vt.emulator
+import OscMediaSignal from src.vt.vt_screen
 import WorkspaceManager from src.workspace.manager
 import TabAutoNamer from src.agent.tab_namer
 import MediaKind, InlineMediaManager, ImagePathDisplayMode, classifyOutputImageLine from src.media.inline_media

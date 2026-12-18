@@ -1,0 +1,190 @@
+# upterm/src/app/app_actions.up - Default shortcut registration, Command Palette catalog/filtering, and OSC shell control tokenizers
+
+import time
+import ShortcutRegistry from upkit.core.events
+import PaletteItem from upkit.widgets.widgets
+import UptermSettings from config.settings
+import fuzzyScoreText from workspace.session_layout
+import NotificationDispatcher, TaskCompletionEvent from app.notifier
+
+func appRegisterDefaultShortcuts(s: ShortcutRegistry) -> nil {
+    s.register("Mod+T", "tab:new", "New Terminal Tab", "global")
+    s.register("Mod+Shift+T", "tab:reopen", "Reopen Closed Tab or Pane", "global")
+    s.register("Mod+W", "pane:close", "Close Active Pane", "global")
+    s.register("Mod+D", "pane:splitRight", "Split Pane Right", "terminal")
+    s.register("Mod+Shift+D", "pane:splitDown", "Split Pane Down", "terminal")
+    s.register("Mod+Shift+Enter", "pane:zoom", "Toggle Pane Zoom", "terminal")
+    s.register("Mod+K", "palette:toggle", "Command Palette", "global")
+    s.register("Mod+Shift+P", "palette:toggle", "Command Palette", "global")
+    s.register("Ctrl+R", "history:toggle", "Fuzzy Command & Directory History", "terminal")
+    s.register("Mod+,", "settings:toggle", "Open Settings", "global")
+    s.register("Mod+F", "search:toggle", "Find in Terminal", "terminal")
+    s.register("F3", "search:next", "Next Search Match", "terminal")
+    s.register("Shift+F3", "search:prev", "Previous Search Match", "terminal")
+    s.register("Mod+Alt+C", "search:toggleCase", "Toggle Search Case Sensitivity", "terminal")
+    s.register("Mod+Alt+R", "search:toggleRegex", "Toggle Search Regex", "terminal")
+    s.register("Mod+=", "font:zoomIn", "Increase Font Size", "terminal")
+    s.register("Mod+-", "font:zoomOut", "Decrease Font Size", "terminal")
+    s.register("Mod+0", "font:zoomReset", "Reset Font Size", "terminal")
+    s.register("Mod+Shift+A", "agent:toggleSplit", "Toggle Agent Bottom Split", "global")
+    s.register("Mod+Shift+L", "theme:toggleMode", "Toggle Light/Dark Theme", "global")
+    s.register("Mod+Shift+B", "broadcast:toggle", "Toggle Broadcast Input", "terminal")
+    s.register("Mod+Tab", "tab:next", "Next Tab", "global")
+    s.register("Mod+Shift+Tab", "tab:prev", "Previous Tab", "global")
+    for idx in range(9) {
+        s.register("Alt+" + str(idx + 1), "tab:index:" + str(idx), "Jump to Tab " + str(idx + 1), "global")
+    }
+    s.register("Shift+PageUp", "scroll:pageUp", "Scroll Up One Page", "terminal")
+    s.register("Shift+PageDown", "scroll:pageDown", "Scroll Down One Page", "terminal")
+    s.register("Shift+End", "scroll:bottom", "Scroll to Live Bottom", "terminal")
+    s.register("Mod+Up", "prompt:prev", "Jump to Previous Command Block", "terminal")
+    s.register("Mod+Down", "prompt:next", "Jump to Next Command Block", "terminal")
+    s.register("Mod+Shift+Up", "prompt:prev", "Jump to Previous Prompt", "terminal")
+    s.register("Mod+Shift+Down", "prompt:next", "Jump to Next Prompt", "terminal")
+}
+
+func appBuildPaletteCatalog(s: ShortcutRegistry) -> List<PaletteItem> {
+    return [
+        PaletteItem("tab:new", "New Terminal Tab", s.displayChord("Mod+T"), "ri-add-line", "Tabs"),
+        PaletteItem("tab:reopen", "Reopen Closed Tab or Pane", s.displayChord("Mod+Shift+T"), "ri-arrow-go-back-line", "Tabs"),
+        PaletteItem("pane:splitRight", "Split Pane Right", s.displayChord("Mod+D"), "ri-layout-column-line", "Panes"),
+        PaletteItem("pane:splitDown", "Split Pane Down", s.displayChord("Mod+Shift+D"), "ri-layout-row-line", "Panes"),
+        PaletteItem("pane:zoom", "Toggle Pane Zoom", s.displayChord("Mod+Shift+Enter"), "ri-fullscreen-line", "Panes"),
+        PaletteItem("broadcast:toggle", "Toggle Broadcast Input", s.displayChord("Mod+Shift+B"), "ri-broadcast-line", "Panes"),
+        PaletteItem("history:toggle", "Fuzzy Command & Directory History", s.displayChord("Ctrl+R"), "ri-history-line", "Navigation"),
+        PaletteItem("prompt:prev", "Jump to Previous Command Block", s.displayChord("Mod+Up"), "ri-arrow-up-circle-line", "Blocks"),
+        PaletteItem("prompt:next", "Jump to Next Command Block", s.displayChord("Mod+Down"), "ri-arrow-down-circle-line", "Blocks"),
+        PaletteItem("block:copyLast", "Copy Last Command Block Output", "", "ri-file-copy-line", "Blocks"),
+        PaletteItem("block:diagnoseLast", "AI Diagnose Last Failed Command", "", "ri-sparkling-line", "Agent"),
+        PaletteItem("layout:save", "Save Session Layout Snapshot", "", "ri-save-3-line", "Workspace"),
+        PaletteItem("layout:restore", "Restore Saved Session Layout", "", "ri-folder-open-line", "Workspace"),
+        PaletteItem("theme:toggleMode", "Toggle Light / Dark Theme", s.displayChord("Mod+Shift+L"), "ri-contrast-2-line", "Appearance"),
+        PaletteItem("search:toggle", "Find in Terminal Scrollback", s.displayChord("Mod+F"), "ri-search-line", "Search"),
+        PaletteItem("settings:toggle", "Open Settings", s.displayChord("Mod+,"), "ri-settings-3-line", "App")
+    ]
+}
+
+func appFilterPaletteItems(items: List<PaletteItem>, query: str) -> List<PaletteItem> {
+    q = query.trim()
+    if q == "" { return items }
+    out = List<PaletteItem>()
+    for i in range(len(items)) {
+        it = items[i]
+        if fuzzyScoreText(q, it.title) >= 0 || fuzzyScoreText(q, it.category) >= 0 || fuzzyScoreText(q, it.id) >= 0 {
+            out.push(it)
+        }
+    }
+    return out
+}
+
+func appSplitControlArgs(rawArgs: str) -> List<str> {
+    toks = rawArgs.trim().split(" ")
+    act = ""
+    val = ""
+    val2 = ""
+    if len(toks) >= 1 { act = toks[0].trim().toLower() }
+    if len(toks) >= 2 { val = toks[1].trim() }
+    if len(toks) >= 3 {
+        rest = List<str>()
+        for ti in range(2, len(toks)) { rest.push(toks[ti]) }
+        val2 = rest.join(" ").trim()
+    }
+    return [act, val, val2]
+}
+
+func appHandleNotifyCommand(rawArgs: str, settings: UptermSettings, notifier: NotificationDispatcher, activePaneId: str) -> str {
+    sub = rawArgs.trim().toLower()
+    if sub == "on" {
+        settings.notifyOnComplete = true
+        notifier.enabled = true
+        return "notify:enabled=true"
+    }
+    if sub == "off" {
+        settings.notifyOnComplete = false
+        notifier.enabled = false
+        return "notify:enabled=false"
+    }
+    if sub == "sound on" {
+        settings.notifySound = true
+        notifier.soundEnabled = true
+        return "notify:sound=true"
+    }
+    if sub == "sound off" {
+        settings.notifySound = false
+        notifier.soundEnabled = false
+        return "notify:sound=false"
+    }
+    if sub.startsWith("min ") {
+        settings.notifyMinDurationMs = clamp(sub.slice(4, len(sub)).trim().toInt(), 0, 300000)
+        notifier.minDurationMs = settings.notifyMinDurationMs
+        return "notify:minDurationMs=" + str(settings.notifyMinDurationMs)
+    }
+    if sub == "test" {
+        ev = TaskCompletionEvent(activePaneId, "upterm", "test-task", 0, max(notifier.minDurationMs, 3500), "manual", "Terminal task completed", true)
+        rec = notifier.notifyTaskCompleted(ev, time.nowMs())
+        return "notify:delivered=" + str(rec.delivered) + "|sound=" + str(rec.soundPlayed) + "|reason=" + rec.suppressedReason
+    }
+    return "notify:enabled=" + str(notifier.enabled) + "|sound=" + str(notifier.soundEnabled) + "|soundName=" + notifier.soundName + "|minMs=" + str(notifier.minDurationMs) + "|focused=" + str(notifier.windowFocused)
+}
+
+func appApplyPrefSetting(act: str, val: str, settings: UptermSettings) -> str {
+    if act == "cursor" && (val == "bar" || val == "block" || val == "underline") {
+        settings.cursorStyle = val
+        return "osc:pref;cursor;" + val
+    }
+    if act == "blink" && val != "" {
+        settings.cursorBlink = val == "on" || val == "true" || val == "1"
+        return "osc:pref;blink;" + val
+    }
+    if act == "opacity" && val != "" {
+        pct = val.toInt()
+        if val.contains(".") { pct = int(val.toFloat() * 100.0 + 0.5) }
+        pct = clamp(pct, 40, 100)
+        settings.opacity = float(pct) / 100.0
+        return "osc:pref;opacity;" + str(pct)
+    }
+    if act == "padding" && val != "" {
+        settings.paddingPx = clamp(val.toInt(), 4, 28)
+        return "osc:pref;padding;" + str(settings.paddingPx)
+    }
+    if act == "statusbar" || act == "status-bar" {
+        vl = val.toLower()
+        if vl == "on" || vl == "true" || vl == "1" || vl == "show" { settings.showStatusBar = true }
+        else if vl == "off" || vl == "false" || vl == "0" || vl == "hide" { settings.showStatusBar = false }
+        else { settings.showStatusBar = !settings.showStatusBar }
+        if settings.showStatusBar { return "osc:pref;statusbar;on" }
+        return "osc:pref;statusbar;off"
+    }
+    if act == "scrollback" && val != "" {
+        settings.scrollbackLines = clamp(val.toInt(), 200, 100000)
+        return "osc:pref;scrollback;" + str(settings.scrollbackLines)
+    }
+    return ""
+}
+
+func appApplyFontLineHeight(val: str, settings: UptermSettings) -> str {
+    if val.contains(".") {
+        settings.lineHeight = clamp(val.toFloat(), 1.1, 2.2)
+    } else {
+        settings.lineHeight = clamp(float(val.toInt()) / 100.0, 1.1, 2.2)
+    }
+    return "osc:font;line-height;" + str(int(settings.lineHeight * 100.0 + 0.5))
+}
+
+func appFormatSearchMatchLabel(searchError: str, matchIndex: int, totalHits: int) -> str {
+    if searchError != "" { return searchError }
+    if totalHits <= 0 || matchIndex < 0 { return "0/0" }
+    return str(matchIndex + 1) + "/" + str(totalHits)
+}
+
+func appFormatFontZoomToast(fontSize: int) -> str {
+    pct = int((float(fontSize) * 100.0) / 14.0 + 0.5)
+    return "Font size: " + str(fontSize) + "px (" + str(pct) + "%)"
+}
+
+func appNormalizeBellMode(raw: str) -> str {
+    bm = raw.trim().toLower()
+    if bm == "visual" { bm = "subtle" }
+    if bm == "off" || bm == "subtle" || bm == "flash" { return bm }
+    return ""
+}

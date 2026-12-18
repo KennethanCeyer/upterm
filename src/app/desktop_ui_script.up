@@ -1,0 +1,615 @@
+# upterm/src/app/desktop_ui_script.up - Core desktop UI runtime script modules
+
+func desktopJsCorePart1() -> str {
+    return """const CR = String.fromCharCode(13);
+const LF = String.fromCharCode(10);
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const ETX = String.fromCharCode(3);
+const ANSI_CSI_RE = new RegExp(ESC + '\\[[0-9;?]*[ -/]*[@-~]', 'g');
+const ANSI_OSC_RE = new RegExp(ESC + '\\][^' + BEL + ESC + ']*(?:' + BEL + '|' + ESC + '\\\\)', 'g');
+const ANSI_CHARSET_RE = new RegExp(ESC + '[()][A-Z0-9]', 'g');
+
+const APP_ICONS = {
+  'up-mark': "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230B0B0C'/%3E%3Cpath d='M9 11l6 5-6 5M17 21h6' stroke='%23F4F4F5' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+  'terminal-box': "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='4' fill='%230B0B0C' stroke='%23F4F4F5' stroke-width='2'/%3E%3Cpath d='M9 12l5 4-5 4M16 20h7' stroke='%23F4F4F5' stroke-width='2.2' fill='none'/%3E%3C/svg%3E",
+  'window': "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230B0B0C'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23F4F4F5'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23F4F4F5'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%23F4F4F5'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%23F4F4F5'/%3E%3C/svg%3E",
+  'ubuntu': "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230B0B0C'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23F4F4F5' stroke-width='2.2'/%3E%3Ccircle cx='16' cy='8' r='2' fill='%23F4F4F5'/%3E%3Ccircle cx='9' cy='20' r='2' fill='%23F4F4F5'/%3E%3Ccircle cx='23' cy='20' r='2' fill='%23F4F4F5'/%3E%3C/svg%3E"
+};
+
+const SUSPEND_GRACE_MS = 5000;
+const CURRENT_VERSION = '0.1.0';
+const NOTIFY_MIN_MS = 3000;
+const suspendedStack = [];
+let tabs = [], activeTabId = '', activePaneId = '', seq = 1, lbZoom = 100, currentFontSize = 13;
+let defaultShellId = (SHELLS.find(s => s.isDefault) || SHELLS[0] || { id: 'sh' }).id;
+let agentReady = false, agentOperating = false, pendingQuestion = '', sessionMem = [], memStart = Date.now(), lastBucket = -1;
+let windowFocused = typeof document !== 'undefined' ? document.hasFocus() : true;
+let autoUpdateEnabled = true, notifyOnComplete = true, notifySoundEnabled = true, bellMode = 'subtle', latestUpdateUrl = '', latestUpdateVer = '';
+let searchCaseSensitive = false, searchRegexMode = false, toastTimer = null;
+
+function showToast(msg) {
+  const el = document.getElementById('zoomToast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('open');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('open'), 1400);
+}
+
+function triggerVisualBell(tab) {
+  if (bellMode === 'off') return;
+  if (tab && (tab.id !== activeTabId || !windowFocused)) {
+    tab.bellCount = (tab.bellCount || 0) + 1;
+    renderTabs();
+    return;
+  }
+  const ov = document.getElementById('bellOverlay');
+  if (!ov) return;
+  ov.classList.remove('subtle', 'flash');
+  void ov.offsetWidth;
+  ov.classList.add(bellMode === 'flash' ? 'flash' : 'subtle');
+}
+
+function compareSemverJs(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+function playCompletionChime() {
+  if (!notifySoundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ac = new AudioCtx();
+    const now = ac.currentTime;
+    const tones = [880, 1174.66];
+    tones.forEach((freq, idx) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.11 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.18);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.2);
+    });
+  } catch (_) {}
+}
+
+function notifyUnfocusedCompletion(title, body) {
+  if (!notifyOnComplete) return;
+  if (windowFocused && document.visibilityState === 'visible') return;
+  playCompletionChime();
+  try {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      new Notification(title, { body: body });
+    }
+  } catch (_) {}
+}
+
+"""
+}
+
+func desktopJsCorePart2() -> str {
+    return """function showUpdatePopup(latestVer, notes, url) {
+  latestUpdateVer = latestVer;
+  latestUpdateUrl = url || 'https://github.com/KennethanCeyer/upterm/releases/latest';
+  document.getElementById('updateBadge').textContent = 'v' + CURRENT_VERSION + ' -> v' + latestVer;
+  document.getElementById('updateNotes').textContent = notes || 'A newer release of upterm is available.';
+  document.getElementById('updatePopup').classList.add('open');
+}
+
+async function checkStartupUpdates() {
+  if (!autoUpdateEnabled) return;
+  try {
+    const skipped = localStorage.getItem('upterm.skippedUpdateVersion') || '';
+    const r = await fetch('https://api.github.com/repos/KennethanCeyer/upterm/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return;
+    const j = await r.json();
+    const tag = String(j.tag_name || '').replace(/^v/i, '');
+    if (tag && tag !== skipped && compareSemverJs(tag, CURRENT_VERSION) > 0) {
+      showUpdatePopup(tag, String(j.body || '').slice(0, 260), j.html_url);
+    }
+  } catch (_) {}
+}
+
+try {
+  const savedShell = localStorage.getItem('upterm.defaultShellId');
+  if (savedShell && SHELLS.some(s => s.id === savedShell)) defaultShellId = savedShell;
+  const savedTheme = localStorage.getItem('upterm.themeId');
+  if (savedTheme && THEMES.some(t => t.id === savedTheme)) activeThemeId = savedTheme;
+} catch (_) {}
+
+function getShellById(id) {
+  return SHELLS.find(s => s.id === id) || SHELLS.find(s => s.id === defaultShellId) || SHELLS[0] || { id: 'sh', name: 'Shell', command: '', icon: 'ri-terminal-box-line' };
+}
+
+function updateDefaultShellButton() {
+  const sh = getShellById(defaultShellId);
+  const ic = document.getElementById('defaultShellIcon');
+  if (ic) ic.className = sh.icon || 'ri-terminal-box-line';
+  const btn = document.getElementById('btnDefaultShell');
+  if (btn) btn.title = 'Default: ' + sh.name + ' (Right-click to switch)';
+}
+
+function setDefaultShell(id) {
+  const sh = SHELLS.find(s => s.id === id);
+  if (!sh) return;
+  defaultShellId = sh.id;
+  try { localStorage.setItem('upterm.defaultShellId', sh.id); } catch (_) {}
+  updateDefaultShellButton();
+}
+
+function openShellContextMenu(x, y) {
+  const menu = document.getElementById('shellContextMenu');
+  menu.innerHTML = '';
+  for (const s of SHELLS) {
+    const item = document.createElement('button');
+    item.className = 'ctx-item';
+    item.innerHTML = '<i class="' + s.icon + '"></i><span>' + s.name + '</span>' + (s.id === defaultShellId ? '<i class="ri-check-line ctx-check"></i>' : '');
+    item.onclick = () => {
+      setDefaultShell(s.id);
+      menu.classList.remove('open');
+    };
+    menu.appendChild(item);
+  }
+  menu.style.left = Math.min(x, window.innerWidth - 210) + 'px';
+  menu.style.top = Math.min(y, window.innerHeight - 220) + 'px';
+  menu.classList.add('open');
+}
+
+function applyAppIcon(key, customDataUrl) {
+  const fav = document.getElementById('appFavicon');
+  const href = customDataUrl || APP_ICONS[key] || APP_ICONS['up-mark'];
+  if (fav) fav.setAttribute('href', href);
+  document.querySelectorAll('#appIconGrid .icon-opt').forEach(b => {
+    b.classList.toggle('active', !customDataUrl && b.getAttribute('data-icon') === key);
+  });
+  try { localStorage.setItem('upterm.appIcon', customDataUrl ? ('custom:' + customDataUrl) : key); } catch (_) {}
+}
+
+function applyTheme(id) {
+  const t = THEMES.find(x => x.id === id) || THEMES[0];
+  if (!t) return false;
+  activeThemeId = t.id;
+  document.documentElement.setAttribute('data-theme', t.mode);
+  const r = document.documentElement.style;
+  r.setProperty('--bg-canvas', t.bgCanvas); r.setProperty('--bg-subtle', t.bgSubtle);
+  r.setProperty('--bg-elevated', t.bgElevated); r.setProperty('--bg-active', t.bgActive);
+  r.setProperty('--text-primary', t.textPrimary); r.setProperty('--text-secondary', t.textSecondary);
+  r.setProperty('--term-bg', t.termBg); r.setProperty('--term-fg', t.termFg);
+  const sel = document.getElementById('themeSelect');
+  if (sel) sel.value = t.id;
+  const sbTh = document.getElementById('sbThemeLabel');
+  if (sbTh) sbTh.textContent = t.id;
+  try { localStorage.setItem('upterm.themeId', t.id); } catch (_) {}
+  return true;
+}
+
+"""
+}
+
+func desktopJsCorePart3() -> str {
+    return """function stripAnsi(raw) {
+  let s = String(raw || '');
+  s = s.replace(ANSI_OSC_RE, '');
+  s = s.replace(ANSI_CSI_RE, '');
+  s = s.replace(ANSI_CHARSET_RE, '');
+  s = s.split(CR + LF).join(LF).split(CR).join('');
+  return s;
+}
+
+function recordMem(kind, text) {
+  if (!agentReady) return;
+  const b = Math.floor((Date.now() - memStart) / 5000);
+  if (b > lastBucket) {
+    lastBucket = b;
+    const sec = b * 5, mm = String(Math.floor(sec / 60)).padStart(2, '0'), ss = String(sec % 60).padStart(2, '0');
+    sessionMem.push('[TIME +' + mm + ':' + ss + ']');
+  }
+  const clean = String(text || '').slice(0, 512);
+  sessionMem.push('[' + kind + '] ' + clean);
+  while (sessionMem.join(LF).length > 8192 && sessionMem.length > 2) sessionMem.shift();
+}
+
+function guardrailCheck(cmd) {
+  const low = cmd.toLowerCase().trim();
+  const exe = low.split(' ')[0] || '';
+  if (exe === 'tail' || exe === 'journalctl' || low.startsWith('docker logs') || low.startsWith('kubectl logs')) {
+    return { allowed: true, reason: 'follow-stream (-f means follow)' };
+  }
+  if (exe === 'tar' || exe === 'awk' || exe === 'grep' || exe === 'make' || low.startsWith('docker compose')) {
+    return { allowed: true, reason: 'file-argument (-f means file)' };
+  }
+  if ((exe === 'rm' && (low.includes(' -f') || low.includes(' -rf') || low.includes(' -fr') || low.includes('--force') || low.includes(' -r'))) ||
+      (exe === 'git' && (low.includes('push -f') || low.includes('--force') || low.includes('reset --hard') || low.includes('clean -f'))) ||
+      low.includes('drop table') || low.includes('drop database') ||
+      (low.includes('remove-item') && (low.includes('-force') || low.includes('-recurse')))) {
+    return { allowed: false, reason: 'blocked destructive force/drop command' };
+  }
+  return { allowed: true, reason: 'safe' };
+}
+
+function openLightbox(kind, src, caption) {
+  lbZoom = 100;
+  document.getElementById('lbCaption').textContent = caption || 'Media Preview';
+  document.getElementById('lbZoomPct').textContent = '100%';
+  const st = document.getElementById('lbStage');
+  st.innerHTML = '';
+  if (kind === 'video') {
+    const v = document.createElement('video'); v.src = src; v.controls = true; v.autoplay = true; v.style.maxWidth = '90%'; st.appendChild(v);
+  } else if (kind === 'embed') {
+    const f = document.createElement('iframe'); f.src = src; f.width = '880'; f.height = '495'; f.style.border = '0'; f.allowFullscreen = true; st.appendChild(f);
+  } else {
+    const img = document.createElement('img'); img.id = 'lbImg'; img.src = src; img.style.maxWidth = '90%'; img.style.maxHeight = '85%'; st.appendChild(img);
+  }
+  document.getElementById('lightbox').classList.add('open');
+}
+
+const URL_RE = /https?:\/\/[^\s<>"'`]+/g;
+
+function appendTextWithLinks(container, text) {
+  const s = String(text || '');
+  URL_RE.lastIndex = 0;
+  let last = 0;
+  let m;
+  while ((m = URL_RE.exec(s)) !== null) {
+    let url = m[0];
+    while (url.length > 10 && /[.,;:)\]}'!?]$/.test(url)) url = url.slice(0, -1);
+    if (m.index > last) container.appendChild(document.createTextNode(s.slice(last, m.index)));
+    const a = document.createElement('a');
+    a.className = 'term-link';
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = url;
+    container.appendChild(a);
+    last = m.index + url.length;
+  }
+  if (last < s.length) container.appendChild(document.createTextNode(s.slice(last)));
+}
+
+function appendText(pane, text) {
+  if (!pane.logEl || !text) return;
+  if (pane.emptyHintEl) pane.emptyHintEl.classList.add('hidden');
+  const span = document.createElement('span');
+  appendTextWithLinks(span, text);
+  pane.logEl.appendChild(span);
+  detectYouTube(pane, text);
+  pane.logEl.scrollTop = pane.logEl.scrollHeight;
+}
+
+function appendLine(pane, text) {
+  if (!pane.logEl) return;
+  if (pane.emptyHintEl) pane.emptyHintEl.classList.add('hidden');
+  const div = document.createElement('div');
+  div.className = 'pane-line';
+  appendTextWithLinks(div, text);
+"""
+}
+
+func desktopJsCorePart4() -> str {
+    return """  pane.logEl.appendChild(div);
+  detectYouTube(pane, text);
+  pane.logEl.scrollTop = pane.logEl.scrollHeight;
+}
+
+function appendMedia(pane, kind, src, title) {
+  if (!pane.logEl) return;
+  const card = document.createElement('div'); card.className = 'media-card';
+  if (kind === 'image') {
+    const img = document.createElement('img'); img.src = src; img.alt = title;
+    img.onclick = () => openLightbox('image', src, title);
+    card.appendChild(img);
+  } else if (kind === 'audio') {
+    const a = document.createElement('audio'); a.src = src; a.controls = true; card.appendChild(a);
+  } else if (kind === 'video') {
+    const v = document.createElement('video'); v.src = src; v.controls = true;
+    v.ondblclick = () => openLightbox('video', src, title);
+    card.appendChild(v);
+  } else if (kind === 'embed') {
+    const btn = document.createElement('button'); btn.className = 'btn';
+    btn.innerHTML = '<i class="ri-youtube-line"></i><span>' + title + '</span>';
+    btn.onclick = () => openLightbox('embed', src, title);
+    card.appendChild(btn);
+  }
+  const cap = document.createElement('div'); cap.style.fontSize = '11px'; cap.style.color = 'var(--text-secondary)';
+  cap.textContent = title;
+  card.appendChild(cap);
+  pane.logEl.appendChild(card);
+  pane.logEl.scrollTop = pane.logEl.scrollHeight;
+}
+
+function detectYouTube(pane, text) {
+  const m = String(text || '').match(/https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/watch\?[^\s]*v=([A-Za-z0-9_-]{11})|youtu\.be\/([A-Za-z0-9_-]{11}))/);
+  if (!m) return;
+  const vid = m[1] || m[2];
+  if (vid) appendMedia(pane, 'embed', 'https://www.youtube-nocookie.com/embed/' + vid, 'YouTube (' + vid + ')');
+}
+
+function setAgentAura(on) {
+  agentOperating = on;
+  document.getElementById('agentAura').classList.toggle('active', on);
+}
+
+async function spawnPty(shellCmd) {
+  try {
+    const r = await fetch('/api/pty/spawn', { method: 'POST', body: shellCmd || '' });
+    const j = await r.json();
+    return j.sid || -1;
+  } catch (_) { return -1; }
+}
+
+async function sendPty(pane, data) {
+  if (pane.sid <= 0) return;
+  try {
+    await fetch('/api/pty/write?sid=' + pane.sid, { method: 'POST', body: data });
+  } catch (_) {}
+}
+
+async function closePty(sid) {
+  if (sid <= 0) return;
+  try { await fetch('/api/pty/close?sid=' + sid, { method: 'POST', keepalive: true }); } catch (_) {}
+}
+
+function purgeAllSuspended() {
+  while (suspendedStack.length > 0) {
+    const entry = suspendedStack.pop();
+    if (entry.timer) clearTimeout(entry.timer);
+    if (entry.kind === 'tab' && entry.tab) {
+      for (const p of entry.tab.panes) closePty(p.sid);
+    } else if (entry.kind === 'pane' && entry.pane) {
+      closePty(entry.pane.sid);
+    }
+  }
+}
+
+async function handleAtCommand(pane, raw) {
+  const t = raw.trim(), rest = t.slice(1);
+  if (rest.startsWith(' ')) return handleAgentQuestion(pane, rest.trim());
+  const sp = rest.indexOf(' ');
+  const cmd = (sp >= 0 ? rest.slice(0, sp) : rest).toLowerCase();
+  const args = sp >= 0 ? rest.slice(sp + 1).trim() : '';
+  if (cmd === 'config') { document.getElementById('drawer').classList.add('open'); return; }
+  if (cmd === 'themes') { appendLine(pane, 'Themes (' + THEMES.length + '): ' + THEMES.map(x => x.id).join(', ')); return; }
+  if (cmd === 'theme') { appendLine(pane, applyTheme(args.toLowerCase()) ? 'Theme: ' + args : 'Unknown theme: ' + args); return; }
+  if (cmd === 'split') { await splitActiveTab(args === 'v' ? 'col' : 'row'); return; }
+  if (cmd === 'tab') { await createTab(args); return; }
+  if (cmd === 'help') { appendLine(pane, '@config  @theme <id>  @themes  @split [h|v]  @tab [shell]  @calc <expr>  @agent [approve|decline|stop]  @ <question>'); return; }
+  if (cmd === 'calc') {
+    if (/^[0-9+\-*/().\s]+$/.test(args)) appendLine(pane, '= ' + Function('return (' + args + ')')());
+    else appendLine(pane, 'Invalid arithmetic expression');
+    return;
+  }
+  if (cmd === 'agent') {
+    if (args === 'approve') {
+      agentReady = true; setAgentAura(false);
+"""
+}
+
+func desktopJsCorePart5() -> str {
+    return """      appendLine(pane, '[agent] Local LLM (gemma3:1b) enabled with 5s in-memory session context.');
+      if (pendingQuestion) { const q = pendingQuestion; pendingQuestion = ''; await handleAgentQuestion(pane, q); }
+      return;
+    }
+    if (args === 'decline') { pendingQuestion = ''; setAgentAura(false); appendLine(pane, '[agent] Cancelled.'); return; }
+    if (args === 'stop') { setAgentAura(false); appendLine(pane, '[agent] Stopped.'); return; }
+    appendLine(pane, '[agent] status=' + (agentReady ? 'ready' : 'not-installed') + ' model=gemma3:1b mem=' + sessionMem.length);
+    return;
+  }
+  return handleAgentQuestion(pane, rest.trim());
+}
+
+async function handleAgentQuestion(pane, q) {
+  if (!agentReady) {
+    pendingQuestion = q;
+    appendLine(pane, '[agent] Local lightweight LLM (gemma3:1b) is not installed. Type @agent approve to install, or @agent decline to cancel.');
+    return;
+  }
+  setAgentAura(true);
+  const low = q.toLowerCase();
+  if (low.startsWith('run ')) {
+    const c = q.slice(4).trim(), g = guardrailCheck(c);
+    if (!g.allowed) { appendLine(pane, '[GUARDRAIL BLOCKED] ' + g.reason + ': ' + c); setTimeout(() => setAgentAura(false), 1200); return; }
+    appendLine(pane, '[agent:run] ' + c);
+    await sendPty(pane, c + CR);
+  } else if (low.startsWith('cd ')) {
+    const d = q.slice(3).trim();
+    appendLine(pane, '[agent:cd] ' + d);
+    await sendPty(pane, 'cd ' + d + CR);
+  } else if (low.includes('split')) {
+    await splitActiveTab('row');
+    appendLine(pane, '[agent:keybind] split pane');
+  } else if (low.includes('history')) {
+    appendLine(pane, sessionMem.length ? sessionMem.join(LF) : '[agent] No recorded events.');
+  } else {
+    appendLine(pane, '[agent:gemma3:1b] Context (' + sessionMem.length + ' entries): ' + q);
+  }
+  setTimeout(() => setAgentAura(false), 1600);
+}
+
+function getActiveTab() { return tabs.find(t => t.id === activeTabId) || null; }
+function getActivePane() {
+  const tab = getActiveTab();
+  if (!tab) return null;
+  return tab.panes.find(p => p.id === activePaneId) || tab.panes[0] || null;
+}
+
+function focusPane(pane) {
+  if (!pane) return;
+  activePaneId = pane.id;
+  document.querySelectorAll('.pane').forEach(el => el.classList.toggle('active', el.id === pane.id));
+  if (pane.inputEl) pane.inputEl.focus();
+}
+
+function buildPaneElement(tab, pane) {
+  const pe = document.createElement('div');
+  pe.className = 'pane';
+  pe.id = pane.id;
+
+  const logEl = document.createElement('div');
+  logEl.className = 'pane-log';
+  logEl.style.fontSize = currentFontSize + 'px';
+
+  const hintEl = document.createElement('div');
+  hintEl.className = 'pane-empty-hint';
+  hintEl.textContent = 'Split: Ctrl+D · Find: Ctrl+F · Agent: Ctrl+Shift+A · Zoom: Ctrl+=/-/0';
+  logEl.appendChild(hintEl);
+
+  const row = document.createElement('div');
+  row.className = 'pane-input-row';
+  const promptEl = document.createElement('span');
+  promptEl.className = 'pane-prompt';
+  promptEl.textContent = '>';
+  const inp = document.createElement('input');
+  inp.className = 'pane-input';
+  inp.type = 'text';
+  inp.autocomplete = 'off';
+  inp.spellcheck = false;
+  inp.style.fontSize = currentFontSize + 'px';
+  row.appendChild(promptEl);
+  row.appendChild(inp);
+
+  pe.appendChild(logEl);
+  pe.appendChild(row);
+  pe.addEventListener('mousedown', () => {
+    focusPane(pane);
+    setTimeout(() => inp.focus(), 0);
+  });
+
+  pane.el = pe;
+  pane.logEl = logEl;
+  pane.emptyHintEl = hintEl;
+  pane.inputEl = inp;
+  pane.history = [];
+  pane.histIdx = 0;
+"""
+}
+
+func desktopJsCorePart6() -> str {
+    return """
+  let inpComposing = false;
+  inp.addEventListener('compositionstart', () => { inpComposing = true; });
+  inp.addEventListener('compositionend', () => { inpComposing = false; });
+  inp.addEventListener('keydown', async (ev) => {
+    if (inpComposing || ev.isComposing || ev.keyCode === 229) return;
+    if (ev.ctrlKey && !ev.shiftKey && ev.key.toLowerCase() === 'c' && inp.selectionStart === inp.selectionEnd) {
+      ev.preventDefault();
+      await sendPty(pane, ETX);
+      appendLine(pane, '^C');
+      return;
+    }
+    if (ev.ctrlKey && !ev.shiftKey && ev.key.toLowerCase() === 'l') {
+      ev.preventDefault();
+      logEl.innerHTML = '';
+      return;
+    }
+    if (ev.key === 'ArrowUp') {
+      if (pane.history.length > 0) {
+        ev.preventDefault();
+        pane.histIdx = Math.max(0, pane.histIdx - 1);
+        inp.value = pane.history[pane.histIdx] || '';
+      }
+      return;
+    }
+    if (ev.key === 'ArrowDown') {
+      if (pane.history.length > 0) {
+        ev.preventDefault();
+        pane.histIdx = Math.min(pane.history.length, pane.histIdx + 1);
+        inp.value = pane.history[pane.histIdx] || '';
+      }
+      return;
+    }
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const v = inp.value;
+      inp.value = '';
+      if (v.trim()) {
+        pane.history.push(v);
+        pane.histIdx = pane.history.length;
+      }
+      recordMem('input', v);
+      if (v.trim().startsWith('@')) {
+        appendLine(pane, '> ' + v);
+        await handleAtCommand(pane, v);
+      } else {
+        pane.cmdText = v.trim();
+        pane.cmdStartMs = Date.now();
+        pane.cmdLastOutMs = 0;
+        pane.cmdPending = pane.cmdText.length > 0;
+        await sendPty(pane, v + CR);
+      }
+    }
+  });
+
+  inp.addEventListener('paste', (ev) => {
+    const items = (ev.clipboardData && ev.clipboardData.items) || [];
+    for (const it of items) {
+      if (it.type.startsWith('image/') || it.type.startsWith('audio/') || it.type.startsWith('video/')) {
+        ev.preventDefault();
+        const f = it.getAsFile();
+        const reader = new FileReader();
+        const k = it.type.startsWith('image/') ? 'image' : (it.type.startsWith('audio/') ? 'audio' : 'video');
+        reader.onload = () => appendMedia(pane, k, reader.result, f ? f.name : ('clipboard-' + k));
+        if (f) reader.readAsDataURL(f);
+      }
+    }
+  });
+
+  tab.viewEl.appendChild(pe);
+}
+
+let dragTabId = null;
+
+function renderTabs() {
+  const tabsEl = document.getElementById('tabs');
+  tabsEl.innerHTML = '';
+  for (const t of tabs) {
+    const el = document.createElement('div');
+    el.className = 'tab' + (t.id === activeTabId ? ' active' : '');
+    el.draggable = true;
+    el.ondragstart = (e) => {
+      dragTabId = t.id;
+      el.classList.add('dragging');
+      if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.id); }
+    };
+    el.ondragend = () => { dragTabId = null; el.classList.remove('dragging'); };
+    el.ondragover = (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; };
+    el.ondrop = (e) => {
+      e.preventDefault();
+      if (!dragTabId || dragTabId === t.id) return;
+      const fromIdx = tabs.findIndex(x => x.id === dragTabId);
+      const toIdx = tabs.findIndex(x => x.id === t.id);
+      if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+        const moved = tabs.splice(fromIdx, 1)[0];
+"""
+}
+
+func desktopJsCorePart7() -> str {
+    return """        tabs.splice(toIdx, 0, moved);
+        renderTabs();
+      }
+    };
+    const ic = document.createElement('i');
+    ic.className = t.icon || 'ri-terminal-box-line';
+    const title = document.createElement('span');
+    title.className = 'tab-title';
+    title.textContent = t.title;
+    const cls = document.createElement('button');
+    cls.className = 'tab-close';
+    cls.title = 'Close Tab';
+"""
+}
+
+func desktopJsCoreAll() -> str {
+    return desktopJsCorePart1() + desktopJsCorePart2() + desktopJsCorePart3() + desktopJsCorePart4() + desktopJsCorePart5() + desktopJsCorePart6() + desktopJsCorePart7()
+}

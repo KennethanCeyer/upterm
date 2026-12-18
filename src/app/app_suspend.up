@@ -1,0 +1,144 @@
+# upterm/src/app/app_suspend.up - Graceful tab/pane close suspension and Cmd+Shift+T reopen lifecycle
+
+import SplitAxis from upkit.core.layout
+import NativeHost from upkit.platform.native_host
+import TerminalSession from pty.session
+import InlineMediaManager from media.inline_media
+import WorkspaceManager, WorkspaceTab, WorkspacePane, cloneWorkspacePane, cloneWorkspaceTab from workspace.manager
+import SessionContextMemory from agent.session_memory
+
+class SuspendedWorkspaceItem {
+    kind: str
+    tabIndex: int
+    tabId: str
+    siblingPaneId: str
+    axis: str
+    ratio: float
+    wasFirst: bool
+    tab: WorkspaceTab?
+    panes: List<WorkspacePane>
+    paneIds: List<str>
+    suspendedAtMs: int
+
+    func init(kind: str, tabIndex: int, tabId: str, siblingPaneId: str, axis: str, ratio: float, tab: WorkspaceTab?, panes: List<WorkspacePane>, paneIds: List<str>, suspendedAtMs: int) {
+        this.kind = kind
+        this.tabIndex = tabIndex
+        this.tabId = tabId
+        this.siblingPaneId = siblingPaneId
+        this.axis = axis
+        this.ratio = ratio
+        this.wasFirst = false
+        this.tab = tab
+        this.panes = panes
+        this.paneIds = paneIds
+        this.suspendedAtMs = suspendedAtMs
+    }
+}
+
+func appDestroyPaneResources(paneId: str, host: NativeHost, sessions: Map<str, TerminalSession>, memories: Map<str, SessionContextMemory>, media: InlineMediaManager) -> nil {
+    if sessions.has(paneId) {
+        sessions[paneId].close(host)
+        sessions.delete(paneId)
+    }
+    if memories.has(paneId) { memories.delete(paneId) }
+    _ = media.removeForPane(paneId)
+}
+
+func appSweepExpiredSuspended(suspended: List<SuspendedWorkspaceItem>, graceMs: int, nowMs: int, host: NativeHost, sessions: Map<str, TerminalSession>, memories: Map<str, SessionContextMemory>, media: InlineMediaManager) -> int {
+    purged = 0
+    i = 0
+    while i < len(suspended) {
+        item = suspended[i]
+        if nowMs - item.suspendedAtMs >= graceMs {
+            for pi in range(len(item.paneIds)) {
+                appDestroyPaneResources(item.paneIds[pi], host, sessions, memories, media)
+            }
+            suspended.remove(i)
+            purged += 1
+        } else {
+            i += 1
+        }
+    }
+    return purged
+}
+
+func appPurgeAllSuspended(suspended: List<SuspendedWorkspaceItem>, host: NativeHost, sessions: Map<str, TerminalSession>, memories: Map<str, SessionContextMemory>, media: InlineMediaManager) -> int {
+    count = len(suspended)
+    for i in range(count) {
+        item = suspended[i]
+        for pi in range(len(item.paneIds)) {
+            appDestroyPaneResources(item.paneIds[pi], host, sessions, memories, media)
+        }
+    }
+    suspended.clear()
+    return count
+}
+
+func appSuspendDetachedPane(workspace: WorkspaceManager, sessions: Map<str, TerminalSession>, suspended: List<SuspendedWorkspaceItem>, paneId: str, nowMs: int) -> bool {
+    dpOpt = workspace.detachPane(paneId)
+    if isNil(dpOpt) { return false }
+    dp = expect(dpOpt, "detached pane")
+    if dp.wasLastPane && !isNil(dp.detachedTab) {
+        dt = expect(dp.detachedTab, "detached tab")
+        tabCopy = cloneWorkspaceTab(dt.tab)
+        paneCopies = List<WorkspacePane>()
+        pids = List<str>()
+        for i in range(len(dt.panes)) {
+            p = cloneWorkspacePane(dt.panes[i])
+            paneCopies.push(p)
+            pids.push(p.id)
+            if sessions.has(p.id) { sessions[p.id].suspended = true }
+        }
+        suspended.push(SuspendedWorkspaceItem("tab", dt.index, tabCopy.id, "", SplitAxis.Horizontal, 0.5, tabCopy, paneCopies, pids, nowMs))
+        return true
+    }
+    paneCopy = cloneWorkspacePane(dp.pane)
+    if sessions.has(paneCopy.id) { sessions[paneCopy.id].suspended = true }
+    sibId = ""
+    ax = SplitAxis.Horizontal
+    ratio = 0.5
+    wasFirst = false
+    if !isNil(dp.parentMeta) {
+        m = expect(dp.parentMeta, "parent meta")
+        sibId = m.siblingPaneId; ax = m.axis; ratio = m.ratio; wasFirst = m.wasFirst
+    }
+    item = SuspendedWorkspaceItem("pane", 0, dp.tabId, sibId, ax, ratio, nil, [paneCopy], [paneCopy.id], nowMs)
+    item.wasFirst = wasFirst
+    suspended.push(item)
+    return true
+}
+
+func appSuspendDetachedTab(workspace: WorkspaceManager, sessions: Map<str, TerminalSession>, suspended: List<SuspendedWorkspaceItem>, tabId: str, nowMs: int) -> bool {
+    dtOpt = workspace.detachTab(tabId)
+    if isNil(dtOpt) { return false }
+    dt = expect(dtOpt, "detached tab")
+    tabCopy = cloneWorkspaceTab(dt.tab)
+    paneCopies = List<WorkspacePane>()
+    pids = List<str>()
+    for i in range(len(dt.panes)) {
+        p = cloneWorkspacePane(dt.panes[i])
+        paneCopies.push(p)
+        pids.push(p.id)
+        if sessions.has(p.id) { sessions[p.id].suspended = true }
+    }
+    suspended.push(SuspendedWorkspaceItem("tab", dt.index, tabCopy.id, "", SplitAxis.Horizontal, 0.5, tabCopy, paneCopies, pids, nowMs))
+    return true
+}
+
+func appReopenSuspendedItem(workspace: WorkspaceManager, sessions: Map<str, TerminalSession>, suspended: List<SuspendedWorkspaceItem>) -> bool {
+    if len(suspended) == 0 { return false }
+    idx = len(suspended) - 1
+    item = suspended[idx]
+    for i in range(len(item.paneIds)) {
+        pid = item.paneIds[i]
+        if sessions.has(pid) { sessions[pid].suspended = false }
+    }
+    restored = false
+    if item.kind == "tab" && !isNil(item.tab) {
+        restored = workspace.restoreTab(expect(item.tab, "suspended tab"), item.panes, item.tabIndex)
+    } else if item.kind == "pane" && len(item.panes) > 0 {
+        restored = workspace.restorePaneWithOrder(item.tabId, item.panes[0], item.siblingPaneId, item.axis, item.ratio, item.wasFirst)
+    }
+    suspended.remove(idx)
+    return restored
+}

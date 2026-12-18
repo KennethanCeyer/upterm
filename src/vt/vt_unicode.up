@@ -1,0 +1,356 @@
+# upterm/src/vt/vt_unicode.up - UTF-8 decoding, UAX #11 East Asian Width, UAX #29 Grapheme Cluster segmentation, and terminal display column mapping
+
+func utf8SeqLen(leadByte: int) -> int {
+    if leadByte < 128 { return 1 }
+    if leadByte >= 240 && leadByte <= 244 { return 4 }
+    if leadByte >= 224 && leadByte <= 239 { return 3 }
+    if leadByte >= 194 && leadByte <= 223 { return 2 }
+    return 1
+}
+
+func utf8ValidSeqLen(s: str, pos: int, n: int) -> int {
+    if pos >= n { return 0 }
+    b0 = s.byteAt(pos)
+    if b0 < 128 { return 1 }
+    if b0 >= 194 && b0 <= 223 {
+        if pos + 1 < n {
+            b1 = s.byteAt(pos + 1)
+            if b1 >= 128 && b1 <= 191 { return 2 }
+        }
+        return 0
+    }
+    if b0 >= 224 && b0 <= 239 {
+        if pos + 2 < n {
+            b1 = s.byteAt(pos + 1)
+            b2 = s.byteAt(pos + 2)
+            if b1 >= 128 && b1 <= 191 && b2 >= 128 && b2 <= 191 {
+                # Reject overlongs (E0 80..9F) and UTF-16 surrogates (ED A0..BF)
+                if b0 == 224 && b1 < 160 { return 0 }
+                if b0 == 237 && b1 >= 160 { return 0 }
+                return 3
+            }
+        }
+        return 0
+    }
+    if b0 >= 240 && b0 <= 244 {
+        if pos + 3 < n {
+            b1 = s.byteAt(pos + 1)
+            b2 = s.byteAt(pos + 2)
+            b3 = s.byteAt(pos + 3)
+            if b1 >= 128 && b1 <= 191 && b2 >= 128 && b2 <= 191 && b3 >= 128 && b3 <= 191 {
+                if b0 == 240 && b1 < 144 { return 0 }
+                if b0 == 244 && b1 >= 144 { return 0 }
+                return 4
+            }
+        }
+        return 0
+    }
+    return 0
+}
+
+func utf8DecodeCodepoint(s: str, pos: int, n: int) -> int {
+    if pos < 0 || pos >= n { return 0 }
+    b0 = s.byteAt(pos)
+    if b0 < 128 { return b0 }
+    seq = utf8ValidSeqLen(s, pos, n)
+    if seq == 2 {
+        return ((b0 - 192) * 64) + (s.byteAt(pos + 1) - 128)
+    }
+    if seq == 3 {
+        return ((b0 - 224) * 4096) + ((s.byteAt(pos + 1) - 128) * 64) + (s.byteAt(pos + 2) - 128)
+    }
+    if seq == 4 {
+        return ((b0 - 240) * 262144) + ((s.byteAt(pos + 1) - 128) * 4096) + ((s.byteAt(pos + 2) - 128) * 64) + (s.byteAt(pos + 3) - 128)
+    }
+    return 65533
+}
+
+func isAsciiOnly(s: str) -> bool {
+    n = len(s)
+    for i in range(n) {
+        if s.byteAt(i) >= 128 { return false }
+    }
+    return true
+}
+
+func asciiLowerByte(b: int) -> int {
+    if b >= 65 && b <= 90 { return b + 32 }
+    return b
+}
+
+func isZeroWidthCodepoint(cp: int) -> bool {
+    if cp == 0 || cp == 173 || cp == 8203 || cp == 8204 || cp == 8205 || cp == 8288 || cp == 65279 {
+        return true
+    }
+    # Combining diacritical marks & enclosing marks
+    if (cp >= 768 && cp <= 879) || (cp >= 6832 && cp <= 6911) || (cp >= 7616 && cp <= 7679) {
+        return true
+    }
+    if (cp >= 8400 && cp <= 8447) || (cp >= 65056 && cp <= 65071) {
+        return true
+    }
+    # Variation selectors (VS1..VS16, IVS)
+    if (cp >= 65024 && cp <= 65039) || (cp >= 917760 && cp <= 917999) {
+        return true
+    }
+    # Hangul Jungseong (medial V) & Jongseong (trailing T) combining jamo
+    if (cp >= 4448 && cp <= 4607) || (cp >= 55216 && cp <= 55295) {
+        return true
+    }
+    # Tags block (used in subdivision flag ZWJ sequences)
+    if cp >= 917504 && cp <= 917631 { return true }
+    return false
+}
+
+func isNerdFontGlyph(cp: int) -> bool {
+    # Powerline (E0A0..E0D7), Seti/Devicons/Octicons/FA/Codicons/Material PUA
+    if (cp >= 57504 && cp <= 57559) || (cp >= 57856 && cp <= 59333) { return true }
+    if (cp >= 59904 && cp <= 60446) || (cp >= 61440 && cp <= 63743) { return true }
+    if cp >= 983041 && cp <= 989936 { return true }
+    return false
+}
+
+func isRegionalIndicator(cp: int) -> bool {
+    return cp >= 127462 && cp <= 127487
+}
+
+func isEmojiModifier(cp: int) -> bool {
+    return cp >= 127995 && cp <= 127999
+}
+
+func isHangulL(cp: int) -> bool {
+    return (cp >= 4352 && cp <= 4447) || (cp >= 43360 && cp <= 43391)
+}
+
+func isHangulV(cp: int) -> bool {
+    return (cp >= 4448 && cp <= 4519) || (cp >= 55216 && cp <= 55238)
+}
+
+func isHangulT(cp: int) -> bool {
+    return (cp >= 4520 && cp <= 4607) || (cp >= 55243 && cp <= 55291)
+}
+
+func isHangulLV(cp: int) -> bool {
+    if cp < 44032 || cp > 55203 { return false }
+    return ((cp - 44032) % 28) == 0
+}
+
+func isWideCodepoint(cp: int) -> bool {
+    if cp < 4352 { return false }
+    if isNerdFontGlyph(cp) { return false }
+    # Hangul Jamo Leading (1100..115F), Hangul Compatibility & Syllables (AC00..D7A3)
+    if (cp >= 4352 && cp <= 4447) || (cp >= 44032 && cp <= 55203) { return true }
+    # CJK Radicals, Ideographic Description, Hiragana, Katakana, Bopomofo, Enclosed CJK, Unified Ideographs
+    if (cp >= 11904 && cp <= 12350) || (cp >= 12353 && cp <= 12879) || (cp >= 12880 && cp <= 19903) {
+        return true
+    }
+    if (cp >= 19968 && cp <= 40959) || (cp >= 40960 && cp <= 42182) { return true }
+    # CJK Compatibility Ideographs, Vertical/Small forms, Fullwidth ASCII/Symbols
+    if (cp >= 63744 && cp <= 64255) || (cp >= 65040 && cp <= 65049) || (cp >= 65072 && cp <= 65131) {
+        return true
+    }
+    if (cp >= 65281 && cp <= 65376) || (cp >= 65504 && cp <= 65510) { return true }
+    # CJK Extension B..G (20000..3FFFD)
+    if cp >= 131072 && cp <= 262141 { return true }
+    # Emoji & Pictographs (1F000..1FAFF), Regional Indicators, Playing Cards
+    if cp >= 126976 && cp <= 131071 { return true }
+    # Specific Emoji-presentation BMP symbols (UAX #11 / UTS #51 Emoji_Presentation=Yes)
+    if cp == 8986 || cp == 8987 || (cp >= 9193 && cp <= 9196) || cp == 9200 || cp == 9203 { return true }
+    if cp == 9748 || cp == 9749 || (cp >= 9800 && cp <= 9811) || cp == 9855 || cp == 9875 || cp == 9889 || cp == 9898 || cp == 9899 { return true }
+    if cp == 9917 || cp == 9918 || cp == 9924 || cp == 9925 || cp == 9934 || cp == 9940 || cp == 9962 || cp == 9970 || cp == 9971 || cp == 9973 || cp == 9978 || cp == 9981 { return true }
+    if cp == 9989 || cp == 9994 || cp == 9995 || cp == 10024 || cp == 10060 || cp == 10062 || (cp >= 10067 && cp <= 10069) || cp == 10071 || (cp >= 10133 && cp <= 10135) || cp == 10160 || cp == 10175 { return true }
+    return false
+}
+
+func unicodeCodepointWidth(cp: int) -> int {
+    if cp < 32 || (cp >= 127 && cp < 160) { return 0 }
+    if cp < 127 { return 1 }
+    if isZeroWidthCodepoint(cp) { return 0 }
+    if isWideCodepoint(cp) { return 2 }
+    return 1
+}
+
+func nextGraphemeEnd(s: str, pos: int, n: int) -> int {
+    if pos >= n { return n }
+    b0 = s.byteAt(pos)
+    if b0 < 128 {
+        # Fast ASCII path: only extend if followed by combining/VS/keycap/ZWJ
+        endPos = pos + 1
+        if endPos >= n || s.byteAt(endPos) < 128 { return endPos }
+        cp = b0
+        while endPos < n {
+            nxtLen = utf8ValidSeqLen(s, endPos, n)
+            if nxtLen <= 0 { break }
+            nxtCp = utf8DecodeCodepoint(s, endPos, n)
+            if isZeroWidthCodepoint(nxtCp) || nxtCp == 8419 {
+                endPos += nxtLen
+                if nxtCp == 8205 && endPos < n {
+                    afterLen = utf8ValidSeqLen(s, endPos, n)
+                    if afterLen > 0 { endPos += afterLen }
+                }
+                continue
+            }
+            break
+        }
+        return endPos
+    }
+
+    step = utf8ValidSeqLen(s, pos, n)
+    if step <= 0 { return pos + 1 }
+    firstCp = utf8DecodeCodepoint(s, pos, n)
+    endPos = pos + step
+
+    # Regional Indicator pair (flag emoji like US/KR)
+    if isRegionalIndicator(firstCp) && endPos < n {
+        s2 = utf8ValidSeqLen(s, endPos, n)
+        if s2 > 0 && isRegionalIndicator(utf8DecodeCodepoint(s, endPos, n)) {
+            return endPos + s2
+        }
+    }
+
+    # Hangul Jamo composition (L+ V+ T* or LV T*)
+    if isHangulL(firstCp) || isHangulLV(firstCp) {
+        while endPos < n {
+            s2 = utf8ValidSeqLen(s, endPos, n)
+            if s2 <= 0 { break }
+            c2 = utf8DecodeCodepoint(s, endPos, n)
+            if isHangulL(c2) || isHangulV(c2) || isHangulT(c2) {
+                endPos += s2
+                continue
+            }
+            break
+        }
+    }
+
+    # Combining marks, variation selectors, skin tone modifiers, keycap, ZWJ chains
+    while endPos < n {
+        if s.byteAt(endPos) < 128 { break }
+        s2 = utf8ValidSeqLen(s, endPos, n)
+        if s2 <= 0 { break }
+        c2 = utf8DecodeCodepoint(s, endPos, n)
+        if c2 == 8205 { # ZWJ joins the following emoji/glyph into one cluster
+            endPos += s2
+            if endPos < n {
+                s3 = utf8ValidSeqLen(s, endPos, n)
+                if s3 > 0 { endPos += s3 }
+            }
+            continue
+        }
+        if isZeroWidthCodepoint(c2) || isEmojiModifier(c2) || c2 == 8419 {
+            endPos += s2
+            continue
+        }
+        break
+    }
+    return endPos
+}
+
+func graphemeDisplayWidth(cluster: str) -> int {
+    n = len(cluster)
+    if n == 0 { return 0 }
+    if n == 1 && cluster.byteAt(0) < 128 {
+        if cluster.byteAt(0) < 32 || cluster.byteAt(0) == 127 { return 0 }
+        return 1
+    }
+    baseCp = utf8DecodeCodepoint(cluster, 0, n)
+    baseW = unicodeCodepointWidth(baseCp)
+    # Scan cluster for VS16 (FE0F), VS15 (FE0E), ZWJ (200D), Keycap (20E3), Regional Indicator pair
+    pos = utf8ValidSeqLen(cluster, 0, n)
+    if pos <= 0 { return 1 }
+    hasVs16 = false
+    hasVs15 = false
+    hasZwj = false
+    hasKeycap = false
+    riCount = 0
+    if isRegionalIndicator(baseCp) { riCount = 1 }
+    while pos < n {
+        st = utf8ValidSeqLen(cluster, pos, n)
+        if st <= 0 { break }
+        cp = utf8DecodeCodepoint(cluster, pos, n)
+        if cp == 65039 { hasVs16 = true }
+        else if cp == 65038 { hasVs15 = true }
+        else if cp == 8205 { hasZwj = true }
+        else if cp == 8419 { hasKeycap = true }
+        else if isRegionalIndicator(cp) { riCount += 1 }
+        pos += st
+    }
+    if riCount >= 2 || hasZwj || hasKeycap { return 2 }
+    if hasVs16 && baseW >= 1 { return 2 }
+    if hasVs15 && baseW == 2 { return 1 }
+    return baseW
+}
+
+func graphemeClusters(s: str) -> List<str> {
+    out = List<str>()
+    n = len(s)
+    pos = 0
+    while pos < n {
+        nxt = nextGraphemeEnd(s, pos, n)
+        if nxt <= pos { nxt = pos + 1 }
+        out.push(s.readN(pos, nxt - pos).toStr())
+        pos = nxt
+    }
+    return out
+}
+
+func utf8DisplayWidth(s: str) -> int {
+    n = len(s)
+    if n == 0 { return 0 }
+    if isAsciiOnly(s) { return n }
+    total = 0
+    pos = 0
+    while pos < n {
+        nxt = nextGraphemeEnd(s, pos, n)
+        if nxt <= pos { nxt = pos + 1 }
+        total += graphemeDisplayWidth(s.readN(pos, nxt - pos).toStr())
+        pos = nxt
+    }
+    return total
+}
+
+func utf8CharCount(s: str) -> int {
+    n = len(s)
+    count = 0
+    i = 0
+    while i < n {
+        step = utf8SeqLen(s.byteAt(i))
+        i += step
+        count += 1
+    }
+    return count
+}
+
+func utf8ByteOffsetForChar(s: str, charIdx: int) -> int {
+    if charIdx <= 0 { return 0 }
+    n = len(s)
+    i = 0
+    c = 0
+    while i < n && c < charIdx {
+        i += utf8SeqLen(s.byteAt(i))
+        c += 1
+    }
+    if i > n { return n }
+    return i
+}
+
+func utf8ByteOffsetForCol(s: str, targetCol: int) -> int {
+    if targetCol <= 0 { return 0 }
+    n = len(s)
+    if isAsciiOnly(s) {
+        if targetCol >= n { return n }
+        return targetCol
+    }
+    pos = 0
+    col = 0
+    while pos < n && col < targetCol {
+        nxt = nextGraphemeEnd(s, pos, n)
+        if nxt <= pos { nxt = pos + 1 }
+        w = graphemeDisplayWidth(s.readN(pos, nxt - pos).toStr())
+        if col + w > targetCol {
+            return pos
+        }
+        col += w
+        pos = nxt
+    }
+    return pos
+}

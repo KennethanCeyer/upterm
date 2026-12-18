@@ -151,7 +151,69 @@ func guardrailCheckSegment(seg: str) -> GuardrailDecision {
     return GuardrailDecision(true, "safe", "command passed context guardrail", "safe-command")
 }
 
+class PasteSafetyResult {
+    isMultiline: bool
+    lineCount: int
+    hasEscapeInjection: bool
+    requiresWarning: bool
+    riskLevel: str
+    summary: str
+
+    func init(isMultiline: bool, lineCount: int, hasEscapeInjection: bool, requiresWarning: bool, riskLevel: str, summary: str) {
+        this.isMultiline = isMultiline
+        this.lineCount = lineCount
+        this.hasEscapeInjection = hasEscapeInjection
+        this.requiresWarning = requiresWarning
+        this.riskLevel = riskLevel
+        this.summary = summary
+    }
+}
+
+func guardrailHasPipeToShell(command: str) -> bool {
+    low = command.toLower()
+    if !low.contains("|") { return false }
+    segs = low.split("|")
+    if len(segs) < 2 { return false }
+    for i in range(len(segs) - 1) {
+        lhs = segs[i].trim()
+        rhs = segs[i + 1].trim()
+        rToks = guardrailSplitTokens(rhs)
+        rIdx = 0
+        while rIdx < len(rToks) && (rToks[rIdx] == "sudo" || rToks[rIdx] == "env" || rToks[rIdx] == "command") {
+            rIdx += 1
+        }
+        if rIdx >= len(rToks) { continue }
+        rExe = rToks[rIdx]
+        isShellExec = rExe == "sh" || rExe == "bash" || rExe == "zsh" || rExe == "dash" || rExe == "ksh" || rExe == "iex" || rExe == "invoke-expression"
+        isRemoteFetch = lhs.contains("curl") || lhs.contains("wget") || lhs.contains("fetch") || lhs.contains("iwr") || lhs.contains("irm") || lhs.contains("invoke-webrequest")
+        if isShellExec && isRemoteFetch {
+            return true
+        }
+    }
+    return false
+}
+
+func guardrailHasPrivilegedSudo(command: str) -> bool {
+    normalized = command.replace("&&", "\n").replace("||", "\n").replace(";", "\n").replace("|", "\n")
+    segs = normalized.split("\n")
+    for i in range(len(segs)) {
+        toks = guardrailSplitTokens(segs[i].toLower())
+        if len(toks) >= 2 && (toks[0] == "sudo" || toks[0] == "doas") {
+            # Ensure there is an actual command after wrappers
+            idx = 1
+            while idx < len(toks) && (toks[idx].startsWith("-") || toks[idx] == "env" || toks[idx] == "command" || toks[idx].contains("=")) {
+                idx += 1
+            }
+            if idx < len(toks) { return true }
+        }
+    }
+    return false
+}
+
 func guardrailEvaluate(command: str) -> GuardrailDecision {
+    if guardrailHasPipeToShell(command) {
+        return GuardrailDecision(false, "critical", "blocked remote pipe-to-shell execution (curl/wget | sh)", "pipe-to-shell")
+    }
     # Split compound shell pipelines/chains (&&, ||, ;, |) and check every segment
     normalized = command.replace("&&", "\n").replace("||", "\n").replace(";", "\n").replace("|", "\n")
     segs = normalized.split("\n")
@@ -162,6 +224,39 @@ func guardrailEvaluate(command: str) -> GuardrailDecision {
         if dec.flagContext != "none" { lastDec = dec }
     }
     return lastDec
+}
+
+func guardrailInspectPaste(text: str) -> PasteSafetyResult {
+    if text == "" {
+        return PasteSafetyResult(false, 0, false, false, "safe", "empty paste")
+    }
+    hasEsc = text.contains(chr(27))
+    norm = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = norm.split("\n")
+    nonEmpty = 0
+    for i in range(len(lines)) {
+        if lines[i].trim() != "" { nonEmpty += 1 }
+    }
+    isMulti = len(lines) > 1
+    # Check each line and whole text for destructive commands or privileged sudo
+    for i in range(len(lines)) {
+        ln = lines[i].trim()
+        if ln == "" { continue }
+        dec = guardrailEvaluate(ln)
+        if !dec.allowed {
+            return PasteSafetyResult(isMulti, len(lines), hasEsc, true, dec.riskLevel, "Dangerous command in paste: " + dec.reason)
+        }
+        if guardrailHasPrivilegedSudo(ln) {
+            return PasteSafetyResult(isMulti, len(lines), hasEsc, true, "high", "Privileged sudo command in pasted text")
+        }
+    }
+    if hasEsc {
+        return PasteSafetyResult(isMulti, len(lines), true, true, "high", "Escape sequence injection detected in pasted text")
+    }
+    if isMulti && nonEmpty >= 2 {
+        return PasteSafetyResult(true, len(lines), false, true, "medium", "Multiline paste (" + str(len(lines)) + " lines) may execute commands immediately")
+    }
+    return PasteSafetyResult(isMulti, len(lines), false, false, "safe", "safe paste")
 }
 
 func guardrailSystemPrompt() -> str {

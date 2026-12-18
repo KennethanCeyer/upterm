@@ -1,0 +1,714 @@
+# upterm/src/vt/vt_screen.up - O(1) ring-buffer scrollback, cell styles, OSC 133 command blocks, OSC 52/graphics models, Kitty Keyboard encoder, and search helpers
+
+import regex
+import isAsciiOnly, asciiLowerByte, utf8DisplayWidth, utf8ByteOffsetForCol from vt.vt_unicode
+
+class CellStyle {
+    fg: str
+    bg: str
+    bold: bool
+    dim: bool
+    italic: bool
+    underline: bool
+    underlineStyle: str
+    underlineColor: str
+    inverse: bool
+    strike: bool
+    blink: bool
+    hidden: bool
+
+    func init() {
+        this.fg = ""
+        this.bg = ""
+        this.bold = false
+        this.dim = false
+        this.italic = false
+        this.underline = false
+        this.underlineStyle = ""
+        this.underlineColor = ""
+        this.inverse = false
+        this.strike = false
+        this.blink = false
+        this.hidden = false
+    }
+
+    func reset() -> nil {
+        this.fg = ""
+        this.bg = ""
+        this.bold = false
+        this.dim = false
+        this.italic = false
+        this.underline = false
+        this.underlineStyle = ""
+        this.underlineColor = ""
+        this.inverse = false
+        this.strike = false
+        this.blink = false
+        this.hidden = false
+    }
+}
+
+class SearchHit {
+    lineIdx: int
+    colIdx: int
+    length: int
+
+    func init(lineIdx: int, colIdx: int, length: int) {
+        this.lineIdx = lineIdx
+        this.colIdx = colIdx
+        this.length = length
+    }
+}
+
+class HyperlinkSpan {
+    url: str
+    text: str
+    lineIdx: int
+    startCol: int
+    endCol: int
+    isExplicit: bool
+
+    func init(url: str, text: str, lineIdx: int, startCol: int, endCol: int, isExplicit: bool) {
+        this.url = url
+        this.text = text
+        this.lineIdx = lineIdx
+        this.startCol = startCol
+        this.endCol = endCol
+        this.isExplicit = isExplicit
+    }
+}
+
+class OscMediaSignal {
+    name: str
+    mimeType: str
+    base64Data: str
+    lineIdx: int
+
+    func init(name: str, mimeType: str, base64Data: str, lineIdx: int) {
+        this.name = name
+        this.mimeType = mimeType
+        this.base64Data = base64Data
+        this.lineIdx = lineIdx
+    }
+}
+
+class OscRichSignal {
+    code: str
+    payload: str
+    lineIdx: int
+
+    func init(code: str, payload: str, lineIdx: int) {
+        this.code = code
+        this.payload = payload
+        this.lineIdx = lineIdx
+    }
+}
+
+class OscCommandSignal {
+    phase: str
+    exitCode: int
+    lineIdx: int
+
+    func init(phase: str, exitCode: int, lineIdx: int) {
+        this.phase = phase
+        this.exitCode = exitCode
+        this.lineIdx = lineIdx
+    }
+}
+
+class OscNotifySignal {
+    title: str
+    body: str
+    lineIdx: int
+
+    func init(title: str, body: str, lineIdx: int) {
+        this.title = title
+        this.body = body
+        this.lineIdx = lineIdx
+    }
+}
+
+class CommandBlock {
+    id: str
+    promptStartSeq: int
+    inputStartSeq: int
+    execStartSeq: int
+    endSeq: int
+    commandText: str
+    cwd: str
+    exitCode: int
+    finished: bool
+    failed: bool
+
+    func init(id: str, promptStartSeq: int, cwd: str) {
+        this.id = id
+        this.promptStartSeq = promptStartSeq
+        this.inputStartSeq = promptStartSeq
+        this.execStartSeq = -1
+        this.endSeq = promptStartSeq
+        this.commandText = ""
+        this.cwd = cwd
+        this.exitCode = 0
+        this.finished = false
+        this.failed = false
+    }
+}
+
+class OscClipboardEvent {
+    selection: str
+    base64Data: str
+    decodedText: str
+    allowed: bool
+    reason: str
+    lineIdx: int
+
+    func init(selection: str, base64Data: str, decodedText: str, allowed: bool, reason: str, lineIdx: int) {
+        this.selection = selection
+        this.base64Data = base64Data
+        this.decodedText = decodedText
+        this.allowed = allowed
+        this.reason = reason
+        this.lineIdx = lineIdx
+    }
+}
+
+class GraphicsCommand {
+    protocol: str
+    action: str
+    format: int
+    imageId: int
+    width: int
+    height: int
+    payloadBytes: int
+    lineIdx: int
+
+    func init(protocol: str, action: str, format: int, imageId: int, width: int, height: int, payloadBytes: int, lineIdx: int) {
+        this.protocol = protocol
+        this.action = action
+        this.format = format
+        this.imageId = imageId
+        this.width = width
+        this.height = height
+        this.payloadBytes = payloadBytes
+        this.lineIdx = lineIdx
+    }
+}
+
+class ScrollbackRing {
+    buf: List<str>
+    head: int
+    count: int
+    maxLines: int
+    maxBytes: int
+    totalBytes: int
+    evictedTotal: int
+
+    func init(maxLines: int, maxBytes: int) {
+        this.buf = List<str>()
+        this.head = 0
+        this.count = 0
+        this.maxLines = max(100, maxLines)
+        this.maxBytes = max(65536, maxBytes)
+        this.totalBytes = 0
+        this.evictedTotal = 0
+    }
+
+    func size() -> int {
+        return this.count
+    }
+
+    func clear() -> nil {
+        this.buf.clear()
+        this.head = 0
+        this.count = 0
+        this.totalBytes = 0
+    }
+
+    func get(idx: int) -> str {
+        if idx < 0 || idx >= this.count { return "" }
+        bLen = len(this.buf)
+        if bLen == 0 { return "" }
+        slot = (this.head + idx) % bLen
+        return this.buf[slot]
+    }
+
+    func push(line: str) -> int {
+        stored = line
+        if len(stored) > 4096 {
+            stored = stored.readN(0, 4096).toStr()
+        }
+        evictedNow = 0
+        bLen = len(this.buf)
+        if this.count < this.maxLines && bLen < this.maxLines && this.head == 0 {
+            this.buf.push(stored)
+            this.count += 1
+            this.totalBytes += len(stored)
+        } else if this.count < bLen {
+            slot = (this.head + this.count) % bLen
+            this.buf[slot] = stored
+            this.count += 1
+            this.totalBytes += len(stored)
+        } else if bLen < this.maxLines {
+            # Linearize once only if wrapped below maxLines
+            ordered = List<str>()
+            for i in range(this.count) {
+                ordered.push(this.get(i))
+            }
+            ordered.push(stored)
+            this.buf = ordered
+            this.head = 0
+            this.count = len(this.buf)
+            this.totalBytes += len(stored)
+        } else {
+            # True O(1) ring overwrite of oldest slot
+            oldLen = len(this.buf[this.head])
+            this.totalBytes = max(0, this.totalBytes - oldLen)
+            this.buf[this.head] = stored
+            this.totalBytes += len(stored)
+            this.head = (this.head + 1) % bLen
+            this.evictedTotal += 1
+            evictedNow += 1
+        }
+        while this.count > 1 && this.totalBytes > this.maxBytes {
+            bSize = len(this.buf)
+            oldLen = len(this.buf[this.head])
+            this.buf[this.head] = ""
+            this.totalBytes = max(0, this.totalBytes - oldLen)
+            this.head = (this.head + 1) % bSize
+            this.count -= 1
+            this.evictedTotal += 1
+            evictedNow += 1
+        }
+        return evictedNow
+    }
+
+    func pushBatch(lines: List<str>, startIdx: int, batchCount: int) -> int {
+        evictedNow = 0
+        for k in range(batchCount) {
+            stored = lines[startIdx + k]
+            bLen = len(this.buf)
+            if bLen == this.maxLines && this.count == bLen {
+                oldLen = len(this.buf[this.head])
+                this.totalBytes = max(0, this.totalBytes - oldLen)
+                this.buf[this.head] = stored
+                this.totalBytes += len(stored)
+                this.head = (this.head + 1) % bLen
+                this.evictedTotal += 1
+                evictedNow += 1
+                while this.count > 1 && this.totalBytes > this.maxBytes {
+                    oLen = len(this.buf[this.head])
+                    this.buf[this.head] = ""
+                    this.totalBytes = max(0, this.totalBytes - oLen)
+                    this.head = (this.head + 1) % bLen
+                    this.count -= 1
+                    this.evictedTotal += 1
+                    evictedNow += 1
+                }
+            } else {
+                evictedNow += this.push(stored)
+            }
+        }
+        return evictedNow
+    }
+}
+
+func ansiBasicColor(idx: int) -> str {
+    match idx {
+        0 => return "#18181B"
+        1 => return "#E06C75"
+        2 => return "#98C379"
+        3 => return "#E5C07B"
+        4 => return "#61AFEF"
+        5 => return "#C678DD"
+        6 => return "#56B6C2"
+        7 => return "#D4D4D8"
+        8 => return "#52525B"
+        9 => return "#F08C94"
+        10 => return "#B5DCA0"
+        11 => return "#F0D49B"
+        12 => return "#84C3F5"
+        13 => return "#D79BE8"
+        14 => return "#7CCDD6"
+        15 => return "#FAFAFA"
+        _ => return "#D4D4D8"
+    }
+}
+
+func ansi256ToHex(n: int) -> str {
+    idx = clamp(n, 0, 255)
+    if idx < 16 { return ansiBasicColor(idx) }
+    if idx >= 232 {
+        g = 8 + (idx - 232) * 10
+        return "rgb(" + str(g) + "," + str(g) + "," + str(g) + ")"
+    }
+    v = idx - 16
+    r = (v // 36) * 51
+    g = ((v // 6) % 6) * 51
+    b = (v % 6) * 51
+    return "rgb(" + str(r) + "," + str(g) + "," + str(b) + ")"
+}
+
+func normalizeSearchRegex(pattern: str, caseSensitive: bool) -> str {
+    sb = StrBuf()
+    n = len(pattern)
+    i = 0
+    while i < n {
+        b = pattern.byteAt(i)
+        if b == 92 && i + 1 < n {
+            nx = pattern.byteAt(i + 1)
+            if nx == 100 {
+                sb.append("[0-9]")
+                i += 2
+                continue
+            }
+            if nx == 119 {
+                if caseSensitive { sb.append("[A-Za-z0-9_]") } else { sb.append("[a-z0-9_]") }
+                i += 2
+                continue
+            }
+            if nx == 115 {
+                sb.append("[ \t]")
+                i += 2
+                continue
+            }
+            sb.append(pattern.readN(i, 2).toStr())
+            i += 2
+            continue
+        }
+        if !caseSensitive && b >= 65 && b <= 90 {
+            sb.append(chr(b + 32))
+        } else {
+            sb.append(pattern.readN(i, 1).toStr())
+        }
+        i += 1
+    }
+    return sb.str()
+}
+
+func vtIndexOfFrom(s: str, needle: str, startPos: int) -> int {
+    n = len(s)
+    if startPos < 0 || startPos >= n { return -1 }
+    if startPos == 0 { return s.indexOf(needle) }
+    sub = s.slice(startPos, n)
+    rel = sub.indexOf(needle)
+    if rel < 0 { return -1 }
+    return startPos + rel
+}
+
+func isUrlBodyByte(b: int) -> bool {
+    if b <= 32 || b >= 127 { return false }
+    if b == 34 || b == 60 || b == 62 || b == 96 { return false }
+    return true
+}
+
+func isTrailingUrlPunct(b: int) -> bool {
+    return b == 46 || b == 44 || b == 59 || b == 58 || b == 41 || b == 93 || b == 125 || b == 39 || b == 33 || b == 63
+}
+
+func extractImplicitUrlsOnLine(lineIdx: int, ln: str, out: List<HyperlinkSpan>) -> nil {
+    n = len(ln)
+    if n < 10 { return }
+    pos = 0
+    while pos < n {
+        idxHttps = vtIndexOfFrom(ln, "https://", pos)
+        idxHttp = vtIndexOfFrom(ln, "http://", pos)
+        idx = -1
+        if idxHttps >= 0 && idxHttp >= 0 {
+            if idxHttps < idxHttp { idx = idxHttps } else { idx = idxHttp }
+        } else if idxHttps >= 0 {
+            idx = idxHttps
+        } else if idxHttp >= 0 {
+            idx = idxHttp
+        }
+        if idx < 0 { break }
+        endPos = idx
+        while endPos < n && isUrlBodyByte(ln.byteAt(endPos)) {
+            endPos += 1
+        }
+        while endPos > idx && isTrailingUrlPunct(ln.byteAt(endPos - 1)) {
+            endPos -= 1
+        }
+        if endPos - idx >= 10 {
+            url = ln.readN(idx, endPos - idx).toStr()
+            out.push(HyperlinkSpan(url, url, lineIdx, idx, endPos, false))
+        }
+        if endPos > idx { pos = endPos } else { pos = idx + 7 }
+    }
+}
+
+func findHitsOnLine(lineIdx: int, ln: str, q: str, qLen: int, qAscii: bool, caseSensitive: bool, hits: List<SearchHit>) -> nil {
+    hLen = len(ln)
+    if hLen < qLen { return }
+    if caseSensitive {
+        first = ln.indexOf(q)
+        if first < 0 { return }
+        hits.push(SearchHit(lineIdx, first, qLen))
+        pos = first + qLen
+        q0 = q.byteAt(0)
+        limit = hLen - qLen
+        while pos <= limit {
+            if ln.byteAt(pos) == q0 {
+                matched = true
+                for j in range(1, qLen) {
+                    if ln.byteAt(pos + j) != q.byteAt(j) {
+                        matched = false
+                        break
+                    }
+                }
+                if matched {
+                    hits.push(SearchHit(lineIdx, pos, qLen))
+                    pos += qLen
+                    continue
+                }
+            }
+            pos += 1
+        }
+        return
+    }
+    if qAscii {
+        q0 = q.byteAt(0)
+        limit = hLen - qLen
+        pos = 0
+        while pos <= limit {
+            if asciiLowerByte(ln.byteAt(pos)) == q0 {
+                matched = true
+                for j in range(1, qLen) {
+                    if asciiLowerByte(ln.byteAt(pos + j)) != q.byteAt(j) {
+                        matched = false
+                        break
+                    }
+                }
+                if matched {
+                    hits.push(SearchHit(lineIdx, pos, qLen))
+                    pos += qLen
+                    continue
+                }
+            }
+            pos += 1
+        }
+        return
+    }
+    hay = ln.toLower()
+    pos = 0
+    while pos + qLen <= len(hay) {
+        idx = vtIndexOfFrom(hay, q, pos)
+        if idx < 0 { break }
+        hits.push(SearchHit(lineIdx, idx, qLen))
+        pos = idx + qLen
+    }
+}
+
+func searchNextIndex(hitCount: int, currentIdx: int) -> int {
+    if hitCount <= 0 { return -1 }
+    if currentIdx < 0 || currentIdx + 1 >= hitCount { return 0 }
+    return currentIdx + 1
+}
+
+func searchPrevIndex(hitCount: int, currentIdx: int) -> int {
+    if hitCount <= 0 { return -1 }
+    if currentIdx <= 0 || currentIdx >= hitCount { return hitCount - 1 }
+    return currentIdx - 1
+}
+
+func encodeKittyKey(keyName: str, shift: bool, alt: bool, ctrl: bool, superKey: bool, kittyFlags: int, eventType: int) -> str {
+    esc = chr(27)
+    modBits = 0
+    if shift { modBits += 1 }
+    if alt { modBits += 2 }
+    if ctrl { modBits += 4 }
+    if superKey { modBits += 8 }
+    modVal = 1 + modBits
+    reportEvent = ((kittyFlags // 2) % 2) == 1 && eventType > 1
+    disambiguate = (kittyFlags % 2) == 1
+    reportAll = ((kittyFlags // 8) % 2) == 1
+
+    # Arrow keys & Home/End
+    arrowFinal = ""
+    if keyName == "ArrowUp" { arrowFinal = "A" }
+    else if keyName == "ArrowDown" { arrowFinal = "B" }
+    else if keyName == "ArrowRight" { arrowFinal = "C" }
+    else if keyName == "ArrowLeft" { arrowFinal = "D" }
+    else if keyName == "Home" { arrowFinal = "H" }
+    else if keyName == "End" { arrowFinal = "F" }
+    if arrowFinal != "" {
+        if modBits == 0 && !reportEvent { return esc + "[" + arrowFinal }
+        if reportEvent { return esc + "[1;" + str(modVal) + ":" + str(eventType) + arrowFinal }
+        return esc + "[1;" + str(modVal) + arrowFinal
+    }
+
+    # Special named keys -> Unicode codepoints for Kitty CSI u
+    codepoint = 0
+    legacy = ""
+    if keyName == "Enter" { codepoint = 13; legacy = "\r" }
+    else if keyName == "Tab" { codepoint = 9; legacy = "\t" }
+    else if keyName == "Escape" { codepoint = 27; legacy = esc }
+    else if keyName == "Backspace" { codepoint = 127; legacy = chr(127) }
+    else if len(keyName) == 1 {
+        codepoint = keyName.byteAt(0)
+        legacy = keyName
+    }
+
+    if codepoint == 0 { return "" }
+    # Legacy mode (flags == 0)
+    if !disambiguate && !reportAll {
+        if ctrl && len(keyName) == 1 {
+            lc = asciiLowerByte(codepoint)
+            if lc >= 97 && lc <= 122 { return chr(lc - 96) }
+        }
+        if alt && legacy != "" { return esc + legacy }
+        return legacy
+    }
+
+    # Kitty CSI u encoding when modifiers active, Escape/Enter/Tab disambiguated, or reportAll enabled
+    needsCsiU = reportAll || reportEvent || (modBits > 0 && (codepoint == 13 || codepoint == 9 || codepoint == 27 || codepoint == 127 || ctrl || alt || superKey)) || (disambiguate && codepoint == 27)
+    if !needsCsiU { return legacy }
+    if modBits == 0 && !reportEvent {
+        return esc + "[" + str(codepoint) + "u"
+    }
+    if reportEvent {
+        return esc + "[" + str(codepoint) + ";" + str(modVal) + ":" + str(eventType) + "u"
+    }
+    return esc + "[" + str(codepoint) + ";" + str(modVal) + "u"
+}
+
+func vtRowSlicePrefix(rowText: str, rowAscii: bool, col: int) -> str {
+    if rowAscii {
+        if col >= len(rowText) { return rowText }
+        return rowText.slice(0, col)
+    }
+    bOff = utf8ByteOffsetForCol(rowText, col)
+    if bOff >= len(rowText) { return rowText }
+    return rowText.slice(0, bOff)
+}
+
+func vtRowSliceFrom(rowText: str, rowAscii: bool, col: int) -> str {
+    if rowAscii {
+        if col >= len(rowText) { return "" }
+        return rowText.slice(col, len(rowText))
+    }
+    bOff = utf8ByteOffsetForCol(rowText, col)
+    if bOff >= len(rowText) { return "" }
+    return rowText.slice(bOff, len(rowText))
+}
+
+func vtPutRunOnRow(rowText: str, rowAscii: bool, startCol: int, run: str, runCols: int, runAscii: bool) -> str {
+    if rowAscii && runAscii {
+        rlen = len(rowText)
+        if startCol == 0 && rlen == 0 { return run }
+        if startCol >= rlen {
+            if startCol > rlen { return rowText + " ".repeat(startCol - rlen) + run }
+            return rowText + run
+        }
+        pre = rowText.slice(0, startCol)
+        post = ""
+        if startCol + runCols < rlen { post = rowText.slice(startCol + runCols, rlen) }
+        return pre + run + post
+    }
+    rCols = utf8DisplayWidth(rowText)
+    if startCol == 0 && rCols == 0 { return run }
+    if startCol >= rCols {
+        if startCol > rCols { return rowText + " ".repeat(startCol - rCols) + run }
+        return rowText + run
+    }
+    bStart = utf8ByteOffsetForCol(rowText, startCol)
+    pre = rowText.slice(0, bStart)
+    post = ""
+    if startCol + runCols < rCols {
+        bEnd = utf8ByteOffsetForCol(rowText, startCol + runCols)
+        post = rowText.slice(bEnd, len(rowText))
+    }
+    return pre + run + post
+}
+
+func vtFindRegexHitsOnLine(lineIdx: int, ln: str, re: Regex, caseSensitive: bool, hits: List<SearchHit>) -> nil {
+    hay = ln
+    if !caseSensitive { hay = ln.toLower() }
+    hLen = len(hay)
+    pos = 0
+    while pos <= hLen {
+        sub = hay
+        if pos > 0 { sub = hay.readN(pos, hLen - pos).toStr() }
+        rel = re.find_index(sub)
+        if rel < 0 { break }
+        matched = re.find(sub)
+        mLen = len(matched)
+        if mLen <= 0 { pos = pos + rel + 1; continue }
+        hits.push(SearchHit(lineIdx, pos + rel, mLen))
+        pos = pos + rel + mLen
+    }
+}
+
+func vtSearchPlain(ring: ScrollbackRing, screen: List<str>, query: str, caseSensitive: bool) -> List<SearchHit> {
+    hits = List<SearchHit>()
+    qLen = len(query)
+    if qLen == 0 { return hits }
+    q = query
+    if !caseSensitive { q = query.toLower() }
+    qAscii = isAsciiOnly(q)
+    sbLen = ring.size()
+    for i in range(sbLen) { findHitsOnLine(i, ring.get(i), q, qLen, qAscii, caseSensitive, hits) }
+    for r in range(len(screen)) { findHitsOnLine(sbLen + r, screen[r], q, qLen, qAscii, caseSensitive, hits) }
+    return hits
+}
+
+func vtSearchRegex(ring: ScrollbackRing, screen: List<str>, pattern: str, caseSensitive: bool) -> List<SearchHit> {
+    hits = List<SearchHit>()
+    if len(pattern) == 0 { return hits }
+    re = regex.compile(normalizeSearchRegex(pattern, caseSensitive))
+    if !re.is_valid() { return hits }
+    sbLen = ring.size()
+    for i in range(sbLen) { vtFindRegexHitsOnLine(i, ring.get(i), re, caseSensitive, hits) }
+    for r in range(len(screen)) { vtFindRegexHitsOnLine(sbLen + r, screen[r], re, caseSensitive, hits) }
+    return hits
+}
+
+func vtExtractHyperlinks(ring: ScrollbackRing, screen: List<str>, explicitSpans: List<HyperlinkSpan>) -> List<HyperlinkSpan> {
+    out = List<HyperlinkSpan>()
+    ev = ring.evictedTotal
+    for i in range(len(explicitSpans)) {
+        sp = explicitSpans[i]
+        rel = sp.lineIdx - ev
+        if rel >= 0 {
+            out.push(HyperlinkSpan(sp.url, sp.text, rel, sp.startCol, sp.endCol, sp.isExplicit))
+        }
+    }
+    implicit = List<HyperlinkSpan>()
+    sbLen = ring.size()
+    for i in range(sbLen) { extractImplicitUrlsOnLine(i, ring.get(i), implicit) }
+    for r in range(len(screen)) { extractImplicitUrlsOnLine(sbLen + r, screen[r], implicit) }
+    for i in range(len(implicit)) {
+        cand = implicit[i]
+        covered = false
+        for j in range(len(out)) {
+            ex = out[j]
+            if ex.isExplicit && ex.lineIdx == cand.lineIdx && cand.startCol >= ex.startCol && cand.startCol < ex.endCol {
+                covered = true
+                break
+            }
+        }
+        if !covered { out.push(cand) }
+    }
+    return out
+}
+
+func vtHyperlinkAt(ring: ScrollbackRing, screen: List<str>, explicitSpans: List<HyperlinkSpan>, lineIdx: int, col: int) -> str {
+    ev = ring.evictedTotal
+    for i in range(len(explicitSpans)) {
+        sp = explicitSpans[i]
+        if (sp.lineIdx - ev) == lineIdx && col >= sp.startCol && col < sp.endCol {
+            return sp.url
+        }
+    }
+    sbLen = ring.size()
+    ln = ""
+    if lineIdx >= 0 && lineIdx < sbLen { ln = ring.get(lineIdx) }
+    else if lineIdx >= sbLen && lineIdx - sbLen < len(screen) { ln = screen[lineIdx - sbLen] }
+    if ln == "" { return "" }
+    implicit = List<HyperlinkSpan>()
+    extractImplicitUrlsOnLine(lineIdx, ln, implicit)
+    for i in range(len(implicit)) {
+        sp = implicit[i]
+        if col >= sp.startCol && col < sp.endCol { return sp.url }
+    }
+    return ""
+}

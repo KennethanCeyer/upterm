@@ -7,7 +7,7 @@ import process
 import NativeHost from upkit.platform.native_host
 import platformClipboardFromDataUri from upkit.platform.platform
 import TerminalSession from pty.session
-import SearchHit from vt.emulator
+import SearchHit from vt.vt_screen
 import ShellProfile, ShellProfileManager from shell.profiles
 import InlineMediaItem, InlineMediaManager, ImagePathDisplayMode, MediaKind from media.inline_media
 import guardrailEvaluate from agent.guardrail
@@ -387,7 +387,7 @@ class UptermPaneModule {
         # 2. Incrementally scan newly completed lines + active cursor row for local image previews (O(delta))
         lines = tab.session.vt.allLines()
         total = len(lines)
-        curAbsRow = len(tab.session.vt.scrollback) + tab.session.vt.cursorRow
+        curAbsRow = tab.session.vt.scrollbackCount() + tab.session.vt.cursorRow
         if curAbsRow >= total { curAbsRow = total - 1 }
         if curAbsRow < 0 { curAbsRow = 0 }
         if tab.lastScannedLineIdx > curAbsRow {
@@ -545,7 +545,7 @@ class UptermPaneModule {
 
     func attachMediaPayload(srcOrPath: str, title: str) -> InlineMediaItem? {
         tab = this.ensureDefaultTab()
-        linePos = len(tab.session.vt.scrollback) + tab.session.vt.cursorRow
+        linePos = tab.session.vt.scrollbackCount() + tab.session.vt.cursorRow
         tr = srcOrPath.trim()
         if tr == "" { return nil }
         if tr.startsWith("data:") {

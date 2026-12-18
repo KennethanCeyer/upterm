@@ -5,179 +5,40 @@ import file
 import path
 import json
 import time
-import NodeKind, UiNode from upkit.core.node
-import Rect, SplitAxis, SplitNode from upkit.core.layout
-import ShortcutRegistry, UiEvent, makeKeyEvent from upkit.core.events
-import ThemeMode, ThemeRegistry, ThemeSpec, themeMonoLight from upkit.theme.tokens
-import TabSpec, PaletteItem, uiColumn, uiRow, uiBox, uiSpacer, uiDivider, uiText, uiHeading, uiCode, uiIcon, uiBadge, uiKbd, uiButton, uiIconButton, uiToggle, uiSlider, uiSelect, uiTextInput, uiSearchInput, uiTabBar, uiSplitView, uiDrawer, uiCommandPalette, uiImageView, uiAudioPlayer, uiVideoPlayer, uiMediaLightbox from upkit.widgets.widgets
+import UiNode from upkit.core.node
+import SplitAxis from upkit.core.layout
+import ThemeRegistry from upkit.theme.tokens
+import uiColumn, uiMediaLightbox from upkit.widgets.widgets
 import ClipboardKind, ClipboardPayload, platformCurrentOs from upkit.platform.platform
 import NativeHost from upkit.platform.native_host
 import HeadlessDriver from upkit.platform.headless
-import ShellProfile, ShellProfileManager from shell.profiles
+import ShellProfileManager from shell.profiles
 import TerminalSession from pty.session
-import SearchHit, searchNextIndex, searchPrevIndex from vt.emulator
+import SearchHit, searchNextIndex, searchPrevIndex from vt.vt_screen
 import UptermSettings from config.settings
-import MediaKind, InlineMediaItem, InlineMediaManager from media.inline_media
-import WorkspaceManager, WorkspaceTab, WorkspacePane, SplitParentMeta, DetachedTab, DetachedPane, cloneWorkspacePane, cloneWorkspaceTab from workspace.manager
+import InlineMediaManager from media.inline_media
+import WorkspaceManager from workspace.manager
+import CommandHistoryIndex, FuzzyMatchResult, saveSessionLayoutToFile, loadSessionLayoutFromFile from workspace.session_layout
 import ExtensionHost, ExtensionBlock from extensions.host
 import AtCommandRegistry from commands.at_commands
 import PluginManager from extensions.plugin_manager
+import guardrailInspectPaste from agent.guardrail
 import LocalLlmAgent, AgentConsentStatus, AgentStep from agent.llm_agent
-import verifyAgentHarnessSelfCheck from agent.harness
+import CommandDiagnosis from agent.approval_gate
 import SessionContextMemory from agent.session_memory
 import UpdateChecker, UpdateInfo, uptermCurrentVersion from app.updater
-import NotificationDispatcher, TaskCompletionEvent, NotificationRecord from app.notifier
-
-func registerUpLightThemes(reg: ThemeRegistry) -> nil {
-    dk = ThemeSpec("uplight-dark", "UpLight Dark", ThemeMode.Dark)
-    dk.bgCanvas = "#0A0C10"
-    dk.bgSubtle = "#101217"
-    dk.bgElevated = "#161920"
-    dk.bgActive = "#1F242D"
-    dk.textPrimary = "#F2F5FA"
-    dk.textSecondary = "#AAB4C4"
-    dk.textTertiary = "#7A8496"
-    dk.borderSubtle = "#1C2028"
-    dk.borderFocus = "#3A4E6E"
-    dk.accent = "#6EB8FF"
-    dk.accentSoft = "#162942"
-    dk.accentContrast = "#0A0C10"
-    dk.statusSuccess = "#82E5B4"
-    dk.statusWarning = "#F7DA8C"
-    dk.statusDanger = "#F7969B"
-    dk.termBg = "#0A0C10"
-    dk.termFg = "#F2F5FA"
-    dk.termCursor = "#6EB8FF"
-    dk.termSelection = "#1A3252"
-    dk.ansiPalette = [
-        "#1A1E26", "#F7969B", "#A6E89F", "#F7DA8C",
-        "#6EB8FF", "#F7A6BE", "#7FE5F2", "#E2E8F2",
-        "#768092", "#FBB5B9", "#C2F2BC", "#FCE8AD",
-        "#99CEFF", "#FBC4D4", "#A8F0F8", "#F7FAFE"
-    ]
-    reg.register(dk)
-
-    lt = themeMonoLight()
-    lt.id = "uplight-light"
-    lt.name = "UpLight Light"
-    lt.bgCanvas = "#FFFFFF"
-    lt.bgSubtle = "#F3F4F6"
-    lt.bgElevated = "#E8EAEE"
-    lt.bgActive = "#DCE0E6"
-    lt.textPrimary = "#0E131B"
-    lt.textSecondary = "#3D4858"
-    lt.textTertiary = "#596577"
-    lt.borderSubtle = "#DFE2E7"
-    lt.borderFocus = "#7FA4D4"
-    lt.accent = "#1864CF"
-    lt.accentSoft = "#E6F0FF"
-    lt.accentContrast = "#FFFFFF"
-    lt.statusSuccess = "#13734A"
-    lt.statusWarning = "#9A5D06"
-    lt.statusDanger = "#BE3445"
-    lt.termBg = "#FFFFFF"
-    lt.termFg = "#0E131B"
-    lt.termCursor = "#1864CF"
-    lt.termSelection = "#CCE2FF"
-    lt.ansiPalette = [
-        "#171D26", "#BE3445", "#1E753E", "#9A5D06",
-        "#1864CF", "#AE3762", "#07718A", "#E6E8EC",
-        "#5B6778", "#D44859", "#288D4E", "#B4710E",
-        "#327BE6", "#C54E78", "#108AA6", "#0E131B"
-    ]
-    reg.register(lt)
-
-    du = ThemeSpec("uplight-dusk", "UpLight Dusk", ThemeMode.Dark)
-    du.bgCanvas = "#11141B"
-    du.bgSubtle = "#161A23"
-    du.bgElevated = "#1D222D"
-    du.bgActive = "#262D3B"
-    du.textPrimary = "#F3F6FC"
-    du.textSecondary = "#AEB8C8"
-    du.textTertiary = "#808B9E"
-    du.borderSubtle = "#222836"
-    du.borderFocus = "#445A7D"
-    du.accent = "#7EC2FF"
-    du.accentSoft = "#1B304D"
-    du.accentContrast = "#11141B"
-    du.statusSuccess = "#90ECBF"
-    du.statusWarning = "#FAE19B"
-    du.statusDanger = "#F9A3A8"
-    du.termBg = "#11141B"
-    du.termFg = "#F3F6FC"
-    du.termCursor = "#7EC2FF"
-    du.termSelection = "#20395C"
-    du.ansiPalette = [
-        "#202530", "#F9A3A8", "#B2EDA9", "#FAE19B",
-        "#7EC2FF", "#F9B4C9", "#8AEAF6", "#E5ECF6",
-        "#7C879B", "#FCC0C4", "#CCF5C5", "#FDECB8",
-        "#A6D6FF", "#FDD0DF", "#B2F2FA", "#F7FAFE"
-    ]
-    reg.register(du)
-
-    pa = themeMonoLight()
-    pa.id = "uplight-paper"
-    pa.name = "UpLight Paper"
-    pa.bgCanvas = "#FAF8F5"
-    pa.bgSubtle = "#F1EFE9"
-    pa.bgElevated = "#E6E3DB"
-    pa.bgActive = "#DAD6CC"
-    pa.textPrimary = "#131820"
-    pa.textSecondary = "#414A59"
-    pa.textTertiary = "#5C6675"
-    pa.borderSubtle = "#DFDBD2"
-    pa.borderFocus = "#8A9AB2"
-    pa.accent = "#1760C6"
-    pa.accentSoft = "#E5EFFD"
-    pa.accentContrast = "#FFFFFF"
-    pa.statusSuccess = "#126E47"
-    pa.statusWarning = "#945906"
-    pa.statusDanger = "#B73242"
-    pa.termBg = "#FAF8F5"
-    pa.termFg = "#131820"
-    pa.termCursor = "#1760C6"
-    pa.termSelection = "#CFE2FA"
-    pa.ansiPalette = [
-        "#1E242E", "#B73242", "#1C703B", "#945906",
-        "#1760C6", "#A8355E", "#076C84", "#E8E4DC",
-        "#5C6675", "#CE4858", "#27884B", "#AE6E0E",
-        "#3178DC", "#BE4D75", "#1185A0", "#131820"
-    ]
-    reg.register(pa)
-}
-
-class SuspendedWorkspaceItem {
-    kind: str
-    tabIndex: int
-    tabId: str
-    siblingPaneId: str
-    axis: str
-    ratio: float
-    wasFirst: bool
-    tab: WorkspaceTab?
-    panes: List<WorkspacePane>
-    paneIds: List<str>
-    suspendedAtMs: int
-
-    func init(kind: str, tabIndex: int, tabId: str, siblingPaneId: str, axis: str, ratio: float, tab: WorkspaceTab?, panes: List<WorkspacePane>, paneIds: List<str>, suspendedAtMs: int) {
-        this.kind = kind
-        this.tabIndex = tabIndex
-        this.tabId = tabId
-        this.siblingPaneId = siblingPaneId
-        this.axis = axis
-        this.ratio = ratio
-        this.wasFirst = false
-        this.tab = tab
-        this.panes = panes
-        this.paneIds = paneIds
-        this.suspendedAtMs = suspendedAtMs
-    }
-}
+import NotificationDispatcher from app.notifier
+import registerUpLightThemes, loadBundledThemeFiles, computeToggledThemeId from app.app_themes
+import SuspendedWorkspaceItem, appDestroyPaneResources, appSweepExpiredSuspended, appPurgeAllSuspended, appSuspendDetachedPane, appSuspendDetachedTab, appReopenSuspendedItem from app.app_suspend
+import appRunAgentStepRun, appRunAgentCommandApproval, appHandleAgentConfigCommand, appFormatFailedBlockDiagnosis from app.app_agent
+import appRegisterDefaultShortcuts, appSplitControlArgs, appHandleNotifyCommand, appApplyPrefSetting, appApplyFontLineHeight, appFormatSearchMatchLabel, appFormatFontZoomToast, appNormalizeBellMode from app.app_actions
+import appBuildTopBar, appBuildSplitNode, appBuildPaneNode, appBuildEmptyState, appBuildSearchBar, appBuildHistoryOverlay, appBuildPasteWarningOverlay, appBuildAgentSplit, appBuildSettingsWindow, appBuildUpdatePopup, appBuildPaletteOverlay, appBuildTelemetryBar, appBuildVisualBellOverlay, appBuildToastOverlay, appBuildAgentAura from app.app_renderer
 
 class UptermApp {
     host: NativeHost
     shells: ShellProfileManager
     workspace: WorkspaceManager
+    history: CommandHistoryIndex
     settings: UptermSettings
     themes: ThemeRegistry
     media: InlineMediaManager
@@ -196,8 +57,12 @@ class UptermApp {
     suspendGraceMs: int
     suspended: List<SuspendedWorkspaceItem>
     lastCommandOutput: str
+    lastCopiedBlockText: str
+    lastDiagnosis: CommandDiagnosis?
     paletteOpen: bool
     paletteQuery: str
+    historyOpen: bool
+    historyQuery: str
     settingsOpen: bool
     settingsTab: str
     searchOpen: bool
@@ -216,56 +81,36 @@ class UptermApp {
     toastMessage: str
     toastKind: str
     toastUntilMs: int
+    pendingPasteText: str
+    pendingPasteWarning: str
+    layoutSnapshotPath: str
 
     func init(nativeHint: str, extensionsDir: str) {
-        this.host = NativeHost(nativeHint)
-        this.shells = ShellProfileManager()
-        this.shells.discover()
-        this.workspace = WorkspaceManager()
-        this.themes = ThemeRegistry()
-        registerUpLightThemes(this.themes)
-        this.settings = UptermSettings()
-        this.settings.normalize(this.themes)
-        this.media = InlineMediaManager()
-        this.extensions = ExtensionHost(nativeHint)
-        this.atCommands = AtCommandRegistry()
-        this.plugins = PluginManager("")
-        this.agent = LocalLlmAgent()
-        this.updater = UpdateChecker()
-        this.updateInfo = UpdateInfo(uptermCurrentVersion())
-        this.updatePopupOpen = false
-        this.notifier = NotificationDispatcher()
-        this.sessionMemories = Map<str, SessionContextMemory>()
-        this.driver = HeadlessDriver(platformCurrentOs())
-        this.driver.themes = this.themes
-        this.sessions = Map<str, TerminalSession>()
-        this.extBlocks = List<ExtensionBlock>()
-        this.suspendGraceMs = 5000
-        this.suspended = List<SuspendedWorkspaceItem>()
-        this.lastCommandOutput = ""
-        this.paletteOpen = false
-        this.paletteQuery = ""
-        this.settingsOpen = false
-        this.settingsTab = "appearance"
-        this.searchOpen = false
-        this.searchQuery = ""
-        this.searchCaseSensitive = false
-        this.searchRegex = false
-        this.searchError = ""
-        this.searchMatchIndex = -1
-        this.searchTotalHits = 0
-        this.agentSplitOpen = false
-        this.agentSplitHeight = 228
-        this.visualBellActive = false
-        this.visualBellKind = ""
-        this.visualBellAtMs = 0
+        this.host = NativeHost(nativeHint); this.shells = ShellProfileManager(); this.shells.discover()
+        this.workspace = WorkspaceManager(); this.history = CommandHistoryIndex(2000)
+        this.themes = ThemeRegistry(); registerUpLightThemes(this.themes)
+        this.settings = UptermSettings(); this.settings.normalize(this.themes)
+        this.media = InlineMediaManager(); this.extensions = ExtensionHost(nativeHint)
+        this.atCommands = AtCommandRegistry(); this.plugins = PluginManager("")
+        this.agent = LocalLlmAgent(); this.updater = UpdateChecker()
+        this.updateInfo = UpdateInfo(uptermCurrentVersion()); this.updatePopupOpen = false
+        this.notifier = NotificationDispatcher(); this.sessionMemories = Map<str, SessionContextMemory>()
+        this.driver = HeadlessDriver(platformCurrentOs()); this.driver.themes = this.themes
+        this.sessions = Map<str, TerminalSession>(); this.extBlocks = List<ExtensionBlock>()
+        this.suspendGraceMs = 5000; this.suspended = List<SuspendedWorkspaceItem>()
+        this.lastCommandOutput = ""; this.lastCopiedBlockText = ""; this.lastDiagnosis = nil
+        this.paletteOpen = false; this.paletteQuery = ""; this.historyOpen = false; this.historyQuery = ""
+        this.settingsOpen = false; this.settingsTab = "appearance"
+        this.searchOpen = false; this.searchQuery = ""; this.searchCaseSensitive = false; this.searchRegex = false
+        this.searchError = ""; this.searchMatchIndex = -1; this.searchTotalHits = 0
+        this.agentSplitOpen = false; this.agentSplitHeight = 228
+        this.visualBellActive = false; this.visualBellKind = ""; this.visualBellAtMs = 0
         this.tabBellCounts = Map<str, int>()
-        this.toastMessage = ""
-        this.toastKind = ""
-        this.toastUntilMs = 0
-
+        this.toastMessage = ""; this.toastKind = ""; this.toastUntilMs = 0
+        this.pendingPasteText = ""; this.pendingPasteWarning = ""
+        this.layoutSnapshotPath = path.join(file.tempDir(), "upterm-layout.json")
         this.syncSettingsToServices()
-        this.registerDefaultShortcuts()
+        appRegisterDefaultShortcuts(this.driver.shortcuts)
         if extensionsDir != "" {
             this.extensions.loadFromDirectory(extensionsDir + "/youtube-preview")
             this.extensions.loadFromDirectory(extensionsDir + "/json-inspector")
@@ -278,91 +123,41 @@ class UptermApp {
     }
 
     func syncSettingsToServices() -> nil {
-        this.notifier.enabled = this.settings.notifyOnComplete
-        this.notifier.soundEnabled = this.settings.notifySound
-        this.notifier.soundName = this.settings.notifySoundName
-        this.notifier.minDurationMs = this.settings.notifyMinDurationMs
-        if this.settings.agentModel != "" {
-            _ = this.agent.selectModel(this.settings.agentModel)
-        }
+        this.notifier.enabled = this.settings.notifyOnComplete; this.notifier.soundEnabled = this.settings.notifySound
+        this.notifier.soundName = this.settings.notifySoundName; this.notifier.minDurationMs = this.settings.notifyMinDurationMs
+        if this.settings.agentModel != "" { _ = this.agent.selectModel(this.settings.agentModel) }
     }
 
-    func setWindowFocused(focused: bool) -> nil {
-        this.notifier.setWindowFocused(focused)
-    }
+    func setWindowFocused(focused: bool) -> nil { this.notifier.setWindowFocused(focused) }
 
     func checkUpdatesOnStartup(customEndpoint: str) -> UpdateInfo {
         if !this.settings.autoCheckUpdates && customEndpoint == "" {
-            info = UpdateInfo(uptermCurrentVersion())
-            this.updateInfo = info
-            return info
+            this.updateInfo = UpdateInfo(uptermCurrentVersion())
+            return this.updateInfo
         }
-        info = this.updater.checkNow(this.settings.updateRepo, uptermCurrentVersion(), this.settings.skippedUpdateVersion, customEndpoint)
-        this.updateInfo = info
-        if info.updateAvailable {
-            this.updatePopupOpen = true
-        }
-        return info
+        this.updateInfo = this.updater.checkNow(this.settings.updateRepo, uptermCurrentVersion(), this.settings.skippedUpdateVersion, customEndpoint)
+        if this.updateInfo.updateAvailable { this.updatePopupOpen = true }
+        return this.updateInfo
     }
 
-    func dismissUpdatePopup() -> nil {
-        this.updatePopupOpen = false
-    }
+    func dismissUpdatePopup() -> nil { this.updatePopupOpen = false }
 
     func skipAvailableUpdate() -> str {
         if this.updateInfo.latestVersion != "" {
             this.settings.skippedUpdateVersion = this.updateInfo.latestVersion
-            this.updateInfo.skipped = true
-            this.updateInfo.updateAvailable = false
+            this.updateInfo.skipped = true; this.updateInfo.updateAvailable = false
         }
         this.updatePopupOpen = false
         return this.settings.skippedUpdateVersion
     }
 
-    func registerDefaultShortcuts() -> nil {
-        s = this.driver.shortcuts
-        s.register("Mod+T", "tab:new", "New Terminal Tab", "global")
-        s.register("Mod+Shift+T", "tab:reopen", "Reopen Closed Tab or Pane", "global")
-        s.register("Mod+W", "pane:close", "Close Active Pane", "global")
-        s.register("Mod+D", "pane:splitRight", "Split Pane Right", "terminal")
-        s.register("Mod+Shift+D", "pane:splitDown", "Split Pane Down", "terminal")
-        s.register("Mod+Shift+Enter", "pane:zoom", "Toggle Pane Zoom", "terminal")
-        s.register("Mod+K", "palette:toggle", "Command Palette", "global")
-        s.register("Mod+,", "settings:toggle", "Open Settings", "global")
-        s.register("Mod+F", "search:toggle", "Find in Terminal", "terminal")
-        s.register("F3", "search:next", "Next Search Match", "terminal")
-        s.register("Shift+F3", "search:prev", "Previous Search Match", "terminal")
-        s.register("Mod+Alt+C", "search:toggleCase", "Toggle Search Case Sensitivity", "terminal")
-        s.register("Mod+Alt+R", "search:toggleRegex", "Toggle Search Regex", "terminal")
-        s.register("Mod+=", "font:zoomIn", "Increase Font Size", "terminal")
-        s.register("Mod+-", "font:zoomOut", "Decrease Font Size", "terminal")
-        s.register("Mod+0", "font:zoomReset", "Reset Font Size", "terminal")
-        s.register("Mod+Shift+A", "agent:toggleSplit", "Toggle Agent Bottom Split", "global")
-        s.register("Mod+Shift+L", "theme:toggleMode", "Toggle Light/Dark Theme", "global")
-        s.register("Mod+Shift+B", "broadcast:toggle", "Toggle Broadcast Input", "terminal")
-        s.register("Mod+Tab", "tab:next", "Next Tab", "global")
-        s.register("Mod+Shift+Tab", "tab:prev", "Previous Tab", "global")
-        for idx in range(9) {
-            s.register("Alt+" + str(idx + 1), "tab:index:" + str(idx), "Jump to Tab " + str(idx + 1), "global")
-        }
-        s.register("Shift+PageUp", "scroll:pageUp", "Scroll Up One Page", "terminal")
-        s.register("Shift+PageDown", "scroll:pageDown", "Scroll Down One Page", "terminal")
-        s.register("Shift+End", "scroll:bottom", "Scroll to Live Bottom", "terminal")
-        s.register("Mod+Shift+Up", "prompt:prev", "Jump to Previous Prompt", "terminal")
-        s.register("Mod+Shift+Down", "prompt:next", "Jump to Next Prompt", "terminal")
-    }
-
     func startSessionForPane(paneId: str, profileId: str, cwd: str, spawnLive: bool) -> TerminalSession {
         prof = this.shells.get(profileId)
         sess = TerminalSession(paneId, prof, cwd, 100, 30, this.settings.scrollbackLines)
-        if spawnLive {
-            sess.start(this.host)
-        }
+        if spawnLive { sess.start(this.host) }
         this.sessions[paneId] = sess
         mem = SessionContextMemory(paneId, time.nowMs(), 8192)
-        if this.agent.consentStatus == AgentConsentStatus.Ready {
-            mem.setEnabled(true, time.nowMs())
-        }
+        if this.agent.consentStatus == AgentConsentStatus.Ready { mem.setEnabled(true, time.nowMs()) }
         this.sessionMemories[paneId] = mem
         return sess
     }
@@ -370,9 +165,7 @@ class UptermApp {
     func syncSessionMemoryState(nowMs: int) -> nil {
         on = this.agent.consentStatus == AgentConsentStatus.Ready
         pids = this.sessionMemories.keys()
-        for i in range(len(pids)) {
-            this.sessionMemories[pids[i]].setEnabled(on, nowMs)
-        }
+        for i in range(len(pids)) { this.sessionMemories[pids[i]].setEnabled(on, nowMs) }
     }
 
     func activeSessionContext() -> str {
@@ -384,8 +177,7 @@ class UptermApp {
     func recordUserActivity(kind: str, content: str, nowMs: int) -> nil {
         if this.agent.consentStatus != AgentConsentStatus.Ready { return }
         pid = this.workspace.activePaneId()
-        if pid == "" || !this.sessionMemories.has(pid) { return }
-        this.sessionMemories[pid].recordEvent(kind, content, nowMs)
+        if pid != "" && this.sessionMemories.has(pid) { this.sessionMemories[pid].recordEvent(kind, content, nowMs) }
     }
 
     func openNewTab(profileId: str, cwd: str, spawnLive: bool) -> str {
@@ -403,148 +195,44 @@ class UptermApp {
         return newPid
     }
 
-    func destroyPaneResources(paneId: str) -> nil {
-        if this.sessions.has(paneId) {
-            this.sessions[paneId].close(this.host)
-            this.sessions.delete(paneId)
-        }
-        if this.sessionMemories.has(paneId) {
-            this.sessionMemories[paneId].clearAll()
-            this.sessionMemories.delete(paneId)
-        }
-        this.media.removeForPane(paneId)
+    func destroyPaneResources(paneId: str) -> nil { appDestroyPaneResources(paneId, this.host, this.sessions, this.sessionMemories, this.media) }
+    func sweepExpiredSuspended(nowMs: int) -> int { return appSweepExpiredSuspended(this.suspended, this.suspendGraceMs, nowMs, this.host, this.sessions, this.sessionMemories, this.media) }
+    func purgeAllSuspended() -> int { return appPurgeAllSuspended(this.suspended, this.host, this.sessions, this.sessionMemories, this.media) }
+    func closePaneAt(paneId: str, nowMs: int) -> bool { this.sweepExpiredSuspended(nowMs); return appSuspendDetachedPane(this.workspace, this.sessions, this.suspended, paneId, nowMs) }
+    func closePane(paneId: str) -> bool { return this.closePaneAt(paneId, time.nowMs()) }
+    func closeTabAt(tabId: str, nowMs: int) -> bool { this.sweepExpiredSuspended(nowMs); return appSuspendDetachedTab(this.workspace, this.sessions, this.suspended, tabId, nowMs) }
+    func closeTab(tabId: str) -> bool { return this.closeTabAt(tabId, time.nowMs()) }
+    func reopenLastClosedAt(nowMs: int) -> bool { this.sweepExpiredSuspended(nowMs); return appReopenSuspendedItem(this.workspace, this.sessions, this.suspended) }
+    func reopenLastClosed() -> bool { return this.reopenLastClosedAt(time.nowMs()) }
+
+    func saveWorkspaceLayout(filePath: str) -> bool {
+        target = filePath.trim()
+        if target == "" { target = this.layoutSnapshotPath }
+        ok = saveSessionLayoutToFile(this.workspace, target)
+        if ok { this.showToast("Saved layout to " + target, "layout", 1600, time.nowMs()) }
+        return ok
     }
 
-    func sweepExpiredSuspended(nowMs: int) -> int {
-        if len(this.suspended) == 0 { return 0 }
-        purged = 0
-        i = len(this.suspended) - 1
-        while i >= 0 {
-            it = this.suspended[i]
-            if nowMs - it.suspendedAtMs >= this.suspendGraceMs {
-                for j in range(len(it.paneIds)) {
-                    this.destroyPaneResources(it.paneIds[j])
-                }
-                this.suspended.remove(i)
-                purged += 1
-            }
-            i -= 1
-        }
-        return purged
-    }
-
-    func purgeAllSuspended() -> int {
-        count = len(this.suspended)
-        while len(this.suspended) > 0 {
-            idx = len(this.suspended) - 1
-            it = this.suspended[idx]
-            for j in range(len(it.paneIds)) {
-                this.destroyPaneResources(it.paneIds[j])
-            }
-            this.suspended.remove(idx)
-        }
-        return count
-    }
-
-    func closePaneAt(paneId: str, nowMs: int) -> bool {
-        this.sweepExpiredSuspended(nowMs)
-        dpOpt = this.workspace.detachPane(paneId)
-        if isNil(dpOpt) { return false }
-        dp = expect(dpOpt, "detached pane")
-        if dp.wasLastPane && !isNil(dp.detachedTab) {
-            dt = expect(dp.detachedTab, "detached tab")
-            pids = List<str>()
-            paneCopies = List<WorkspacePane>()
-            for i in range(len(dt.panes)) {
-                pid = dt.panes[i].id
-                pids.push(pid)
-                paneCopies.push(cloneWorkspacePane(dt.panes[i]))
-                if this.sessions.has(pid) {
-                    this.sessions[pid].suspended = true
-                }
-            }
-            tabCopy = cloneWorkspaceTab(dt.tab)
-            item = SuspendedWorkspaceItem("tab", dt.index, tabCopy.id, "", SplitAxis.Horizontal, 0.5, tabCopy, paneCopies, pids, nowMs)
-            this.suspended.push(item)
-            return true
-        }
-        if this.sessions.has(paneId) {
-            this.sessions[paneId].suspended = true
-        }
-        sibId = ""
-        ax = SplitAxis.Horizontal
-        rat = 0.5
-        wasFirst = false
-        if !isNil(dp.parentMeta) {
-            pm = expect(dp.parentMeta, "parent meta")
-            sibId = pm.siblingPaneId
-            ax = pm.axis
-            rat = pm.ratio
-            wasFirst = pm.wasFirst
-        }
-        panes = List<WorkspacePane>()
-        paneCopy = cloneWorkspacePane(dp.pane)
-        pids = List<str>()
-        pids.push(paneCopy.id)
-        panes.push(paneCopy)
-        item = SuspendedWorkspaceItem("pane", -1, dp.tabId, sibId, ax, rat, nil, panes, pids, nowMs)
-        item.wasFirst = wasFirst
-        this.suspended.push(item)
-        return true
-    }
-
-    func closePane(paneId: str) -> bool {
-        return this.closePaneAt(paneId, time.nowMs())
-    }
-
-    func closeTabAt(tabId: str, nowMs: int) -> bool {
-        this.sweepExpiredSuspended(nowMs)
-        dtOpt = this.workspace.detachTab(tabId)
-        if isNil(dtOpt) { return false }
-        dt = expect(dtOpt, "detached tab")
-        pids = List<str>()
-        paneCopies = List<WorkspacePane>()
-        for i in range(len(dt.panes)) {
-            pid = dt.panes[i].id
-            pids.push(pid)
-            paneCopies.push(cloneWorkspacePane(dt.panes[i]))
-            if this.sessions.has(pid) {
-                this.sessions[pid].suspended = true
+    func restoreWorkspaceLayoutFromFile(filePath: str, spawnLive: bool) -> int {
+        target = filePath.trim()
+        if target == "" { target = this.layoutSnapshotPath }
+        restoredTabs = loadSessionLayoutFromFile(this.workspace, target)
+        if restoredTabs <= 0 { return 0 }
+        pKeys = this.workspace.panes.keys()
+        for i in range(len(pKeys)) {
+            pid = pKeys[i]
+            if !this.sessions.has(pid) {
+                p = this.workspace.panes[pid]
+                this.startSessionForPane(pid, p.profileId, p.cwd, spawnLive)
             }
         }
-        tabCopy = cloneWorkspaceTab(dt.tab)
-        item = SuspendedWorkspaceItem("tab", dt.index, tabCopy.id, "", SplitAxis.Horizontal, 0.5, tabCopy, paneCopies, pids, nowMs)
-        this.suspended.push(item)
-        return true
+        this.showToast("Restored " + str(restoredTabs) + " tab(s)", "layout", 1600, time.nowMs())
+        return restoredTabs
     }
 
-    func closeTab(tabId: str) -> bool {
-        return this.closeTabAt(tabId, time.nowMs())
-    }
-
-    func reopenLastClosedAt(nowMs: int) -> bool {
-        this.sweepExpiredSuspended(nowMs)
-        if len(this.suspended) == 0 { return false }
-        idx = len(this.suspended) - 1
-        item = this.suspended[idx]
-        for i in range(len(item.paneIds)) {
-            pid = item.paneIds[i]
-            if this.sessions.has(pid) {
-                this.sessions[pid].suspended = false
-            }
-        }
-        restored = false
-        if item.kind == "tab" && !isNil(item.tab) {
-            restored = this.workspace.restoreTab(expect(item.tab, "suspended tab"), item.panes, item.tabIndex)
-        } else if item.kind == "pane" && len(item.panes) > 0 {
-            restored = this.workspace.restorePaneWithOrder(item.tabId, item.panes[0], item.siblingPaneId, item.axis, item.ratio, item.wasFirst)
-        }
-        this.suspended.remove(idx)
-        return restored
-    }
-
-    func reopenLastClosed() -> bool {
-        return this.reopenLastClosedAt(time.nowMs())
+    func fuzzySearchHistory(query: str, limit: int) -> List<FuzzyMatchResult> {
+        this.historyQuery = query
+        return this.history.fuzzySearchCommands(query, limit)
     }
 
     func sendInput(data: str) -> int {
@@ -554,39 +242,27 @@ class UptermApp {
             pid = targets[i]
             if this.sessions.has(pid) {
                 this.sessions[pid].vt.scrollToBottom()
-                w = this.sessions[pid].sendInput(this.host, data)
-                if w > 0 { sent += 1 }
+                if this.sessions[pid].sendInput(this.host, data) > 0 { sent += 1 }
             }
         }
         return sent
     }
 
-    func clearTabBadge(tabId: str) -> nil {
-        if tabId != "" && this.tabBellCounts.has(tabId) {
-            this.tabBellCounts.delete(tabId)
-        }
-    }
+    func clearTabBadge(tabId: str) -> nil { if tabId != "" && this.tabBellCounts.has(tabId) { this.tabBellCounts.delete(tabId) } }
 
     func tabBadgeCount(tabId: str) -> int {
-        if tabId != "" && this.tabBellCounts.has(tabId) {
-            return this.tabBellCounts[tabId]
-        }
+        if tabId != "" && this.tabBellCounts.has(tabId) { return this.tabBellCounts[tabId] }
         return 0
     }
 
     func totalBellCount() -> int {
         total = 0
         ks = this.tabBellCounts.keys()
-        for i in range(len(ks)) {
-            total += this.tabBellCounts[ks[i]]
-        }
+        for i in range(len(ks)) { total += this.tabBellCounts[ks[i]] }
         return total
     }
 
-    func dismissVisualBell() -> nil {
-        this.visualBellActive = false
-        this.visualBellKind = ""
-    }
+    func dismissVisualBell() -> nil { this.visualBellActive = false; this.visualBellKind = "" }
 
     func showToast(msg: str, kind: str, durationMs: int, nowMs: int) -> nil {
         ts = nowMs
@@ -601,38 +277,25 @@ class UptermApp {
         ts = nowMs
         if ts <= 0 { ts = time.nowMs() }
         if ts >= this.toastUntilMs {
-            this.toastMessage = ""
-            this.toastKind = ""
-            this.toastUntilMs = 0
+            this.toastMessage = ""; this.toastKind = ""; this.toastUntilMs = 0
             return true
         }
         return false
     }
 
     func adjustFontSize(delta: int, reset: bool, nowMs: int) -> int {
-        if reset {
-            this.settings.fontSize = 14
-            this.showToast("Font size: 14px (100%)", "zoom", 1400, nowMs)
-            return this.settings.fontSize
-        }
-        this.settings.fontSize = clamp(this.settings.fontSize + delta, 9, 36)
-        pct = int((float(this.settings.fontSize) * 100.0) / 14.0 + 0.5)
-        this.showToast("Font size: " + str(this.settings.fontSize) + "px (" + str(pct) + "%)", "zoom", 1400, nowMs)
+        if reset { this.settings.fontSize = 14 } else { this.settings.fontSize = clamp(this.settings.fontSize + delta, 9, 36) }
+        this.showToast(appFormatFontZoomToast(this.settings.fontSize), "zoom", 1400, nowMs)
         return this.settings.fontSize
     }
 
     func handlePaneBell(paneId: str, count: int, nowMs: int) -> bool {
-        if count <= 0 { return false }
-        mode = this.settings.bellMode
-        if mode == "off" { return false }
+        if count <= 0 || this.settings.bellMode == "off" { return false }
         ts = nowMs
         if ts <= 0 { ts = time.nowMs() }
         tabId = this.workspace.findTabIdForPane(paneId)
-        isActiveTab = tabId != "" && tabId == this.workspace.activeTabId
-        if isActiveTab && this.notifier.windowFocused {
-            this.visualBellActive = true
-            this.visualBellKind = mode
-            this.visualBellAtMs = ts
+        if tabId != "" && tabId == this.workspace.activeTabId && this.notifier.windowFocused {
+            this.visualBellActive = true; this.visualBellKind = this.settings.bellMode; this.visualBellAtMs = ts
             return true
         }
         if tabId != "" {
@@ -641,43 +304,30 @@ class UptermApp {
             this.tabBellCounts[tabId] = prev + count
             return true
         }
-        this.visualBellActive = true
-        this.visualBellKind = mode
-        this.visualBellAtMs = ts
+        this.visualBellActive = true; this.visualBellKind = this.settings.bellMode; this.visualBellAtMs = ts
         return true
     }
 
     func searchMatchLabel() -> str {
-        if this.searchError != "" { return this.searchError }
-        if this.searchTotalHits <= 0 || this.searchMatchIndex < 0 { return "0/0" }
-        return str(this.searchMatchIndex + 1) + "/" + str(this.searchTotalHits)
+        return appFormatSearchMatchLabel(this.searchError, this.searchMatchIndex, this.searchTotalHits)
     }
 
     func searchActivePaneWithOptions(query: str, caseSensitive: bool, useRegex: bool) -> List<SearchHit> {
-        this.searchQuery = query
-        this.searchCaseSensitive = caseSensitive
-        this.searchRegex = useRegex
-        this.searchError = ""
+        this.searchQuery = query; this.searchCaseSensitive = caseSensitive; this.searchRegex = useRegex; this.searchError = ""
         pid = this.workspace.activePaneId()
         if pid == "" || !this.sessions.has(pid) {
-            this.searchMatchIndex = -1
-            this.searchTotalHits = 0
+            this.searchMatchIndex = -1; this.searchTotalHits = 0
             return List<SearchHit>()
         }
         vt = this.sessions[pid].vt
         if useRegex && query != "" && !vt.validateRegex(query, caseSensitive) {
-            this.searchError = "Invalid regex"
-            this.searchMatchIndex = -1
-            this.searchTotalHits = 0
+            this.searchError = "Invalid regex"; this.searchMatchIndex = -1; this.searchTotalHits = 0
             return List<SearchHit>()
         }
         hits = vt.searchWithOptions(query, caseSensitive, useRegex)
         this.searchTotalHits = len(hits)
-        if len(hits) == 0 {
-            this.searchMatchIndex = -1
-        } else if this.searchMatchIndex < 0 || this.searchMatchIndex >= len(hits) {
-            this.searchMatchIndex = 0
-        }
+        if len(hits) == 0 { this.searchMatchIndex = -1 }
+        else if this.searchMatchIndex < 0 || this.searchMatchIndex >= len(hits) { this.searchMatchIndex = 0 }
         return hits
     }
 
@@ -688,36 +338,24 @@ class UptermApp {
     func navigateSearch(delta: int) -> int {
         pid = this.workspace.activePaneId()
         if pid == "" || !this.sessions.has(pid) || this.searchQuery == "" {
-            this.searchMatchIndex = -1
-            this.searchTotalHits = 0
+            this.searchMatchIndex = -1; this.searchTotalHits = 0
             return -1
         }
         sess = this.sessions[pid]
         if this.searchRegex && !sess.vt.validateRegex(this.searchQuery, this.searchCaseSensitive) {
-            this.searchError = "Invalid regex"
-            this.searchMatchIndex = -1
-            this.searchTotalHits = 0
+            this.searchError = "Invalid regex"; this.searchMatchIndex = -1; this.searchTotalHits = 0
             return -1
         }
         this.searchError = ""
         hits = sess.vt.searchWithOptions(this.searchQuery, this.searchCaseSensitive, this.searchRegex)
         this.searchTotalHits = len(hits)
-        if len(hits) == 0 {
-            this.searchMatchIndex = -1
-            return -1
-        }
-        if delta >= 0 {
-            this.searchMatchIndex = searchNextIndex(len(hits), this.searchMatchIndex)
-        } else {
-            this.searchMatchIndex = searchPrevIndex(len(hits), this.searchMatchIndex)
-        }
+        if len(hits) == 0 { this.searchMatchIndex = -1; return -1 }
+        if delta >= 0 { this.searchMatchIndex = searchNextIndex(len(hits), this.searchMatchIndex) }
+        else { this.searchMatchIndex = searchPrevIndex(len(hits), this.searchMatchIndex) }
         hit = hits[this.searchMatchIndex]
-        sbLen = len(sess.vt.scrollback)
-        if hit.lineIdx < sbLen {
-            sess.vt.scrollOffset = clamp(sbLen - hit.lineIdx, 0, sbLen)
-        } else {
-            sess.vt.scrollOffset = 0
-        }
+        sbLen = sess.vt.scrollbackCount()
+        if hit.lineIdx < sbLen { sess.vt.scrollOffset = clamp(sbLen - hit.lineIdx, 0, sbLen) }
+        else { sess.vt.scrollOffset = 0 }
         return this.searchMatchIndex
     }
 
@@ -727,15 +365,42 @@ class UptermApp {
         return this.sessions[pid].vt.hyperlinkAt(lineIdx, col)
     }
 
+    func copyBlockOutput(blockId: str) -> str {
+        pid = this.workspace.activePaneId()
+        if pid == "" || !this.sessions.has(pid) { return "" }
+        vt = this.sessions[pid].vt
+        targetId = blockId
+        if targetId == "" {
+            blkOpt = vt.latestCommandBlock()
+            if isNil(blkOpt) { return "" }
+            targetId = expect(blkOpt, "latest block").id
+        }
+        txt = vt.commandBlockOutput(targetId)
+        this.lastCopiedBlockText = txt
+        if txt != "" { this.showToast("Copied block " + targetId + " (" + str(len(txt)) + "B)", "block", 1400, time.nowMs()) }
+        return txt
+    }
+
+    func analyzeFailedBlock(blockId: str) -> str {
+        pid = this.workspace.activePaneId()
+        out = appFormatFailedBlockDiagnosis(pid, blockId, this.sessions, this.agent)
+        if out == "no-failed-blocks" { return out }
+        this.agentSplitOpen = true
+        this.lastCommandOutput = out
+        return out
+    }
+
     func sendCommand(cmd: str) -> int {
-        this.recordUserActivity("input", cmd, time.nowMs())
-        targets = this.workspace.broadcastTargets()
         now = time.nowMs()
+        this.recordUserActivity("input", cmd, now)
+        pidActive = this.workspace.activePaneId()
+        curCwd = os.cwd()
+        if pidActive != "" && this.sessions.has(pidActive) { curCwd = this.sessions[pidActive].cwd }
+        this.history.recordCommand(cmd, curCwd, 0, now)
+        targets = this.workspace.broadcastTargets()
         for i in range(len(targets)) {
             pid = targets[i]
-            if this.sessions.has(pid) {
-                this.sessions[pid].markCommandStart(cmd, now)
-            }
+            if this.sessions.has(pid) { this.sessions[pid].markCommandStart(cmd, now) }
         }
         return this.sendInput(cmd + "\n")
     }
@@ -772,23 +437,24 @@ class UptermApp {
             if len(chunk) > 0 {
                 totalChunks += 1
                 sigs = sess.vt.drainMediaSignals()
-                for si in range(len(sigs)) {
-                    this.media.attachFromOsc(pid, sigs[si])
-                }
+                for si in range(len(sigs)) { this.media.attachFromOsc(pid, sigs[si]) }
                 if this.settings.enableJsExtensions {
                     payload = json.object().setStr("paneId", pid).setStr("text", chunk).stringify()
                     blocks = this.extensions.dispatchHook("onOutput", payload)
-                    this.processExtensionBlocks(pid, len(sess.vt.scrollback) + sess.vt.cursorRow, blocks)
+                    this.processExtensionBlocks(pid, sess.vt.scrollbackCount() + sess.vt.cursorRow, blocks)
                 }
             }
             bCount = sess.vt.drainBellCount()
-            if bCount > 0 {
-                _ = this.handlePaneBell(pid, bCount, now)
-            }
+            if bCount > 0 { _ = this.handlePaneBell(pid, bCount, now) }
             compEvs = sess.drainCompletionEvents()
             for ci in range(len(compEvs)) {
                 ev = compEvs[ci]
                 _ = this.notifier.notifyTaskCompleted(ev, now)
+                if ev.exitCode != 0 {
+                    diag = this.agent.diagnoseCommandFailure(ev.command, ev.exitCode, sess.vt.snapshotText(), sess.cwd)
+                    this.lastDiagnosis = diag
+                    this.showToast("Command failed (exit " + str(ev.exitCode) + ") — AI diagnosis ready", "error", 2200, now)
+                }
                 ownerTab = this.workspace.findTabIdForPane(pid)
                 if ownerTab != "" && ownerTab != this.workspace.activeTabId {
                     prev = 0
@@ -804,20 +470,19 @@ class UptermApp {
         pid = this.workspace.activePaneId()
         if pid == "" { return "no-pane" }
         lineIdx = 0
-        if this.sessions.has(pid) {
-            s = this.sessions[pid]
-            lineIdx = len(s.vt.scrollback) + s.vt.cursorRow
-        }
+        if this.sessions.has(pid) { lineIdx = this.sessions[pid].vt.scrollbackCount() + this.sessions[pid].vt.cursorRow }
         if this.settings.enableInlineMedia && (payload.kind == ClipboardKind.Image || payload.kind == ClipboardKind.Audio || payload.kind == ClipboardKind.Video) {
             itemOpt = this.media.attachFromClipboard(pid, lineIdx, payload)
-            if !isNil(itemOpt) {
-                return expect(itemOpt, "media item").id
-            }
+            if !isNil(itemOpt) { return expect(itemOpt, "media item").id }
         }
         if payload.kind == ClipboardKind.Text && payload.textData != "" {
-            if this.sessions.has(pid) {
-                this.sessions[pid].sendPaste(this.host, payload.textData)
+            safety = guardrailInspectPaste(payload.textData)
+            if safety.requiresWarning {
+                this.pendingPasteText = payload.textData
+                this.pendingPasteWarning = safety.summary
+                return "paste-warning"
             }
+            if this.sessions.has(pid) { this.sessions[pid].sendPaste(this.host, payload.textData) }
             if this.settings.enableJsExtensions {
                 extPay = json.object().setStr("paneId", pid).setStr("text", payload.textData).stringify()
                 blocks = this.extensions.dispatchHook("onPaste", extPay)
@@ -828,60 +493,32 @@ class UptermApp {
         return "ignored"
     }
 
+    func confirmPendingPaste() -> str {
+        if this.pendingPasteText == "" { return "none" }
+        txt = this.pendingPasteText
+        this.pendingPasteText = ""
+        this.pendingPasteWarning = ""
+        pid = this.workspace.activePaneId()
+        if pid != "" && this.sessions.has(pid) { this.sessions[pid].sendPaste(this.host, txt) }
+        return "text-pasted"
+    }
+
+    func cancelPendingPaste() -> nil { this.pendingPasteText = ""; this.pendingPasteWarning = "" }
+
     func attachMediaFile(filePath: str) -> str {
         pid = this.workspace.activePaneId()
         if pid == "" { return "" }
         lineIdx = 0
-        if this.sessions.has(pid) {
-            s = this.sessions[pid]
-            lineIdx = len(s.vt.scrollback) + s.vt.cursorRow
-        }
+        if this.sessions.has(pid) { lineIdx = this.sessions[pid].vt.scrollbackCount() + this.sessions[pid].vt.cursorRow }
         itemOpt = this.media.attachFromFile(pid, lineIdx, filePath)
         if isNil(itemOpt) { return "" }
         return expect(itemOpt, "file media").id
     }
 
-    func loadBundledThemes(themesDir: str) -> int {
-        if themesDir == "" || !file.exists(themesDir) { return 0 }
-        loaded = 0
-        presets = [
-            "uplight-dark.colortheme",
-            "uplight-light.colortheme",
-            "uplight-dusk.colortheme",
-            "uplight-paper.colortheme",
-            "brogrammer.colortheme",
-            "dracula.colortheme",
-            "tokyo-night.colortheme"
-        ]
-        for i in range(len(presets)) {
-            fp = path.join(themesDir, presets[i])
-            if file.exists(fp) {
-                id = this.themes.loadColorThemeFile(fp)
-                if id != "" { loaded += 1 }
-            }
-        }
-        registerUpLightThemes(this.themes)
-        return loaded
-    }
+    func loadBundledThemes(themesDir: str) -> int { return loadBundledThemeFiles(this.themes, themesDir) }
 
     func toggleThemeMode() -> str {
-        curId = this.settings.themeId
-        if curId == "uplight-dark" {
-            this.settings.themeId = "uplight-light"
-        } else if curId == "uplight-light" {
-            this.settings.themeId = "uplight-dark"
-        } else if curId == "uplight-dusk" {
-            this.settings.themeId = "uplight-paper"
-        } else if curId == "uplight-paper" {
-            this.settings.themeId = "uplight-dusk"
-        } else {
-            cur = this.themes.get(curId)
-            if cur.mode == "dark" {
-                this.settings.themeId = "mono-light"
-            } else {
-                this.settings.themeId = "mono-dark"
-            }
-        }
+        this.settings.themeId = computeToggledThemeId(this.themes, this.settings.themeId)
         this.driver.setTheme(this.settings.themeId)
         return this.settings.themeId
     }
@@ -909,27 +546,24 @@ class UptermApp {
         this.agent.beginOperation()
         sb = StrBuf()
         pid = this.workspace.activePaneId()
+        workDir = os.cwd()
+        if pid != "" && this.sessions.has(pid) { workDir = this.sessions[pid].cwd }
         for i in range(len(steps)) {
             st = steps[i]
             if i > 0 { sb.append("\n") }
             if !st.allowed {
+                _ = this.agent.requestDangerousApproval(st.target, workDir)
                 sb.append("[GUARDRAIL BLOCKED] " + st.guardReason + ": " + st.target)
                 continue
             }
             if st.action == "cd" {
                 if this.sessions.has(pid) {
-                    this.sessions[pid].cwd = st.target
-                    this.sessions[pid].vt.cwd = st.target
-                    if this.sessions[pid].running {
-                        this.sessions[pid].sendLine(this.host, "cd " + st.target)
-                    }
+                    this.sessions[pid].cwd = st.target; this.sessions[pid].vt.cwd = st.target
+                    if this.sessions[pid].running { this.sessions[pid].sendLine(this.host, "cd " + st.target) }
                 }
                 sb.append("[agent:cd] " + st.target)
             } else if st.action == "run" {
-                if this.sessions.has(pid) && this.sessions[pid].running {
-                    this.sessions[pid].sendLine(this.host, st.target)
-                }
-                sb.append("[agent:run] " + st.target)
+                sb.append(appRunAgentStepRun(st, pid, workDir, this.host, this.sessions, this.agent))
             } else if st.action == "keybind" {
                 this.dispatchAction(st.target)
                 sb.append("[agent:keybind] " + st.target)
@@ -938,6 +572,29 @@ class UptermApp {
             }
         }
         return sb.str()
+    }
+
+    func handleAgentAtCommand(rawArgs: str, dryRunAgentInstall: bool) -> str {
+        sub = rawArgs.trim().toLower()
+        if sub == "approve" {
+            r = this.agent.approveInstall(dryRunAgentInstall)
+            if r.status == AgentConsentStatus.Ready {
+                this.syncSessionMemoryState(time.nowMs())
+                if this.agent.pendingQuestion != "" {
+                    pq = this.agent.pendingQuestion; this.agent.pendingQuestion = ""
+                    return this.executeAgentSteps(this.agent.planFromQuestionWithContext(pq, this.activeSessionContext(), false))
+                }
+            }
+            return r.message
+        }
+        pid = this.workspace.activePaneId()
+        aprRes = appRunAgentCommandApproval(sub, rawArgs, pid, this.host, this.sessions, this.agent)
+        if aprRes != "" { return aprRes }
+        return appHandleAgentConfigCommand(sub, rawArgs, pid, this.sessions, this.settings, this.agent, this.notifier, this.activeSessionContext())
+    }
+
+    func handleNotifyAtCommand(rawArgs: str) -> str {
+        return appHandleNotifyCommand(rawArgs, this.settings, this.notifier, this.workspace.activePaneId())
     }
 
     func handleInputLine(rawLine: str, dryRunAgentInstall: bool) -> str {
@@ -953,361 +610,118 @@ class UptermApp {
                 this.settingsOpen = true
                 subTab = parsed.args.trim().toLower()
                 if subTab == "general" || subTab == "appearance" || subTab == "typography" || subTab == "layout" || subTab == "agent" {
-                    this.settingsTab = subTab
-                    this.lastCommandOutput = "config:opened:" + subTab
-                } else {
-                    this.lastCommandOutput = "config:opened"
-                }
+                    this.settingsTab = subTab; this.lastCommandOutput = "config:opened:" + subTab
+                } else { this.lastCommandOutput = "config:opened" }
                 return this.lastCommandOutput
             }
-            if c == "pref" || c == "color" || c == "font" || c == "layout" {
-                this.lastCommandOutput = this.applyShellControl(c, parsed.args)
-                return this.lastCommandOutput
-            }
-            if c == "themes" {
-                this.lastCommandOutput = this.themes.listIds().join(", ")
-                return this.lastCommandOutput
-            }
+            if c == "pref" || c == "color" || c == "font" || c == "layout" { this.lastCommandOutput = this.applyShellControl(c, parsed.args); return this.lastCommandOutput }
+            if c == "themes" { this.lastCommandOutput = this.themes.listIds().join(", "); return this.lastCommandOutput }
             if c == "theme" {
-                if this.applyTheme(parsed.args) {
-                    this.lastCommandOutput = "theme:" + this.settings.themeId
-                } else {
-                    this.lastCommandOutput = "theme:not-found:" + parsed.args
-                }
+                if this.applyTheme(parsed.args) { this.lastCommandOutput = "theme:" + this.settings.themeId }
+                else { this.lastCommandOutput = "theme:not-found:" + parsed.args }
                 return this.lastCommandOutput
             }
             if c == "split" {
                 ax = SplitAxis.Horizontal
                 if parsed.args.toLower() == "v" || parsed.args.toLower() == "down" { ax = SplitAxis.Vertical }
-                np = this.splitActive(ax, this.settings.defaultShellId, os.cwd(), false)
-                this.lastCommandOutput = "split:" + np
+                this.lastCommandOutput = "split:" + this.splitActive(ax, this.settings.defaultShellId, os.cwd(), false)
                 return this.lastCommandOutput
             }
             if c == "tab" {
                 prof = parsed.args
                 if prof == "" { prof = this.settings.defaultShellId }
-                tid = this.openNewTab(prof, os.cwd(), false)
-                this.lastCommandOutput = "tab:" + tid
+                this.lastCommandOutput = "tab:" + this.openNewTab(prof, os.cwd(), false)
                 return this.lastCommandOutput
             }
-            if c == "attach" {
-                mid = this.attachMediaFile(parsed.args)
-                this.lastCommandOutput = "attach:" + mid
-                return this.lastCommandOutput
-            }
-            if c == "help" {
-                this.lastCommandOutput = this.atCommands.formatHelp()
-                return this.lastCommandOutput
-            }
-            if c == "ext" {
-                this.lastCommandOutput = "extensions:" + this.extensions.listIds().join(",")
-                return this.lastCommandOutput
-            }
+            if c == "attach" { this.lastCommandOutput = "attach:" + this.attachMediaFile(parsed.args); return this.lastCommandOutput }
+            if c == "help" { this.lastCommandOutput = this.atCommands.formatHelp(); return this.lastCommandOutput }
+            if c == "ext" { this.lastCommandOutput = "extensions:" + this.extensions.listIds().join(","); return this.lastCommandOutput }
             if c == "plugin" {
                 if parsed.args.startsWith("install ") {
                     srcDir = parsed.args.slice(8, len(parsed.args)).trim()
-                    if this.plugins.installFromDir(srcDir, this.extensions, this.atCommands) {
-                        this.lastCommandOutput = "plugin:installed:" + srcDir
-                    } else {
-                        this.lastCommandOutput = "plugin:error:" + this.plugins.lastError
-                    }
+                    if this.plugins.installFromDir(srcDir, this.extensions, this.atCommands) { this.lastCommandOutput = "plugin:installed:" + srcDir }
+                    else { this.lastCommandOutput = "plugin:error:" + this.plugins.lastError }
                     return this.lastCommandOutput
                 }
-                pIds = this.plugins.listIds()
-                this.lastCommandOutput = "plugins:" + pIds.join(",")
+                this.lastCommandOutput = "plugins:" + this.plugins.listIds().join(",")
                 return this.lastCommandOutput
             }
-            if c == "agent" {
-                sub = parsed.args.trim().toLower()
-                if sub == "approve" {
-                    r = this.agent.approveInstall(dryRunAgentInstall)
-                    if r.status == AgentConsentStatus.Ready {
-                        this.syncSessionMemoryState(time.nowMs())
-                        if this.agent.pendingQuestion != "" {
-                            pq = this.agent.pendingQuestion
-                            this.agent.pendingQuestion = ""
-                            steps = this.agent.planFromQuestionWithContext(pq, this.activeSessionContext(), false)
-                            this.lastCommandOutput = this.executeAgentSteps(steps)
-                            return this.lastCommandOutput
-                        }
-                    }
-                    this.lastCommandOutput = r.message
-                    return this.lastCommandOutput
-                }
-                if sub == "decline" {
-                    this.lastCommandOutput = this.agent.declineInstall().message
-                    return this.lastCommandOutput
-                }
-                if sub == "stop" {
-                    this.agent.endOperation()
-                    this.lastCommandOutput = "agent:stopped"
-                    return this.lastCommandOutput
-                }
-                if sub == "models" {
-                    this.lastCommandOutput = this.agent.formatModelsStatus()
-                    return this.lastCommandOutput
-                }
-                if sub == "verify" {
-                    pid = this.workspace.activePaneId()
-                    workDir = os.cwd()
-                    if pid != "" && this.sessions.has(pid) && this.sessions[pid].cwd != "" { workDir = this.sessions[pid].cwd }
-                    this.lastCommandOutput = verifyAgentHarnessSelfCheck(workDir)
-                    return this.lastCommandOutput
-                }
-                if sub.startsWith("provider ") {
-                    prov = parsed.args.trim().slice(9, len(parsed.args.trim())).trim()
-                    if this.agent.selectProvider(prov) {
-                        this.settings.agentProvider = this.agent.provider
-                        this.settings.agentModel = this.agent.selectedModelId
-                        this.lastCommandOutput = "agent:provider:" + this.agent.provider + "|model:" + this.agent.selectedModelId
-                    } else {
-                        this.lastCommandOutput = "agent:unknown-provider:" + prov
-                    }
-                    return this.lastCommandOutput
-                }
-                if sub.startsWith("model ") {
-                    mid = parsed.args.trim().slice(6, len(parsed.args.trim())).trim()
-                    if this.agent.selectModel(mid) {
-                        this.settings.agentProvider = this.agent.provider
-                        this.settings.agentModel = this.agent.selectedModelId
-                        this.lastCommandOutput = "agent:model:" + mid
-                    } else {
-                        this.lastCommandOutput = "agent:unknown-model:" + mid
-                    }
-                    return this.lastCommandOutput
-                }
-                if sub.startsWith("harness ") {
-                    task = parsed.args.trim().slice(8, len(parsed.args.trim())).trim()
-                    pid = this.workspace.activePaneId()
-                    workDir = os.cwd()
-                    if pid != "" && this.sessions.has(pid) && this.sessions[pid].cwd != "" { workDir = this.sessions[pid].cwd }
-                    hRes = this.agent.runHarness(task, workDir, this.activeSessionContext(), true)
-                    if hRes.cwd != "" && pid != "" && this.sessions.has(pid) {
-                        this.sessions[pid].cwd = hRes.cwd
-                        this.sessions[pid].vt.cwd = hRes.cwd
-                    }
-                    rc = 0
-                    if !hRes.ok { rc = 1 }
-                    _ = this.notifier.notifyTaskCompleted(TaskCompletionEvent(pid, "Agent Harness", task, rc, hRes.elapsedMs, "agent", hRes.finalAnswer, true), time.nowMs())
-                    this.lastCommandOutput = hRes.formatSummary()
-                    return this.lastCommandOutput
-                }
-                this.lastCommandOutput = "agent:status=" + this.agent.consentStatus + "|provider=" + this.agent.provider + "|model=" + this.agent.selectedModelId
-                return this.lastCommandOutput
-            }
+            if c == "agent" { this.lastCommandOutput = this.handleAgentAtCommand(parsed.args, dryRunAgentInstall); return this.lastCommandOutput }
             if c == "update" {
                 sub = parsed.args.trim().toLower()
-                if sub == "skip" {
-                    sk = this.skipAvailableUpdate()
-                    this.lastCommandOutput = "update:skipped:v" + sk
-                    return this.lastCommandOutput
-                }
-                if sub == "dismiss" || sub == "later" {
-                    this.dismissUpdatePopup()
-                    this.lastCommandOutput = "update:dismissed"
-                    return this.lastCommandOutput
-                }
-                endpoint = ""
-                if parsed.args.trim().startsWith("http://") || parsed.args.trim().startsWith("https://") {
-                    endpoint = parsed.args.trim()
-                }
-                uInfo = this.checkUpdatesOnStartup(endpoint)
-                this.lastCommandOutput = uInfo.summaryLine()
+                if sub == "skip" { this.lastCommandOutput = "update:skipped:v" + this.skipAvailableUpdate(); return this.lastCommandOutput }
+                if sub == "dismiss" || sub == "later" { this.dismissUpdatePopup(); this.lastCommandOutput = "update:dismissed"; return this.lastCommandOutput }
+                ep = ""
+                if parsed.args.trim().startsWith("http://") || parsed.args.trim().startsWith("https://") { ep = parsed.args.trim() }
+                this.lastCommandOutput = this.checkUpdatesOnStartup(ep).summaryLine()
                 return this.lastCommandOutput
             }
-            if c == "notify" {
-                sub = parsed.args.trim().toLower()
-                if sub == "on" {
-                    this.settings.notifyOnComplete = true
-                    this.syncSettingsToServices()
-                    this.lastCommandOutput = "notify:enabled=true"
-                    return this.lastCommandOutput
-                }
-                if sub == "off" {
-                    this.settings.notifyOnComplete = false
-                    this.syncSettingsToServices()
-                    this.lastCommandOutput = "notify:enabled=false"
-                    return this.lastCommandOutput
-                }
-                if sub == "sound on" {
-                    this.settings.notifySound = true
-                    this.syncSettingsToServices()
-                    this.lastCommandOutput = "notify:sound=true"
-                    return this.lastCommandOutput
-                }
-                if sub == "sound off" {
-                    this.settings.notifySound = false
-                    this.syncSettingsToServices()
-                    this.lastCommandOutput = "notify:sound=false"
-                    return this.lastCommandOutput
-                }
-                if sub.startsWith("min ") {
-                    ms = sub.slice(4, len(sub)).trim().toInt()
-                    this.settings.notifyMinDurationMs = clamp(ms, 0, 300000)
-                    this.syncSettingsToServices()
-                    this.lastCommandOutput = "notify:minDurationMs=" + str(this.settings.notifyMinDurationMs)
-                    return this.lastCommandOutput
-                }
-                if sub == "test" {
-                    ev = TaskCompletionEvent(this.workspace.activePaneId(), "upterm", "test-task", 0, max(this.notifier.minDurationMs, 3500), "manual", "Terminal task completed", true)
-                    rec = this.notifier.notifyTaskCompleted(ev, time.nowMs())
-                    this.lastCommandOutput = "notify:delivered=" + str(rec.delivered) + "|sound=" + str(rec.soundPlayed) + "|reason=" + rec.suppressedReason
-                    return this.lastCommandOutput
-                }
-                this.lastCommandOutput = "notify:enabled=" + str(this.notifier.enabled) + "|sound=" + str(this.notifier.soundEnabled) + "|soundName=" + this.notifier.soundName + "|minMs=" + str(this.notifier.minDurationMs) + "|focused=" + str(this.notifier.windowFocused)
-                return this.lastCommandOutput
-            }
-            # Plugin-registered @ command invocation
-            if parsed.provider.startsWith("plugin:") {
-                out = this.plugins.invokePluginCommand(c, parsed.args, this.extensions)
-                this.lastCommandOutput = out
-                return this.lastCommandOutput
-            }
+            if c == "notify" { this.lastCommandOutput = this.handleNotifyAtCommand(parsed.args); return this.lastCommandOutput }
+            if parsed.provider.startsWith("plugin:") { this.lastCommandOutput = this.plugins.invokePluginCommand(c, parsed.args, this.extensions); return this.lastCommandOutput }
         }
-        # Unknown @ token or "@ <question>" -> Local lightweight LLM agent flow
         req = this.agent.requestQuestion(parsed.args)
-        if req.requiresApproval {
-            this.lastCommandOutput = req.message
-            return this.lastCommandOutput
-        }
-        steps = this.agent.planFromQuestionWithContext(parsed.args, this.activeSessionContext(), false)
-        this.lastCommandOutput = this.executeAgentSteps(steps)
+        if req.requiresApproval { this.lastCommandOutput = req.message; return this.lastCommandOutput }
+        this.lastCommandOutput = this.executeAgentSteps(this.agent.planFromQuestionWithContext(parsed.args, this.activeSessionContext(), false))
         return this.lastCommandOutput
+    }
+
+    func applyShellControlPref(act: str, val: str, val2: str) -> str {
+        simple = appApplyPrefSetting(act, val, this.settings)
+        if simple != "" { return simple }
+        if act == "bell" && val != "" {
+            bm = appNormalizeBellMode(val)
+            if bm != "" {
+                this.settings.bellMode = bm
+                this.showToast("Visual bell: " + bm, "bell", 1400, time.nowMs())
+                return "osc:pref;bell;" + bm
+            }
+            return "error:pref-bell-invalid:" + val
+        }
+        if act == "settings" {
+            if val == "open" { this.settingsOpen = true } else if val == "close" { this.settingsOpen = false } else { this.settingsOpen = !this.settingsOpen }
+            if val2 != "" { this.settingsTab = val2 }
+            return "osc:pref;settings;" + val + ";" + val2
+        }
+        if act == "search" {
+            if val == "close" { this.searchOpen = false } else { this.searchOpen = true; if val != "open" { this.searchQuery = val } }
+            return "osc:pref;search;" + val
+        }
+        if act == "agent" {
+            if val == "open" { this.agentSplitOpen = true } else if val == "close" { this.agentSplitOpen = false } else { this.agentSplitOpen = !this.agentSplitOpen }
+            return "osc:pref;agent;" + val
+        }
+        return "error:pref-usage"
     }
 
     func applyShellControl(domain: str, rawArgs: str) -> str {
         dom = domain.trim().toLower()
-        toks = rawArgs.trim().split(" ")
-        act = ""
-        val = ""
-        val2 = ""
-        if len(toks) >= 1 { act = toks[0].trim().toLower() }
-        if len(toks) >= 2 { val = toks[1].trim() }
-        if len(toks) >= 3 {
-            rest = List<str>()
-            for ti in range(2, len(toks)) {
-                rest.push(toks[ti])
-            }
-            val2 = rest.join(" ").trim()
-        }
-
+        parts = appSplitControlArgs(rawArgs)
+        act = parts[0]; val = parts[1]; val2 = parts[2]
         if dom == "color" {
-            if act == "theme" && val != "" {
-                if this.applyTheme(val) { return "osc:color;theme;" + this.settings.themeId }
-                return "error:unknown-theme:" + val
-            }
+            if act == "theme" && val != "" { if this.applyTheme(val) { return "osc:color;theme;" + this.settings.themeId } else { return "error:unknown-theme:" + val } }
             if act == "mode" {
-                if val == "toggle" || val == "" {
-                    nt = this.toggleThemeMode()
-                    return "osc:color;mode;toggle|" + nt
-                }
+                if val == "toggle" || val == "" { return "osc:color;mode;toggle|" + this.toggleThemeMode() }
                 curDark = this.themes.get(this.settings.themeId).mode == "dark"
-                if (val == "dark" && !curDark) || (val == "light" && curDark) {
-                    _ = this.toggleThemeMode()
-                }
+                if (val == "dark" && !curDark) || (val == "light" && curDark) { _ = this.toggleThemeMode() }
                 return "osc:color;mode;" + val
             }
-            if (act == "bg" || act == "fg") && val != "" {
-                return "osc:color;" + act + ";" + val
-            }
-            if act == "reset" {
-                return "osc:color;reset"
-            }
+            if (act == "bg" || act == "fg") && val != "" { return "osc:color;" + act + ";" + val }
+            if act == "reset" { return "osc:color;reset" }
             return "error:color-usage"
         }
         if dom == "font" {
-            if act == "family" && len(rawArgs.trim()) > 7 {
-                fam = rawArgs.trim().slice(7, len(rawArgs.trim())).trim()
-                this.settings.fontFamily = fam
-                return "osc:font;family;" + fam
-            }
+            if act == "family" && len(rawArgs.trim()) > 7 { this.settings.fontFamily = rawArgs.trim().slice(7, len(rawArgs.trim())).trim(); return "osc:font;family;" + this.settings.fontFamily }
             if act == "size" && val != "" {
                 if val == "+" { _ = this.adjustFontSize(1, false, time.nowMs()) }
                 else if val == "-" { _ = this.adjustFontSize(-1, false, time.nowMs()) }
                 else if val == "reset" { _ = this.adjustFontSize(0, true, time.nowMs()) }
-                else {
-                    this.settings.fontSize = clamp(val.toInt(), 9, 36)
-                    _ = this.adjustFontSize(0, false, time.nowMs())
-                }
+                else { this.settings.fontSize = clamp(val.toInt(), 9, 36); _ = this.adjustFontSize(0, false, time.nowMs()) }
                 return "osc:font;size;" + str(this.settings.fontSize)
             }
-            if (act == "line-height" || act == "lineheight") && val != "" {
-                if val.contains(".") {
-                    this.settings.lineHeight = clamp(val.toFloat(), 1.1, 2.2)
-                } else {
-                    this.settings.lineHeight = clamp(float(val.toInt()) / 100.0, 1.1, 2.2)
-                }
-                pct = int(this.settings.lineHeight * 100.0 + 0.5)
-                return "osc:font;line-height;" + str(pct)
-            }
+            if (act == "line-height" || act == "lineheight") && val != "" { return appApplyFontLineHeight(val, this.settings) }
             return "error:font-usage"
         }
-        if dom == "pref" || dom == "preferences" {
-            if act == "cursor" && (val == "bar" || val == "block" || val == "underline") {
-                this.settings.cursorStyle = val
-                return "osc:pref;cursor;" + val
-            }
-            if act == "blink" && val != "" {
-                this.settings.cursorBlink = val == "on" || val == "true" || val == "1"
-                return "osc:pref;blink;" + val
-            }
-            if act == "opacity" && val != "" {
-                pct = val.toInt()
-                if val.contains(".") { pct = int(val.toFloat() * 100.0 + 0.5) }
-                pct = clamp(pct, 40, 100)
-                this.settings.opacity = float(pct) / 100.0
-                return "osc:pref;opacity;" + str(pct)
-            }
-            if act == "padding" && val != "" {
-                this.settings.paddingPx = clamp(val.toInt(), 4, 28)
-                return "osc:pref;padding;" + str(this.settings.paddingPx)
-            }
-            if act == "statusbar" || act == "status-bar" {
-                vl = val.toLower()
-                if vl == "on" || vl == "true" || vl == "1" || vl == "show" { this.settings.showStatusBar = true }
-                else if vl == "off" || vl == "false" || vl == "0" || vl == "hide" { this.settings.showStatusBar = false }
-                else { this.settings.showStatusBar = !this.settings.showStatusBar }
-                stVal = "off"
-                if this.settings.showStatusBar { stVal = "on" }
-                return "osc:pref;statusbar;" + stVal
-            }
-            if act == "bell" && val != "" {
-                bm = val.toLower()
-                if bm == "visual" { bm = "subtle" }
-                if bm == "off" || bm == "subtle" || bm == "flash" {
-                    this.settings.bellMode = bm
-                    this.showToast("Visual bell: " + bm, "bell", 1400, time.nowMs())
-                    return "osc:pref;bell;" + bm
-                }
-                return "error:pref-bell-invalid:" + val
-            }
-            if act == "scrollback" && val != "" {
-                this.settings.scrollbackLines = clamp(val.toInt(), 200, 100000)
-                return "osc:pref;scrollback;" + str(this.settings.scrollbackLines)
-            }
-            if act == "settings" {
-                if val == "open" { this.settingsOpen = true }
-                else if val == "close" { this.settingsOpen = false }
-                else { this.settingsOpen = !this.settingsOpen }
-                if val2 != "" { this.settingsTab = val2 }
-                return "osc:pref;settings;" + val + ";" + val2
-            }
-            if act == "search" {
-                if val == "close" { this.searchOpen = false }
-                else {
-                    this.searchOpen = true
-                    if val != "open" { this.searchQuery = val }
-                }
-                return "osc:pref;search;" + val
-            }
-            if act == "agent" {
-                if val == "open" { this.agentSplitOpen = true }
-                else if val == "close" { this.agentSplitOpen = false }
-                else { this.agentSplitOpen = !this.agentSplitOpen }
-                return "osc:pref;agent;" + val
-            }
-            return "error:pref-usage"
-        }
+        if dom == "pref" || dom == "preferences" { return this.applyShellControlPref(act, val, val2) }
         if dom == "layout" {
             if act == "split" {
                 ax = SplitAxis.Horizontal
@@ -1315,24 +729,13 @@ class UptermApp {
                 _ = this.splitActive(ax, this.settings.defaultShellId, os.cwd(), false)
                 return "osc:layout;split;" + val
             }
-            if act == "close" {
-                _ = this.closePane(this.workspace.activePaneId())
-                return "osc:layout;close"
-            }
-            if act == "tab" {
-                if val == "" || val == "new" {
-                    _ = this.openNewTab(this.settings.defaultShellId, os.cwd(), false)
-                }
-                return "osc:layout;tab;" + val
-            }
+            if act == "close" { _ = this.closePane(this.workspace.activePaneId()); return "osc:layout;close" }
+            if act == "tab" { if val == "" || val == "new" { _ = this.openNewTab(this.settings.defaultShellId, os.cwd(), false) }; return "osc:layout;tab;" + val }
+            if act == "save" { if this.saveWorkspaceLayout(val) { return "osc:layout;save;ok" } else { return "error:layout-save" } }
+            if act == "restore" { return "osc:layout;restore;" + str(this.restoreWorkspaceLayoutFromFile(val, false)) }
             if act == "agent" {
-                if val == "height" && val2 != "" {
-                    this.agentSplitHeight = clamp(val2.toInt(), 150, 480)
-                    return "osc:layout;agent;height;" + str(this.agentSplitHeight)
-                }
-                if val == "open" { this.agentSplitOpen = true }
-                else if val == "close" { this.agentSplitOpen = false }
-                else { this.agentSplitOpen = !this.agentSplitOpen }
+                if val == "height" && val2 != "" { this.agentSplitHeight = clamp(val2.toInt(), 150, 480); return "osc:layout;agent;height;" + str(this.agentSplitHeight) }
+                if val == "open" { this.agentSplitOpen = true } else if val == "close" { this.agentSplitOpen = false } else { this.agentSplitOpen = !this.agentSplitOpen }
                 if val2 != "" { return "osc:layout;agent;" + val + ";" + val2 }
                 return "osc:layout;agent;" + val
             }
@@ -1341,162 +744,13 @@ class UptermApp {
         return "error:unknown-domain:" + dom
     }
 
-    func dispatchAction(action: str) -> bool {
-        this.recordUserActivity("keybind", action, time.nowMs())
-        if action == "tab:new" {
-            this.openNewTab(this.settings.defaultShellId, os.cwd(), false)
-            return true
-        }
-        if action == "tab:reopen" {
-            return this.reopenLastClosed()
-        }
-        if action == "pane:splitRight" {
-            this.splitActive(SplitAxis.Horizontal, this.settings.defaultShellId, os.cwd(), false)
-            return true
-        }
-        if action == "pane:splitDown" {
-            this.splitActive(SplitAxis.Vertical, this.settings.defaultShellId, os.cwd(), false)
-            return true
-        }
-        if action == "pane:close" {
-            return this.closePane(this.workspace.activePaneId())
-        }
-        if action == "pane:zoom" {
-            this.workspace.toggleZoomActivePane()
-            return true
-        }
-        if action == "palette:toggle" {
-            this.paletteOpen = !this.paletteOpen
-            return true
-        }
-        if action == "settings:toggle" {
-            this.settingsOpen = !this.settingsOpen
-            return true
-        }
-        if action == "search:toggle" {
-            this.searchOpen = !this.searchOpen
-            return true
-        }
-        if action == "search:next" {
-            return this.navigateSearch(1) >= 0
-        }
-        if action == "search:prev" {
-            return this.navigateSearch(-1) >= 0
-        }
-        if action == "search:toggleCase" {
-            this.searchCaseSensitive = !this.searchCaseSensitive
-            if this.searchQuery != "" {
-                _ = this.searchActivePaneWithOptions(this.searchQuery, this.searchCaseSensitive, this.searchRegex)
-            }
-            return true
-        }
-        if action == "search:toggleRegex" {
-            this.searchRegex = !this.searchRegex
-            if this.searchQuery != "" {
-                _ = this.searchActivePaneWithOptions(this.searchQuery, this.searchCaseSensitive, this.searchRegex)
-            }
-            return true
-        }
-        if action == "font:zoomIn" {
-            _ = this.adjustFontSize(1, false, time.nowMs())
-            return true
-        }
-        if action == "font:zoomOut" {
-            _ = this.adjustFontSize(-1, false, time.nowMs())
-            return true
-        }
-        if action == "font:zoomReset" {
-            _ = this.adjustFontSize(0, true, time.nowMs())
-            return true
-        }
-        if action == "bell:dismiss" {
-            this.dismissVisualBell()
-            return true
-        }
-        if action == "tab:next" {
-            tid = this.workspace.cycleTab(1)
-            if tid != "" { this.clearTabBadge(tid) }
-            return tid != ""
-        }
-        if action == "tab:prev" {
-            tid = this.workspace.cycleTab(-1)
-            if tid != "" { this.clearTabBadge(tid) }
-            return tid != ""
-        }
+    func dispatchNavigationAction(action: str) -> bool {
+        if action == "tab:next" { tid = this.workspace.cycleTab(1); if tid != "" { this.clearTabBadge(tid) }; return tid != "" }
+        if action == "tab:prev" { tid = this.workspace.cycleTab(-1); if tid != "" { this.clearTabBadge(tid) }; return tid != "" }
         if action.startsWith("tab:index:") {
-            idx = action.slice(10, len(action)).toInt()
-            ok = this.workspace.selectTabByIndex(idx)
+            ok = this.workspace.selectTabByIndex(action.slice(10, len(action)).toInt())
             if ok { this.clearTabBadge(this.workspace.activeTabId) }
             return ok
-        }
-        if action == "scroll:pageUp" || action == "scroll:pageDown" || action == "scroll:bottom" || action == "prompt:prev" || action == "prompt:next" {
-            pid = this.workspace.activePaneId()
-            if pid == "" || !this.sessions.has(pid) { return false }
-            vt = this.sessions[pid].vt
-            page = max(1, vt.rows - 2)
-            if action == "scroll:pageUp" {
-                _ = vt.scrollUp(page)
-                return true
-            }
-            if action == "scroll:pageDown" {
-                _ = vt.scrollDown(page)
-                return true
-            }
-            if action == "scroll:bottom" {
-                _ = vt.scrollToBottom()
-                return true
-            }
-            if action == "prompt:prev" {
-                return vt.scrollToPrevPrompt() >= 0
-            }
-            return vt.scrollToNextPrompt() >= 0
-        }
-        if action == "agent:toggleSplit" {
-            this.agentSplitOpen = !this.agentSplitOpen
-            return true
-        }
-        if action.startsWith("settings:tab:") {
-            this.settingsTab = action.slice(13, len(action))
-            this.settingsOpen = true
-            return true
-        }
-        if action == "theme:toggleMode" {
-            this.toggleThemeMode()
-            return true
-        }
-        if action == "broadcast:toggle" {
-            this.workspace.broadcastEnabled = !this.workspace.broadcastEnabled
-            this.settings.broadcastInput = this.workspace.broadcastEnabled
-            return true
-        }
-        if action == "lightbox:close" {
-            this.media.lightbox.close()
-            return true
-        }
-        if action.startsWith("lightbox:open:") {
-            mid = action.slice(14, len(action))
-            return this.media.openLightbox(mid)
-        }
-        if action == "window:focus" {
-            this.setWindowFocused(true)
-            return true
-        }
-        if action == "window:blur" {
-            this.setWindowFocused(false)
-            return true
-        }
-        if action == "update:later" {
-            this.dismissUpdatePopup()
-            return true
-        }
-        if action == "update:skip" {
-            _ = this.skipAvailableUpdate()
-            return true
-        }
-        if action == "update:install" {
-            _ = this.updater.openReleaseUrl(this.updateInfo.releaseUrl)
-            this.dismissUpdatePopup()
-            return true
         }
         if action.startsWith("tab:select:") {
             tid = action.slice(11, len(action))
@@ -1504,290 +758,114 @@ class UptermApp {
             if ok { this.clearTabBadge(tid) }
             return ok
         }
-        if action.startsWith("tab:close:") {
-            tid = action.slice(10, len(action))
-            return this.closeTab(tid)
+        if action.startsWith("tab:close:") { return this.closeTab(action.slice(10, len(action))) }
+        if action == "scroll:pageUp" || action == "scroll:pageDown" || action == "scroll:bottom" || action == "prompt:prev" || action == "prompt:next" {
+            pid = this.workspace.activePaneId()
+            if pid == "" || !this.sessions.has(pid) { return false }
+            vt = this.sessions[pid].vt
+            page = max(1, vt.rows - 2)
+            if action == "scroll:pageUp" { _ = vt.scrollUp(page); return true }
+            if action == "scroll:pageDown" { _ = vt.scrollDown(page); return true }
+            if action == "scroll:bottom" { _ = vt.scrollToBottom(); return true }
+            if action == "prompt:prev" { return vt.scrollToPrevPrompt() >= 0 }
+            return vt.scrollToNextPrompt() >= 0
         }
         return false
     }
 
-    func buildPaneNode(paneId: str, activePaneId: str) -> UiNode {
-        paneNode = uiColumn("pane-" + paneId, 4)
-        paneNode.setProp("class", "upterm-pane")
-        if paneId == activePaneId { paneNode.setProp("active", "true") }
-
-        outText = ""
-        if this.sessions.has(paneId) {
-            sess = this.sessions[paneId]
-            outText = sess.vt.snapshotText()
+    func dispatchAction(action: str) -> bool {
+        this.recordUserActivity("keybind", action, time.nowMs())
+        if action == "tab:new" { this.openNewTab(this.settings.defaultShellId, os.cwd(), false); return true }
+        if action == "tab:reopen" { return this.reopenLastClosed() }
+        if action == "pane:splitRight" { this.splitActive(SplitAxis.Horizontal, this.settings.defaultShellId, os.cwd(), false); return true }
+        if action == "pane:splitDown" { this.splitActive(SplitAxis.Vertical, this.settings.defaultShellId, os.cwd(), false); return true }
+        if action == "pane:close" { return this.closePane(this.workspace.activePaneId()) }
+        if action == "pane:zoom" { this.workspace.toggleZoomActivePane(); return true }
+        if action == "palette:toggle" { this.paletteOpen = !this.paletteOpen; return true }
+        if action == "history:toggle" { this.historyOpen = !this.historyOpen; return true }
+        if action == "settings:toggle" { this.settingsOpen = !this.settingsOpen; return true }
+        if action == "search:toggle" { this.searchOpen = !this.searchOpen; return true }
+        if action == "search:next" { return this.navigateSearch(1) >= 0 }
+        if action == "search:prev" { return this.navigateSearch(-1) >= 0 }
+        if action == "search:toggleCase" {
+            this.searchCaseSensitive = !this.searchCaseSensitive
+            if this.searchQuery != "" { _ = this.searchActivePaneWithOptions(this.searchQuery, this.searchCaseSensitive, this.searchRegex) }
+            return true
         }
-
-        termBody = UiNode("term-out-" + paneId, NodeKind.Terminal)
-        termBody.setProp("class", "upterm-screen upkit-mono")
-        termBody.setText(outText)
-        paneNode.addChild(termBody)
-
-        if outText.trim() == "" {
-            hint = uiRow("pane-empty-" + paneId, 8)
-            hint.setProp("class", "upterm-pane-empty-hint")
-            hint.addChild(uiText("pane-empty-txt-" + paneId, "Ready — Split: Mod+D · Find: Mod+F · Agent: Mod+Shift+A · Zoom: Mod+/-/0", "secondary"))
-            paneNode.addChild(hint)
+        if action == "search:toggleRegex" {
+            this.searchRegex = !this.searchRegex
+            if this.searchQuery != "" { _ = this.searchActivePaneWithOptions(this.searchQuery, this.searchCaseSensitive, this.searchRegex) }
+            return true
         }
-
-        # Render inline images, audio players, video players, and YouTube embed cards
-        mItems = this.media.itemsForPane(paneId)
-        for i in range(len(mItems)) {
-            mi = mItems[i]
-            if mi.kind == MediaKind.Image {
-                paneNode.addChild(uiImageView(mi.id, mi.src, mi.title, 440, 260, "lightbox:open:" + mi.id))
-            } else if mi.kind == MediaKind.Audio {
-                paneNode.addChild(uiAudioPlayer(mi.id, mi.src, mi.title, mi.durationSec, mi.mimeType))
-            } else if mi.kind == MediaKind.Video {
-                paneNode.addChild(uiVideoPlayer(mi.id, mi.src, mi.title, mi.poster, mi.mimeType, "lightbox:open:" + mi.id))
-            } else if mi.kind == MediaKind.Embed {
-                card = uiRow(mi.id, 8)
-                card.setProp("class", "upkit-media-card upterm-embed-card")
-                card.onEvent("click", "lightbox:open:" + mi.id)
-                card.addChild(uiIcon(mi.id + "-ic", "ri-youtube-line", 18))
-                card.addChild(uiText(mi.id + "-title", mi.title, "primary"))
-                card.addChild(uiBadge(mi.id + "-prov", mi.provider))
-                paneNode.addChild(card)
-            }
-        }
-        return paneNode
-    }
-
-    func buildSplitNode(node: SplitNode, activePaneId: str) -> UiNode {
-        if node.isLeaf {
-            return this.buildPaneNode(node.paneId, activePaneId)
-        }
-        leftUi = uiBox("empty-l-" + node.id)
-        rightUi = uiBox("empty-r-" + node.id)
-        if !isNil(node.first) { leftUi = this.buildSplitNode(expect(node.first, "first"), activePaneId) }
-        if !isNil(node.second) { rightUi = this.buildSplitNode(expect(node.second, "second"), activePaneId) }
-        return uiSplitView(node.id, node.axis, node.ratio, leftUi, rightUi)
+        if action == "font:zoomIn" { _ = this.adjustFontSize(1, false, time.nowMs()); return true }
+        if action == "font:zoomOut" { _ = this.adjustFontSize(-1, false, time.nowMs()); return true }
+        if action == "font:zoomReset" { _ = this.adjustFontSize(0, true, time.nowMs()); return true }
+        if action == "bell:dismiss" { this.dismissVisualBell(); return true }
+        if action == "block:copyLast" { return this.copyBlockOutput("") != "" }
+        if action.startsWith("block:copy:") { return this.copyBlockOutput(action.slice(11, len(action))) != "" }
+        if action == "block:diagnoseLast" { return this.analyzeFailedBlock("") != "no-failed-blocks" }
+        if action.startsWith("block:diagnose:") { return this.analyzeFailedBlock(action.slice(15, len(action))) != "no-failed-blocks" }
+        if action == "paste:confirm" { return this.confirmPendingPaste() == "text-pasted" }
+        if action == "paste:cancel" { this.cancelPendingPaste(); return true }
+        if action == "layout:save" { return this.saveWorkspaceLayout("") }
+        if action == "layout:restore" { return this.restoreWorkspaceLayoutFromFile("", false) > 0 }
+        if action.startsWith("agent:approveCmd:") { return this.handleAgentAtCommand("approve-cmd " + action.slice(17, len(action)), true).startsWith("agent:approved-cmd:") }
+        if action.startsWith("agent:denyCmd:") { return this.handleAgentAtCommand("deny-cmd " + action.slice(14, len(action)), true).startsWith("agent:denied-cmd:") }
+        if action == "agent:toggleSplit" { this.agentSplitOpen = !this.agentSplitOpen; return true }
+        if action.startsWith("settings:tab:") { this.settingsTab = action.slice(13, len(action)); this.settingsOpen = true; return true }
+        if action == "theme:toggleMode" { this.toggleThemeMode(); return true }
+        if action == "broadcast:toggle" { this.workspace.broadcastEnabled = !this.workspace.broadcastEnabled; this.settings.broadcastInput = this.workspace.broadcastEnabled; return true }
+        if action == "lightbox:close" { this.media.lightbox.close(); return true }
+        if action.startsWith("lightbox:open:") { return this.media.openLightbox(action.slice(14, len(action))) }
+        if action == "window:focus" { this.setWindowFocused(true); return true }
+        if action == "window:blur" { this.setWindowFocused(false); return true }
+        if action == "update:later" { this.dismissUpdatePopup(); return true }
+        if action == "update:skip" { _ = this.skipAvailableUpdate(); return true }
+        if action == "update:install" { _ = this.updater.openReleaseUrl(this.updateInfo.releaseUrl); this.dismissUpdatePopup(); return true }
+        return this.dispatchNavigationAction(action)
     }
 
     func buildUiTree() -> UiNode {
         root = uiColumn("upterm-root", 0)
         root.setStyle("height", "100vh")
+        root.addChild(appBuildTopBar(this.workspace, this.shells, this.settings, this.tabBellCounts))
 
-        # Top tab bar: tabs (with unread BEL/completion badges), +, default shell OS icon, and far-right ... menu
-        tabSpecs = List<TabSpec>()
-        for i in range(len(this.workspace.tabs)) {
-            wt = this.workspace.tabs[i]
-            tLabel = wt.title
-            bCnt = this.tabBadgeCount(wt.id)
-            if bCnt > 0 {
-                tLabel = tLabel + " (" + str(bCnt) + ")"
-            }
-            tabSpecs.push(TabSpec(wt.id, tLabel, wt.icon, true))
-        }
-        defProf = this.shells.get(this.settings.defaultShellId)
-        topRow = uiRow("upterm-topbar", 4)
-        topRow.addChild(uiTabBar("upterm-tabs", tabSpecs, this.workspace.activeTabId, "tab:select", "tab:close"))
-        topRow.addChild(uiIconButton("btn-new-tab", "ri-add-line", "New Tab", "tab:new"))
-        topRow.addChild(uiIconButton("btn-default-shell", defProf.icon, "Default Shell", "shell:menu"))
-        topRow.addChild(uiSpacer("top-spacer"))
-        topRow.addChild(uiIconButton("btn-more", "ri-more-fill", "Settings", "settings:toggle"))
-        root.addChild(topRow)
-
-        # Active workspace split panes (or Empty State guidance if no tabs are open)
         tOpt = this.workspace.activeTab()
         if !isNil(tOpt) {
             tab = expect(tOpt, "active tab")
-            if tab.zoomedPaneId != "" {
-                root.addChild(this.buildPaneNode(tab.zoomedPaneId, tab.activePaneId))
-            } else {
-                root.addChild(this.buildSplitNode(tab.rootSplit, tab.activePaneId))
-            }
+            if tab.zoomedPaneId != "" { root.addChild(appBuildPaneNode(tab.zoomedPaneId, tab.activePaneId, this.sessions, this.media)) }
+            else { root.addChild(appBuildSplitNode(tab.rootSplit, tab.activePaneId, this.sessions, this.media)) }
         } else {
-            emptyBox = uiColumn("upterm-empty-state", 10)
-            emptyBox.setProp("class", "upterm-empty-state")
-            emptyBox.addChild(uiHeading("empty-title", 3, "No Active Terminal"))
-            emptyBox.addChild(uiText("empty-desc", "Open a new shell tab, reopen your last closed session, or adjust Settings.", "secondary"))
-            emptyActs = uiRow("empty-actions", 8)
-            emptyActs.addChild(uiButton("empty-new-tab", "New Tab (Mod+T)", "primary", "tab:new"))
-            if len(this.suspended) > 0 {
-                emptyActs.addChild(uiButton("empty-reopen", "Reopen Closed (Mod+Shift+T)", "ghost", "tab:reopen"))
-            }
-            emptyActs.addChild(uiButton("empty-settings", "Settings (Mod+,)", "ghost", "settings:toggle"))
-            emptyBox.addChild(emptyActs)
-            root.addChild(emptyBox)
+            root.addChild(appBuildEmptyState(len(this.suspended) > 0))
         }
 
-        # Search Bar Overlay (match counter, Case/Regex toggles, Prev/Next, and explicit Close button)
-        if this.searchOpen {
-            sBar = uiRow("upterm-search-bar", 8)
-            sBar.setProp("class", "upterm-search-bar")
-            sBar.addChild(uiIcon("search-ic", "ri-search-line", 14))
-            sBar.addChild(uiSearchInput("search-input", this.searchQuery, "Find in terminal...", "search:input"))
-            sBar.addChild(uiBadge("search-count", this.searchMatchLabel()))
-            caseVar = "ghost"
-            if this.searchCaseSensitive { caseVar = "primary" }
-            regexVar = "ghost"
-            if this.searchRegex { regexVar = "primary" }
-            sBar.addChild(uiButton("search-case", "Aa", caseVar, "search:toggleCase"))
-            sBar.addChild(uiButton("search-regex", ".*", regexVar, "search:toggleRegex"))
-            sBar.addChild(uiIconButton("search-prev", "ri-arrow-up-s-line", "Previous Match", "search:prev"))
-            sBar.addChild(uiIconButton("search-next", "ri-arrow-down-s-line", "Next Match", "search:next"))
-            sBar.addChild(uiIconButton("search-close", "ri-close-line", "Close Search", "search:toggle"))
-            root.addChild(sBar)
-        }
+        if this.searchOpen { root.addChild(appBuildSearchBar(this.searchQuery, this.searchMatchLabel(), this.searchCaseSensitive, this.searchRegex)) }
+        if this.historyOpen { root.addChild(appBuildHistoryOverlay(this.historyQuery, this.history.fuzzySearchCommands(this.historyQuery, 8))) }
+        if this.pendingPasteText != "" { root.addChild(appBuildPasteWarningOverlay(this.pendingPasteWarning, this.pendingPasteText)) }
+        if this.agentSplitOpen || this.agent.operating { root.addChild(appBuildAgentSplit(this.agent.selectedModelId, this.agent.approvalGate.pendingRequests())) }
 
-        # Full-Width Bottom Split Agent View (replaces bottom-right floating panel)
-        if this.agentSplitOpen || this.agent.operating {
-            agSplit = uiColumn("upterm-agent-split", 8)
-            agSplit.setProp("class", "upterm-agent-split")
-            agHdr = uiRow("agent-split-hdr", 8)
-            agHdr.addChild(uiIcon("agent-split-ic", "ri-sparkling-line", 14))
-            agHdr.addChild(uiHeading("agent-split-title", 3, "Agent"))
-            agHdr.addChild(uiBadge("agent-split-model", this.agent.selectedModelId))
-            agHdr.addChild(uiSpacer("agent-split-spacer"))
-            agHdr.addChild(uiIconButton("agent-split-close", "ri-close-line", "Close Agent Split", "agent:toggleSplit"))
-            agSplit.addChild(agHdr)
-            agSplit.addChild(uiTextInput("agent-split-input", "", "Ask Agent or run guarded shell actions...", "agent:prompt"))
-            root.addChild(agSplit)
-        }
-
-        # Bottom Real-Time Telemetry Status Bar (CPU sparkline, MEM range, BAT gauge, Agent status)
-        if this.settings.showStatusBar {
-            sBar = uiRow("upterm-telemetry-bar", 8)
-            sBar.setProp("class", "upterm-telemetry-bar")
-            sBar.addChild(uiBadge("sb-theme", this.settings.themeId))
-            sBar.addChild(uiSpacer("sb-spacer"))
-            sBar.addChild(uiBadge("sb-cpu", "CPU"))
-            sBar.addChild(uiBadge("sb-mem", "MEM"))
-            sBar.addChild(uiBadge("sb-bat", "BAT"))
-            sBar.addChild(uiIconButton("sb-agent-btn", "ri-sparkling-line", "Agent Status", "agent:toggleSplit"))
-            root.addChild(sBar)
-        }
-
-        # Dedicated Tabbed Settings Window (NOT a side drawer; Theme Dropdown + Slider & Numeric Inputs)
-        if this.settingsOpen {
-            sWin = uiColumn("settings-window", 12)
-            sWin.setProp("class", "upterm-settings-window")
-            sWin.setAria("role", "dialog")
-            sWin.setAria("aria-label", "Settings")
-            sHdr = uiRow("settings-win-hdr", 8)
-            sHdr.addChild(uiHeading("set-h", 3, "Settings"))
-            sHdr.addChild(uiSpacer("set-hdr-sp"))
-            sHdr.addChild(uiIconButton("set-close", "ri-close-line", "Close Settings", "settings:toggle"))
-            sWin.addChild(sHdr)
-            sTabs = uiRow("settings-win-tabs", 4)
-            sTabs.addChild(uiButton("set-tab-general", "General", "ghost", "settings:tab:general"))
-            sTabs.addChild(uiButton("set-tab-appearance", "Appearance", "ghost", "settings:tab:appearance"))
-            sTabs.addChild(uiButton("set-tab-typography", "Typography", "ghost", "settings:tab:typography"))
-            sTabs.addChild(uiButton("set-tab-layout", "Layout", "ghost", "settings:tab:layout"))
-            sTabs.addChild(uiButton("set-tab-agent", "Agent", "ghost", "settings:tab:agent"))
-            sWin.addChild(sTabs)
-            sBody = uiColumn("settings-body", 10)
-            sBody.addChild(uiSelect("set-theme", this.settings.themeId, this.themes.listIds(), "settings:theme"))
-            sBody.addChild(uiSelect("set-font-family", this.settings.fontFamily, ["Menlo", "MesloLGS NF", "SF Mono", "JetBrains Mono", "Fira Code", "Hack", "Roboto Mono", "Monaco"], "settings:fontFamily"))
-            fsRow = uiRow("set-font-row", 8)
-            fsRow.addChild(uiSlider("set-font", 9.0, 36.0, float(this.settings.fontSize), 1.0, "settings:fontSize"))
-            fsRow.addChild(uiTextInput("set-font-num", str(this.settings.fontSize), "14", "settings:fontSizeNum"))
-            sBody.addChild(fsRow)
-            opRow = uiRow("set-opacity-row", 8)
-            opRow.addChild(uiSlider("set-opacity", 40.0, 100.0, this.settings.opacity * 100.0, 1.0, "settings:opacity"))
-            opRow.addChild(uiTextInput("set-opacity-num", str(int(this.settings.opacity * 100.0 + 0.5)), "100", "settings:opacityNum"))
-            sBody.addChild(opRow)
-            sBody.addChild(uiSelect("set-bell-mode", this.settings.bellMode, ["off", "subtle", "flash"], "settings:bellMode"))
-            sBody.addChild(uiToggle("set-media", "Inline Media", this.settings.enableInlineMedia, "settings:media"))
-            sBody.addChild(uiToggle("set-ext", "JS Extensions", this.settings.enableJsExtensions, "settings:ext"))
-            sBody.addChild(uiToggle("set-auto-update", "Check Updates on Startup", this.settings.autoCheckUpdates, "settings:autoUpdate"))
-            sBody.addChild(uiToggle("set-notify", "Notify When Unfocused", this.settings.notifyOnComplete, "settings:notify"))
-            sBody.addChild(uiToggle("set-notify-sound", "Notification Sound", this.settings.notifySound, "settings:notifySound"))
-            sWin.addChild(sBody)
-            root.addChild(sWin)
-        }
-
-        # Startup Auto-Update Popup Notification (flat monochrome)
-        if this.updatePopupOpen && this.updateInfo.updateAvailable {
-            uModal = uiColumn("upterm-update-popup", 10)
-            uModal.setProp("class", "upterm-update-popup")
-            uModal.setAria("role", "dialog")
-            uModal.setAria("aria-label", "upterm Update Available")
-            uHdr = uiRow("upterm-update-hdr", 8)
-            uHdr.addChild(uiHeading("upterm-update-title", 3, "Update Available"))
-            uHdr.addChild(uiBadge("upterm-update-ver", "v" + this.updateInfo.currentVersion + " -> v" + this.updateInfo.latestVersion))
-            uModal.addChild(uHdr)
-            notesTxt = this.updateInfo.shortNotes(220)
-            if notesTxt == "" { notesTxt = "A newer release of upterm is available to download." }
-            uModal.addChild(uiText("upterm-update-notes", notesTxt, "secondary"))
-            uBtns = uiRow("upterm-update-actions", 8)
-            uBtns.addChild(uiButton("upterm-update-now", "Update Now", "primary", "update:install"))
-            uBtns.addChild(uiButton("upterm-update-later", "Later", "ghost", "update:later"))
-            uBtns.addChild(uiButton("upterm-update-skip", "Skip Version", "ghost", "update:skip"))
-            uModal.addChild(uBtns)
-            root.addChild(uModal)
-        }
-
-        # Command Palette
-        if this.paletteOpen {
-            items = [
-                PaletteItem("tab-new", "New Terminal Tab", this.driver.shortcuts.displayChord("Mod+T"), "ri-add-line", "Tabs"),
-                PaletteItem("tab-reopen", "Reopen Closed Tab or Pane", this.driver.shortcuts.displayChord("Mod+Shift+T"), "ri-arrow-go-back-line", "Tabs"),
-                PaletteItem("split-r", "Split Pane Right", this.driver.shortcuts.displayChord("Mod+D"), "ri-layout-column-line", "Panes"),
-                PaletteItem("split-d", "Split Pane Down", this.driver.shortcuts.displayChord("Mod+Shift+D"), "ri-layout-row-line", "Panes"),
-                PaletteItem("theme-tgl", "Toggle Light / Dark Theme", this.driver.shortcuts.displayChord("Mod+Shift+L"), "ri-contrast-2-line", "Appearance"),
-                PaletteItem("bcast", "Toggle Broadcast Input", this.driver.shortcuts.displayChord("Mod+Shift+B"), "ri-broadcast-line", "Panes"),
-                PaletteItem("settings", "Open Settings", this.driver.shortcuts.displayChord("Mod+,"), "ri-settings-3-line", "App")
-            ]
-            root.addChild(uiCommandPalette("upterm-palette", true, this.paletteQuery, items, "palette:run"))
-        }
-
-        # Inline Media Click-to-Zoom Lightbox
+        if this.settings.showStatusBar { root.addChild(appBuildTelemetryBar(this.settings.themeId)) }
+        if this.settingsOpen { root.addChild(appBuildSettingsWindow(this.settings, this.themes)) }
+        if this.updatePopupOpen && this.updateInfo.updateAvailable { root.addChild(appBuildUpdatePopup(this.updateInfo)) }
+        if this.paletteOpen { root.addChild(appBuildPaletteOverlay(this.driver.shortcuts, this.paletteQuery)) }
         lb = this.media.lightbox
-        if lb.open {
-            root.addChild(uiMediaLightbox("upterm-lightbox", true, lb.mediaKind, lb.src, lb.caption, lb.zoomPct, "lightbox:close"))
-        }
-
-        # Visual Bell Feedback Overlay (off / subtle / flash)
-        if this.visualBellActive && this.settings.bellMode != "off" {
-            vBell = uiBox("upterm-visual-bell")
-            vBell.setProp("class", "upterm-visual-bell upterm-bell-" + this.visualBellKind)
-            vBell.setAria("role", "status")
-            vBell.setAria("aria-live", "polite")
-            vBell.setAria("aria-label", "Terminal Bell")
-            root.addChild(vBell)
-        }
-
-        # Real-Time Zoom / Status Toast
-        if this.toastMessage != "" {
-            toast = uiRow("upterm-toast", 6)
-            toast.setProp("class", "upterm-toast upterm-toast-" + this.toastKind)
-            toast.setAria("role", "status")
-            toast.setAria("aria-live", "polite")
-            toast.addChild(uiText("upterm-toast-text", this.toastMessage, "primary"))
-            root.addChild(toast)
-        }
-
-        # Blue translucent pulsing gradient border while local LLM agent operates the terminal
-        if this.agent.operating {
-            aura = uiBox("upterm-agent-aura")
-            aura.setProp("class", "upterm-agent-aura")
-            aura.setAria("role", "status")
-            aura.setAria("aria-label", "Local LLM Agent Operating Terminal")
-            root.addChild(aura)
-        }
-
+        if lb.open { root.addChild(uiMediaLightbox("upterm-lightbox", true, lb.mediaKind, lb.src, lb.caption, lb.zoomPct, "lightbox:close")) }
+        if this.visualBellActive && this.settings.bellMode != "off" { root.addChild(appBuildVisualBellOverlay(this.visualBellKind)) }
+        if this.toastMessage != "" { root.addChild(appBuildToastOverlay(this.toastMessage, this.toastKind)) }
+        if this.agent.operating { root.addChild(appBuildAgentAura()) }
         return root
     }
 
     func renderHtml() -> str {
         this.driver.setTheme(this.settings.themeId)
-        tree = this.buildUiTree()
-        this.driver.mount(tree)
+        this.driver.mount(this.buildUiTree())
         return this.driver.renderHtml("upterm")
     }
 
     func shutdown() -> nil {
         this.purgeAllSuspended()
         pids = this.sessions.keys()
-        for i in range(len(pids)) {
-            this.sessions[pids[i]].close(this.host)
-        }
+        for i in range(len(pids)) { this.sessions[pids[i]].close(this.host) }
         this.sessions.clear()
         this.sessionMemories.clear()
         this.extensions.shutdown()
