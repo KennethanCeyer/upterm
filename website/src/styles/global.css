@@ -4578,3 +4578,183 @@ html[data-theme="dark"] .hero-mac-viewport {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
+
+/* TerminalSimulator: Search Bar, Visual Bell, Zoom Toast, Empty Hint & Mobile Touch Keys */
+.ut-pane:focus-within {
+  outline: 1px solid var(--ut-focus, var(--border-focus));
+  outline-offset: -1px;
+}
+
+.ut-empty-hint {
+  color: var(--ut-muted, var(--text-secondary));
+  font-size: 12px;
+  padding: 6px 0 10px 0;
+  opacity: 0.78;
+}
+
+.ut-find-bar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: min(370px, calc(100% - 20px));
+  max-width: calc(100% - 20px);
+  padding: 5px 8px;
+  border-radius: 7px;
+  background-color: var(--ut-chrome, var(--bg-subtle));
+  border: 1px solid var(--ut-focus, var(--border-focus));
+  color: var(--ut-fg, var(--text-primary));
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.ut-find-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.ut-find-count {
+  font-size: 11px;
+  color: var(--ut-muted, var(--text-secondary));
+  white-space: nowrap;
+}
+
+.ut-find-count.is-error {
+  color: #ef4444;
+}
+
+.ut-find-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--ut-border, var(--border-subtle));
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ut-muted, var(--text-secondary));
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ut-find-opt.is-active,
+.ut-find-opt:hover {
+  background-color: var(--ut-hover, var(--bg-elevated));
+  border-color: var(--ut-focus, var(--border-focus));
+  color: var(--ut-fg, var(--text-primary));
+}
+
+@keyframes ut-bell-subtle {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes ut-bell-flash {
+  0% { opacity: 0; }
+  22% { opacity: 0.22; }
+  100% { opacity: 0; }
+}
+
+.ut-bell-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 22;
+}
+
+.ut-bell-overlay.is-subtle {
+  border: 2px solid var(--accent, #6eb8ff);
+  background: rgba(110, 184, 255, 0.08);
+  animation: ut-bell-subtle 300ms ease-out;
+}
+
+.ut-bell-overlay.is-flash {
+  background: var(--ut-fg, #f4f4f5);
+  animation: ut-bell-flash 300ms ease-out;
+}
+
+.ut-zoom-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 26;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background-color: var(--ut-chrome, var(--bg-elevated));
+  border: 1px solid var(--ut-focus, var(--border-focus));
+  color: var(--ut-fg, var(--text-primary));
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ut-mobile-keys {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--ut-border, var(--border-subtle));
+  background-color: var(--ut-chrome, var(--bg-subtle));
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ut-mkey {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid var(--ut-border, var(--border-subtle));
+  background-color: transparent;
+  color: var(--ut-fg, var(--text-primary));
+  font-family: var(--font-mono);
+  font-size: 12px;
+  flex-shrink: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ut-mkey-run {
+  margin-left: auto;
+  background-color: var(--accent-soft);
+  border-color: var(--border-focus);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .ut-mobile-keys {
+    display: flex;
+  }
+}
+
+@media (max-width: 640px) {
+  .ut-live-input {
+    font-size: 16px;
+    min-height: 28px;
+  }
+  .ut-find-bar {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: calc(100% - 16px);
+  }
+}

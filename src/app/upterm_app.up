@@ -203,9 +203,19 @@ class UptermApp {
     searchOpen: bool
     searchQuery: str
     searchCaseSensitive: bool
+    searchRegex: bool
+    searchError: str
     searchMatchIndex: int
+    searchTotalHits: int
     agentSplitOpen: bool
     agentSplitHeight: int
+    visualBellActive: bool
+    visualBellKind: str
+    visualBellAtMs: int
+    tabBellCounts: Map<str, int>
+    toastMessage: str
+    toastKind: str
+    toastUntilMs: int
 
     func init(nativeHint: str, extensionsDir: str) {
         this.host = NativeHost(nativeHint)
@@ -240,9 +250,19 @@ class UptermApp {
         this.searchOpen = false
         this.searchQuery = ""
         this.searchCaseSensitive = false
+        this.searchRegex = false
+        this.searchError = ""
         this.searchMatchIndex = -1
+        this.searchTotalHits = 0
         this.agentSplitOpen = false
         this.agentSplitHeight = 228
+        this.visualBellActive = false
+        this.visualBellKind = ""
+        this.visualBellAtMs = 0
+        this.tabBellCounts = Map<str, int>()
+        this.toastMessage = ""
+        this.toastKind = ""
+        this.toastUntilMs = 0
 
         this.syncSettingsToServices()
         this.registerDefaultShortcuts()
@@ -312,6 +332,11 @@ class UptermApp {
         s.register("Mod+F", "search:toggle", "Find in Terminal", "terminal")
         s.register("F3", "search:next", "Next Search Match", "terminal")
         s.register("Shift+F3", "search:prev", "Previous Search Match", "terminal")
+        s.register("Mod+Alt+C", "search:toggleCase", "Toggle Search Case Sensitivity", "terminal")
+        s.register("Mod+Alt+R", "search:toggleRegex", "Toggle Search Regex", "terminal")
+        s.register("Mod+=", "font:zoomIn", "Increase Font Size", "terminal")
+        s.register("Mod+-", "font:zoomOut", "Decrease Font Size", "terminal")
+        s.register("Mod+0", "font:zoomReset", "Reset Font Size", "terminal")
         s.register("Mod+Shift+A", "agent:toggleSplit", "Toggle Agent Bottom Split", "global")
         s.register("Mod+Shift+L", "theme:toggleMode", "Toggle Light/Dark Theme", "global")
         s.register("Mod+Shift+B", "broadcast:toggle", "Toggle Broadcast Input", "terminal")
@@ -536,15 +561,118 @@ class UptermApp {
         return sent
     }
 
-    func searchActivePane(query: str, caseSensitive: bool) -> List<SearchHit> {
+    func clearTabBadge(tabId: str) -> nil {
+        if tabId != "" && this.tabBellCounts.has(tabId) {
+            this.tabBellCounts.delete(tabId)
+        }
+    }
+
+    func tabBadgeCount(tabId: str) -> int {
+        if tabId != "" && this.tabBellCounts.has(tabId) {
+            return this.tabBellCounts[tabId]
+        }
+        return 0
+    }
+
+    func totalBellCount() -> int {
+        total = 0
+        ks = this.tabBellCounts.keys()
+        for i in range(len(ks)) {
+            total += this.tabBellCounts[ks[i]]
+        }
+        return total
+    }
+
+    func dismissVisualBell() -> nil {
+        this.visualBellActive = false
+        this.visualBellKind = ""
+    }
+
+    func showToast(msg: str, kind: str, durationMs: int, nowMs: int) -> nil {
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        this.toastMessage = msg
+        this.toastKind = kind
+        this.toastUntilMs = ts + max(400, durationMs)
+    }
+
+    func dismissExpiredToast(nowMs: int) -> bool {
+        if this.toastMessage == "" { return false }
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        if ts >= this.toastUntilMs {
+            this.toastMessage = ""
+            this.toastKind = ""
+            this.toastUntilMs = 0
+            return true
+        }
+        return false
+    }
+
+    func adjustFontSize(delta: int, reset: bool, nowMs: int) -> int {
+        if reset {
+            this.settings.fontSize = 14
+            this.showToast("Font size: 14px (100%)", "zoom", 1400, nowMs)
+            return this.settings.fontSize
+        }
+        this.settings.fontSize = clamp(this.settings.fontSize + delta, 9, 36)
+        pct = int((float(this.settings.fontSize) * 100.0) / 14.0 + 0.5)
+        this.showToast("Font size: " + str(this.settings.fontSize) + "px (" + str(pct) + "%)", "zoom", 1400, nowMs)
+        return this.settings.fontSize
+    }
+
+    func handlePaneBell(paneId: str, count: int, nowMs: int) -> bool {
+        if count <= 0 { return false }
+        mode = this.settings.bellMode
+        if mode == "off" { return false }
+        ts = nowMs
+        if ts <= 0 { ts = time.nowMs() }
+        tabId = this.workspace.findTabIdForPane(paneId)
+        isActiveTab = tabId != "" && tabId == this.workspace.activeTabId
+        if isActiveTab && this.notifier.windowFocused {
+            this.visualBellActive = true
+            this.visualBellKind = mode
+            this.visualBellAtMs = ts
+            return true
+        }
+        if tabId != "" {
+            prev = 0
+            if this.tabBellCounts.has(tabId) { prev = this.tabBellCounts[tabId] }
+            this.tabBellCounts[tabId] = prev + count
+            return true
+        }
+        this.visualBellActive = true
+        this.visualBellKind = mode
+        this.visualBellAtMs = ts
+        return true
+    }
+
+    func searchMatchLabel() -> str {
+        if this.searchError != "" { return this.searchError }
+        if this.searchTotalHits <= 0 || this.searchMatchIndex < 0 { return "0/0" }
+        return str(this.searchMatchIndex + 1) + "/" + str(this.searchTotalHits)
+    }
+
+    func searchActivePaneWithOptions(query: str, caseSensitive: bool, useRegex: bool) -> List<SearchHit> {
         this.searchQuery = query
         this.searchCaseSensitive = caseSensitive
+        this.searchRegex = useRegex
+        this.searchError = ""
         pid = this.workspace.activePaneId()
         if pid == "" || !this.sessions.has(pid) {
             this.searchMatchIndex = -1
+            this.searchTotalHits = 0
             return List<SearchHit>()
         }
-        hits = this.sessions[pid].vt.search(query, caseSensitive)
+        vt = this.sessions[pid].vt
+        if useRegex && query != "" && !vt.validateRegex(query, caseSensitive) {
+            this.searchError = "Invalid regex"
+            this.searchMatchIndex = -1
+            this.searchTotalHits = 0
+            return List<SearchHit>()
+        }
+        hits = vt.searchWithOptions(query, caseSensitive, useRegex)
+        this.searchTotalHits = len(hits)
         if len(hits) == 0 {
             this.searchMatchIndex = -1
         } else if this.searchMatchIndex < 0 || this.searchMatchIndex >= len(hits) {
@@ -553,14 +681,27 @@ class UptermApp {
         return hits
     }
 
+    func searchActivePane(query: str, caseSensitive: bool) -> List<SearchHit> {
+        return this.searchActivePaneWithOptions(query, caseSensitive, this.searchRegex)
+    }
+
     func navigateSearch(delta: int) -> int {
         pid = this.workspace.activePaneId()
         if pid == "" || !this.sessions.has(pid) || this.searchQuery == "" {
             this.searchMatchIndex = -1
+            this.searchTotalHits = 0
             return -1
         }
         sess = this.sessions[pid]
-        hits = sess.vt.search(this.searchQuery, this.searchCaseSensitive)
+        if this.searchRegex && !sess.vt.validateRegex(this.searchQuery, this.searchCaseSensitive) {
+            this.searchError = "Invalid regex"
+            this.searchMatchIndex = -1
+            this.searchTotalHits = 0
+            return -1
+        }
+        this.searchError = ""
+        hits = sess.vt.searchWithOptions(this.searchQuery, this.searchCaseSensitive, this.searchRegex)
+        this.searchTotalHits = len(hits)
         if len(hits) == 0 {
             this.searchMatchIndex = -1
             return -1
@@ -613,7 +754,9 @@ class UptermApp {
     }
 
     func pollAll() -> int {
-        this.sweepExpiredSuspended(time.nowMs())
+        pollNow = time.nowMs()
+        this.sweepExpiredSuspended(pollNow)
+        _ = this.dismissExpiredToast(pollNow)
         pids = this.sessions.keys()
         totalChunks = 0
         for i in range(len(pids)) {
@@ -638,9 +781,20 @@ class UptermApp {
                     this.processExtensionBlocks(pid, len(sess.vt.scrollback) + sess.vt.cursorRow, blocks)
                 }
             }
+            bCount = sess.vt.drainBellCount()
+            if bCount > 0 {
+                _ = this.handlePaneBell(pid, bCount, now)
+            }
             compEvs = sess.drainCompletionEvents()
             for ci in range(len(compEvs)) {
-                _ = this.notifier.notifyTaskCompleted(compEvs[ci], now)
+                ev = compEvs[ci]
+                _ = this.notifier.notifyTaskCompleted(ev, now)
+                ownerTab = this.workspace.findTabIdForPane(pid)
+                if ownerTab != "" && ownerTab != this.workspace.activeTabId {
+                    prev = 0
+                    if this.tabBellCounts.has(ownerTab) { prev = this.tabBellCounts[ownerTab] }
+                    this.tabBellCounts[ownerTab] = prev + 1
+                }
             }
         }
         return totalChunks
@@ -1068,10 +1222,13 @@ class UptermApp {
                 return "osc:font;family;" + fam
             }
             if act == "size" && val != "" {
-                if val == "+" { this.settings.fontSize = clamp(this.settings.fontSize + 1, 9, 36) }
-                else if val == "-" { this.settings.fontSize = clamp(this.settings.fontSize - 1, 9, 36) }
-                else if val == "reset" { this.settings.fontSize = 14 }
-                else { this.settings.fontSize = clamp(val.toInt(), 9, 36) }
+                if val == "+" { _ = this.adjustFontSize(1, false, time.nowMs()) }
+                else if val == "-" { _ = this.adjustFontSize(-1, false, time.nowMs()) }
+                else if val == "reset" { _ = this.adjustFontSize(0, true, time.nowMs()) }
+                else {
+                    this.settings.fontSize = clamp(val.toInt(), 9, 36)
+                    _ = this.adjustFontSize(0, false, time.nowMs())
+                }
                 return "osc:font;size;" + str(this.settings.fontSize)
             }
             if (act == "line-height" || act == "lineheight") && val != "" {
@@ -1113,6 +1270,16 @@ class UptermApp {
                 stVal = "off"
                 if this.settings.showStatusBar { stVal = "on" }
                 return "osc:pref;statusbar;" + stVal
+            }
+            if act == "bell" && val != "" {
+                bm = val.toLower()
+                if bm == "visual" { bm = "subtle" }
+                if bm == "off" || bm == "subtle" || bm == "flash" {
+                    this.settings.bellMode = bm
+                    this.showToast("Visual bell: " + bm, "bell", 1400, time.nowMs())
+                    return "osc:pref;bell;" + bm
+                }
+                return "error:pref-bell-invalid:" + val
             }
             if act == "scrollback" && val != "" {
                 this.settings.scrollbackLines = clamp(val.toInt(), 200, 100000)
@@ -1216,15 +1383,51 @@ class UptermApp {
         if action == "search:prev" {
             return this.navigateSearch(-1) >= 0
         }
+        if action == "search:toggleCase" {
+            this.searchCaseSensitive = !this.searchCaseSensitive
+            if this.searchQuery != "" {
+                _ = this.searchActivePaneWithOptions(this.searchQuery, this.searchCaseSensitive, this.searchRegex)
+            }
+            return true
+        }
+        if action == "search:toggleRegex" {
+            this.searchRegex = !this.searchRegex
+            if this.searchQuery != "" {
+                _ = this.searchActivePaneWithOptions(this.searchQuery, this.searchCaseSensitive, this.searchRegex)
+            }
+            return true
+        }
+        if action == "font:zoomIn" {
+            _ = this.adjustFontSize(1, false, time.nowMs())
+            return true
+        }
+        if action == "font:zoomOut" {
+            _ = this.adjustFontSize(-1, false, time.nowMs())
+            return true
+        }
+        if action == "font:zoomReset" {
+            _ = this.adjustFontSize(0, true, time.nowMs())
+            return true
+        }
+        if action == "bell:dismiss" {
+            this.dismissVisualBell()
+            return true
+        }
         if action == "tab:next" {
-            return this.workspace.cycleTab(1) != ""
+            tid = this.workspace.cycleTab(1)
+            if tid != "" { this.clearTabBadge(tid) }
+            return tid != ""
         }
         if action == "tab:prev" {
-            return this.workspace.cycleTab(-1) != ""
+            tid = this.workspace.cycleTab(-1)
+            if tid != "" { this.clearTabBadge(tid) }
+            return tid != ""
         }
         if action.startsWith("tab:index:") {
             idx = action.slice(10, len(action)).toInt()
-            return this.workspace.selectTabByIndex(idx)
+            ok = this.workspace.selectTabByIndex(idx)
+            if ok { this.clearTabBadge(this.workspace.activeTabId) }
+            return ok
         }
         if action == "scroll:pageUp" || action == "scroll:pageDown" || action == "scroll:bottom" || action == "prompt:prev" || action == "prompt:next" {
             pid = this.workspace.activePaneId()
@@ -1297,7 +1500,9 @@ class UptermApp {
         }
         if action.startsWith("tab:select:") {
             tid = action.slice(11, len(action))
-            return this.workspace.selectTab(tid)
+            ok = this.workspace.selectTab(tid)
+            if ok { this.clearTabBadge(tid) }
+            return ok
         }
         if action.startsWith("tab:close:") {
             tid = action.slice(10, len(action))
@@ -1321,6 +1526,13 @@ class UptermApp {
         termBody.setProp("class", "upterm-screen upkit-mono")
         termBody.setText(outText)
         paneNode.addChild(termBody)
+
+        if outText.trim() == "" {
+            hint = uiRow("pane-empty-" + paneId, 8)
+            hint.setProp("class", "upterm-pane-empty-hint")
+            hint.addChild(uiText("pane-empty-txt-" + paneId, "Ready — Split: Mod+D · Find: Mod+F · Agent: Mod+Shift+A · Zoom: Mod+/-/0", "secondary"))
+            paneNode.addChild(hint)
+        }
 
         # Render inline images, audio players, video players, and YouTube embed cards
         mItems = this.media.itemsForPane(paneId)
@@ -1360,11 +1572,16 @@ class UptermApp {
         root = uiColumn("upterm-root", 0)
         root.setStyle("height", "100vh")
 
-        # Top tab bar: tabs, +, default shell OS icon, and far-right ... menu
+        # Top tab bar: tabs (with unread BEL/completion badges), +, default shell OS icon, and far-right ... menu
         tabSpecs = List<TabSpec>()
         for i in range(len(this.workspace.tabs)) {
             wt = this.workspace.tabs[i]
-            tabSpecs.push(TabSpec(wt.id, wt.title, wt.icon, true))
+            tLabel = wt.title
+            bCnt = this.tabBadgeCount(wt.id)
+            if bCnt > 0 {
+                tLabel = tLabel + " (" + str(bCnt) + ")"
+            }
+            tabSpecs.push(TabSpec(wt.id, tLabel, wt.icon, true))
         }
         defProf = this.shells.get(this.settings.defaultShellId)
         topRow = uiRow("upterm-topbar", 4)
@@ -1375,7 +1592,7 @@ class UptermApp {
         topRow.addChild(uiIconButton("btn-more", "ri-more-fill", "Settings", "settings:toggle"))
         root.addChild(topRow)
 
-        # Active workspace split panes (split managed by keyboard shortcuts)
+        # Active workspace split panes (or Empty State guidance if no tabs are open)
         tOpt = this.workspace.activeTab()
         if !isNil(tOpt) {
             tab = expect(tOpt, "active tab")
@@ -1384,14 +1601,36 @@ class UptermApp {
             } else {
                 root.addChild(this.buildSplitNode(tab.rootSplit, tab.activePaneId))
             }
+        } else {
+            emptyBox = uiColumn("upterm-empty-state", 10)
+            emptyBox.setProp("class", "upterm-empty-state")
+            emptyBox.addChild(uiHeading("empty-title", 3, "No Active Terminal"))
+            emptyBox.addChild(uiText("empty-desc", "Open a new shell tab, reopen your last closed session, or adjust Settings.", "secondary"))
+            emptyActs = uiRow("empty-actions", 8)
+            emptyActs.addChild(uiButton("empty-new-tab", "New Tab (Mod+T)", "primary", "tab:new"))
+            if len(this.suspended) > 0 {
+                emptyActs.addChild(uiButton("empty-reopen", "Reopen Closed (Mod+Shift+T)", "ghost", "tab:reopen"))
+            }
+            emptyActs.addChild(uiButton("empty-settings", "Settings (Mod+,)", "ghost", "settings:toggle"))
+            emptyBox.addChild(emptyActs)
+            root.addChild(emptyBox)
         }
 
-        # Search Bar Overlay (visible caret + explicit Close button)
+        # Search Bar Overlay (match counter, Case/Regex toggles, Prev/Next, and explicit Close button)
         if this.searchOpen {
             sBar = uiRow("upterm-search-bar", 8)
             sBar.setProp("class", "upterm-search-bar")
             sBar.addChild(uiIcon("search-ic", "ri-search-line", 14))
             sBar.addChild(uiSearchInput("search-input", this.searchQuery, "Find in terminal...", "search:input"))
+            sBar.addChild(uiBadge("search-count", this.searchMatchLabel()))
+            caseVar = "ghost"
+            if this.searchCaseSensitive { caseVar = "primary" }
+            regexVar = "ghost"
+            if this.searchRegex { regexVar = "primary" }
+            sBar.addChild(uiButton("search-case", "Aa", caseVar, "search:toggleCase"))
+            sBar.addChild(uiButton("search-regex", ".*", regexVar, "search:toggleRegex"))
+            sBar.addChild(uiIconButton("search-prev", "ri-arrow-up-s-line", "Previous Match", "search:prev"))
+            sBar.addChild(uiIconButton("search-next", "ri-arrow-down-s-line", "Next Match", "search:next"))
             sBar.addChild(uiIconButton("search-close", "ri-close-line", "Close Search", "search:toggle"))
             root.addChild(sBar)
         }
@@ -1453,6 +1692,7 @@ class UptermApp {
             opRow.addChild(uiSlider("set-opacity", 40.0, 100.0, this.settings.opacity * 100.0, 1.0, "settings:opacity"))
             opRow.addChild(uiTextInput("set-opacity-num", str(int(this.settings.opacity * 100.0 + 0.5)), "100", "settings:opacityNum"))
             sBody.addChild(opRow)
+            sBody.addChild(uiSelect("set-bell-mode", this.settings.bellMode, ["off", "subtle", "flash"], "settings:bellMode"))
             sBody.addChild(uiToggle("set-media", "Inline Media", this.settings.enableInlineMedia, "settings:media"))
             sBody.addChild(uiToggle("set-ext", "JS Extensions", this.settings.enableJsExtensions, "settings:ext"))
             sBody.addChild(uiToggle("set-auto-update", "Check Updates on Startup", this.settings.autoCheckUpdates, "settings:autoUpdate"))
@@ -1501,6 +1741,26 @@ class UptermApp {
         lb = this.media.lightbox
         if lb.open {
             root.addChild(uiMediaLightbox("upterm-lightbox", true, lb.mediaKind, lb.src, lb.caption, lb.zoomPct, "lightbox:close"))
+        }
+
+        # Visual Bell Feedback Overlay (off / subtle / flash)
+        if this.visualBellActive && this.settings.bellMode != "off" {
+            vBell = uiBox("upterm-visual-bell")
+            vBell.setProp("class", "upterm-visual-bell upterm-bell-" + this.visualBellKind)
+            vBell.setAria("role", "status")
+            vBell.setAria("aria-live", "polite")
+            vBell.setAria("aria-label", "Terminal Bell")
+            root.addChild(vBell)
+        }
+
+        # Real-Time Zoom / Status Toast
+        if this.toastMessage != "" {
+            toast = uiRow("upterm-toast", 6)
+            toast.setProp("class", "upterm-toast upterm-toast-" + this.toastKind)
+            toast.setAria("role", "status")
+            toast.setAria("aria-live", "polite")
+            toast.addChild(uiText("upterm-toast-text", this.toastMessage, "primary"))
+            root.addChild(toast)
         }
 
         # Blue translucent pulsing gradient border while local LLM agent operates the terminal

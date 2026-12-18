@@ -8,6 +8,7 @@ import UptermApp from src.app.upterm_app
 import buildDesktopHtml from src.app.desktop_ui
 import UptermSettings from src.config.settings
 import ThemeRegistry from upkit.theme.tokens
+import Rect, SplitAxis from upkit.core.layout
 
 test "desktop UI enforces minimal Windows Terminal chrome and App Icon setting" {
     app = UptermApp("", "extensions")
@@ -172,6 +173,123 @@ test "desktop UI wires interactive search, clickable hyperlinks, and ergonomic k
     assertEq(len(app.searchActivePane("nonexistent-token-xyz", true)), 0)
     assertEq(app.searchMatchIndex, -1)
     assertFalse(app.dispatchAction("search:next"))
+
+    app.shutdown()
+}
+
+test "visual bell, background tab badges, regex/case search, font zoom toast, empty state, and split 0-width defense" {
+    app = UptermApp("", "extensions")
+    doc = buildDesktopHtml(app.themes, app.shells, "mono-dark", "upx-sandbox")
+    assertTrue(doc.contains("id=\"btnSearchCase\"") && doc.contains("id=\"btnSearchRegex\""))
+    assertTrue(doc.contains("id=\"bellModeSelect\"") && doc.contains("id=\"bellOverlay\"") && doc.contains("id=\"zoomToast\""))
+    assertTrue(doc.contains("tab-bell-badge") && doc.contains("pane-empty-hint"))
+    assertTrue(doc.contains("triggerVisualBell") && doc.contains("showToast") && doc.contains("Ctrl+= / - / 0"))
+    assertFalse(doc.contains("box-shadow"))
+
+    # Empty workspace renders clean Empty State guidance when no tabs are open
+    emptyHtml = app.renderHtml()
+    assertTrue(emptyHtml.contains("upterm-empty-state") && emptyHtml.contains("No Active Terminal"))
+
+    # Create two tabs; Tab 1 is background, Tab 2 is active
+    t1 = app.openNewTab(app.settings.defaultShellId, file.tempDir(), false)
+    p1 = app.workspace.activePaneId()
+    t2 = app.openNewTab(app.settings.defaultShellId, file.tempDir(), false)
+    p2 = app.workspace.activePaneId()
+    assertEq(app.workspace.activeTabId, t2)
+
+    # Empty pane displays non-intrusive shortcut hint
+    hintHtml = app.renderHtml()
+    assertTrue(hintHtml.contains("upterm-pane-empty-hint"))
+
+    # Bell mode transitions: subtle -> flash -> off -> subtle
+    assertEq(app.applyShellControl("pref", "bell flash"), "osc:pref;bell;flash")
+    assertEq(app.settings.bellMode, "flash")
+    assertTrue(app.applyShellControl("pref", "bell bogus").startsWith("error:pref-bell-invalid"))
+    app.setWindowFocused(true)
+    assertTrue(app.handlePaneBell(p2, 1, 1000))
+    assertTrue(app.visualBellActive && app.visualBellKind == "flash")
+    assertTrue(app.renderHtml().contains("upterm-visual-bell"))
+    assertTrue(app.dispatchAction("bell:dismiss"))
+    assertFalse(app.visualBellActive)
+
+    # Background tab BEL increments badge count and renders badge on tab; switching clears badge
+    assertTrue(app.handlePaneBell(p1, 2, 1100))
+    assertEq(app.tabBadgeCount(t1), 2)
+    assertEq(app.totalBellCount(), 2)
+    assertTrue(app.renderHtml().contains("(2)"))
+    assertTrue(app.dispatchAction("tab:select:" + t1))
+    assertEq(app.tabBadgeCount(t1), 0)
+    assertEq(app.totalBellCount(), 0)
+
+    # Bell off suppresses both visual flash and badge
+    assertEq(app.applyShellControl("pref", "bell off"), "osc:pref;bell;off")
+    assertFalse(app.handlePaneBell(p2, 1, 1200))
+    assertEq(app.tabBadgeCount(t2), 0)
+    assertEq(app.applyShellControl("pref", "bell subtle"), "osc:pref;bell;subtle")
+
+    # Search with match counter (1/3 -> 2/3), Case toggle, Regex toggle, and invalid regex defense
+    app.sessions[p1].vt.feed("Build WARN-10 and warn-20 and WARN-30\r\n")
+    app.searchOpen = true
+    hits = app.searchActivePaneWithOptions("warn-\\d+", false, true)
+    assertEq(len(hits), 3)
+    assertEq(app.searchMatchLabel(), "1/3")
+    assertTrue(app.dispatchAction("search:next"))
+    assertEq(app.searchMatchLabel(), "2/3")
+    assertTrue(app.dispatchAction("search:toggleCase"))
+    assertEq(app.searchMatchLabel(), "1/1")
+    assertTrue(app.dispatchAction("search:toggleRegex"))
+    assertEq(app.searchMatchLabel(), "0/0")
+    assertTrue(app.dispatchAction("search:toggleRegex"))
+    _ = app.searchActivePaneWithOptions("[broken", false, true)
+    assertEq(app.searchMatchLabel(), "Invalid regex")
+    assertFalse(app.dispatchAction("search:next"))
+    sHtml = app.renderHtml()
+    assertTrue(sHtml.contains("search-count") && sHtml.contains("search-case") && sHtml.contains("search-regex"))
+
+    # Real-time font size zoom (+/-/0) and toast lifecycle
+    assertEq(app.settings.fontSize, 14)
+    assertTrue(app.dispatchAction("font:zoomIn"))
+    assertEq(app.settings.fontSize, 15)
+    assertTrue(app.toastMessage.contains("15px"))
+    assertTrue(app.renderHtml().contains("upterm-toast"))
+    assertTrue(app.dispatchAction("font:zoomOut"))
+    assertEq(app.settings.fontSize, 14)
+    assertTrue(app.dispatchAction("font:zoomIn"))
+    assertTrue(app.dispatchAction("font:zoomReset"))
+    assertEq(app.settings.fontSize, 14)
+    assertTrue(app.toastMessage.contains("100%"))
+    assertTrue(app.dismissExpiredToast(app.toastUntilMs + 10))
+    assertEq(app.toastMessage, "")
+
+    # Split resize 0-width defense & NaN/extreme ratio protection
+    _ = app.splitActive(SplitAxis.Horizontal, app.settings.defaultShellId, file.tempDir(), false)
+    _ = app.splitActive(SplitAxis.Vertical, app.settings.defaultShellId, file.tempDir(), false)
+    assertEq(len(app.workspace.computeActiveLayout(Rect(0.0, 0.0, 0.0, 0.0))), 0)
+    tinyBoxes = app.workspace.computeActiveLayout(Rect(0.0, 0.0, 3.0, 3.0))
+    assertTrue(len(tinyBoxes) == 3)
+    for i in range(len(tinyBoxes)) {
+        assertTrue(tinyBoxes[i].rect.width >= 1.0 && tinyBoxes[i].rect.height >= 1.0)
+    }
+    rootBranchId = expect(app.workspace.activeTab(), "tab").rootSplit.id
+    assertTrue(app.workspace.resizeBranch(rootBranchId, -5.0))
+    assertTrue(app.workspace.resizeBranch(rootBranchId, 99.0))
+    assertFalse(app.workspace.resizeBranch("", 0.5))
+    nanVal = 0.0 / 0.0
+    assertFalse(app.workspace.resizeBranch(rootBranchId, nanVal))
+
+    # Rapid tab close / reopen boundary transitions
+    t3 = app.openNewTab(app.settings.defaultShellId, file.tempDir(), false)
+    assertTrue(app.closeTabAt(t3, 2000))
+    assertTrue(app.closeTabAt(t2, 2010))
+    assertTrue(app.closeTabAt(t1, 2020))
+    assertEq(len(app.workspace.tabs), 0)
+    assertTrue(app.renderHtml().contains("empty-reopen"))
+    assertTrue(app.reopenLastClosedAt(2050))
+    assertTrue(app.reopenLastClosedAt(2060))
+    assertTrue(app.reopenLastClosedAt(2070))
+    assertEq(len(app.workspace.tabs), 3)
+    assertFalse(app.reopenLastClosedAt(2080))
+    assertEq(len(app.driver.auditDesignCompliance()), 0)
 
     app.shutdown()
 }

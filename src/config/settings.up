@@ -51,7 +51,7 @@ class UptermSettings {
         this.opacity = 1.0
         this.paddingPx = 10
         this.showStatusBar = true
-        this.bellMode = "visual"
+        this.bellMode = "subtle"
         this.broadcastInput = false
         this.enableInlineMedia = true
         this.enableJsExtensions = true
@@ -80,6 +80,11 @@ class UptermSettings {
         this.scrollbackLines = clamp(this.scrollbackLines, 200, 100000)
         this.opacity = clamp(this.opacity, 0.4, 1.0)
         this.paddingPx = clamp(this.paddingPx, 4, 28)
+        bm = this.bellMode.trim().toLower()
+        if bm == "visual" { bm = "subtle" }
+        else if bm == "none" || bm == "silent" { bm = "off" }
+        if bm != "off" && bm != "subtle" && bm != "flash" { bm = "subtle" }
+        this.bellMode = bm
         if this.jsEnginePreference != "auto" && this.jsEnginePreference != "jsc" && this.jsEnginePreference != "v8" {
             this.jsEnginePreference = "auto"
         }

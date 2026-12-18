@@ -124,10 +124,24 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
 .slider-num-row input[type="range"] { flex: 1; height: 1px; accent-color: var(--text-primary); }
 .slider-num-row input[type="number"] { width: 72px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 4px 8px; font-size: 12px; font-family: var(--font-mono); outline: none; caret-color: var(--text-primary); }
 .slider-num-row input[type="number"]:focus { border-color: var(--border-focus); }
-.search-bar { position: fixed; top: 46px; right: 16px; width: 380px; height: 36px; padding: 0 8px 0 10px; background: var(--bg-subtle); border: 1px solid var(--border-focus); border-radius: 8px; display: none; align-items: center; gap: 6px; z-index: 880; }
+.search-bar { position: fixed; top: 46px; right: 16px; width: min(460px, calc(100vw - 32px)); height: 36px; padding: 0 8px 0 10px; background: var(--bg-subtle); border: 1px solid var(--border-focus); border-radius: 8px; display: none; align-items: center; gap: 5px; z-index: 880; }
 .search-bar.open { display: flex; }
-.search-bar input { flex: 1; background: transparent; border: none; color: var(--text-primary); font-family: var(--font-sans); font-size: 12px; outline: none; caret-color: var(--text-primary); }
-.search-count { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }
+.search-bar input { flex: 1; min-width: 0; background: transparent; border: none; color: var(--text-primary); font-family: var(--font-sans); font-size: 12px; outline: none; caret-color: var(--text-primary); }
+.search-count { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+.search-count.is-error { color: #EF4444; }
+.search-opt-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 22px; padding: 0 5px; border: 1px solid var(--border-subtle); border-radius: 4px; background: transparent; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; cursor: pointer; }
+.search-opt-btn:hover { background: var(--bg-elevated); color: var(--text-primary); }
+.search-opt-btn.active { background: var(--bg-active); border-color: var(--border-focus); color: var(--text-primary); }
+.tab-bell-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--text-primary); color: var(--bg-canvas); font-family: var(--font-mono); font-size: 10px; font-weight: 600; line-height: 1; }
+.pane-empty-hint { padding: 10px 14px; font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); opacity: 0.72; user-select: none; }
+.pane-empty-hint.hidden { display: none; }
+.zoom-toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px; background: var(--bg-elevated); border: 1px solid var(--border-focus); color: var(--text-primary); font-family: var(--font-mono); font-size: 12px; z-index: 9600; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; }
+.zoom-toast.open { opacity: 1; }
+@keyframes upterm-bell-subtle { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes upterm-bell-flash { 0% { opacity: 0; } 20% { opacity: 0.24; } 100% { opacity: 0; } }
+.bell-overlay { position: fixed; inset: 36px 0 26px 0; pointer-events: none; z-index: 9400; opacity: 0; }
+.bell-overlay.subtle { border: 1px solid var(--border-focus); background: rgba(110, 184, 255, 0.06); animation: upterm-bell-subtle 260ms ease-out; }
+.bell-overlay.flash { background: var(--text-primary); animation: upterm-bell-flash 260ms ease-out; }
 .agent-split { height: 228px; min-height: 150px; background: var(--bg-subtle); border-top: 1px solid var(--border-subtle); display: none; flex-direction: column; }
 .agent-split.open { display: flex; }
 .agent-split-hdr { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
@@ -219,14 +233,18 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
     </div>
   </div>
 </div>
-<div class="search-bar" id="searchBar" role="search">
+<div class="search-bar" id="searchBar" role="search" aria-label="Find in terminal">
   <i class="ri-search-line" style="color:var(--text-secondary);"></i>
-  <input type="text" id="searchInput" placeholder="Find in terminal..." />
-  <span class="search-count" id="searchCount">0/0</span>
-  <button class="tb-btn" id="btnPrevSearch" title="Previous Match"><i class="ri-arrow-up-s-line"></i></button>
-  <button class="tb-btn" id="btnNextSearch" title="Next Match"><i class="ri-arrow-down-s-line"></i></button>
+  <input type="text" id="searchInput" placeholder="Find in terminal..." aria-label="Search query" />
+  <span class="search-count" id="searchCount" aria-live="polite">0/0</span>
+  <button class="search-opt-btn" id="btnSearchCase" title="Match Case (Alt+C)" aria-pressed="false">Aa</button>
+  <button class="search-opt-btn" id="btnSearchRegex" title="Use Regular Expression (Alt+R)" aria-pressed="false">.*</button>
+  <button class="tb-btn" id="btnPrevSearch" title="Previous Match (Shift+F3)"><i class="ri-arrow-up-s-line"></i></button>
+  <button class="tb-btn" id="btnNextSearch" title="Next Match (F3)"><i class="ri-arrow-down-s-line"></i></button>
   <button class="tb-btn" id="btnCloseSearch" title="Close Search (Esc)"><i class="ri-close-line"></i></button>
 </div>
+<div class="bell-overlay" id="bellOverlay" aria-hidden="true"></div>
+<div class="zoom-toast" id="zoomToast" role="status" aria-live="polite"></div>
 <div class="ctx-menu" id="shellContextMenu" role="menu"></div>
 <div class="settings-backdrop" id="drawer">
   <div class="settings-window" role="dialog" aria-label="Settings">
@@ -292,6 +310,7 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
         </div>
         <div class="drawer-sec">
           <span class="drawer-lbl">Updates &amp; Notifications</span>
+          <label class="chk-row"><span>Visual Bell Mode</span><select class="ctrl" id="bellModeSelect" style="width:128px;margin-top:0;"><option value="off">Off</option><option value="subtle" selected>Subtle</option><option value="flash">Flash</option></select></label>
           <label class="chk-row"><span>Check updates on startup</span><input type="checkbox" id="chkAutoUpdate" checked /></label>
           <label class="chk-row"><span>Notify when unfocused</span><input type="checkbox" id="chkNotifyComplete" checked /></label>
           <label class="chk-row"><span>Play notification sound</span><input type="checkbox" id="chkNotifySound" checked /></label>
@@ -311,6 +330,7 @@ select.ctrl, input.ctrl { background: var(--bg-elevated); color: var(--text-prim
             <span>Split Right</span><span class="kbd">Ctrl+D</span>
             <span>Split Down</span><span class="kbd">Ctrl+Shift+D</span>
             <span>Search Bar</span><span class="kbd">Ctrl+F</span>
+            <span>Font Zoom / Reset</span><span class="kbd">Ctrl+= / - / 0</span>
             <span>Agent Bottom Split</span><span class="kbd">Ctrl+Shift+A</span>
             <span>Jump to Tab</span><span class="kbd">Alt+1..9</span>
             <span>Scrollback Page</span><span class="kbd">Shift+PgUp/Dn</span>
@@ -383,7 +403,31 @@ let tabs = [], activeTabId = '', activePaneId = '', seq = 1, lbZoom = 100, curre
 let defaultShellId = (SHELLS.find(s => s.isDefault) || SHELLS[0] || { id: 'sh' }).id;
 let agentReady = false, agentOperating = false, pendingQuestion = '', sessionMem = [], memStart = Date.now(), lastBucket = -1;
 let windowFocused = typeof document !== 'undefined' ? document.hasFocus() : true;
-let autoUpdateEnabled = true, notifyOnComplete = true, notifySoundEnabled = true, latestUpdateUrl = '', latestUpdateVer = '';
+let autoUpdateEnabled = true, notifyOnComplete = true, notifySoundEnabled = true, bellMode = 'subtle', latestUpdateUrl = '', latestUpdateVer = '';
+let searchCaseSensitive = false, searchRegexMode = false, toastTimer = null;
+
+function showToast(msg) {
+  const el = document.getElementById('zoomToast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('open');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('open'), 1400);
+}
+
+function triggerVisualBell(tab) {
+  if (bellMode === 'off') return;
+  if (tab && (tab.id !== activeTabId || !windowFocused)) {
+    tab.bellCount = (tab.bellCount || 0) + 1;
+    renderTabs();
+    return;
+  }
+  const ov = document.getElementById('bellOverlay');
+  if (!ov) return;
+  ov.classList.remove('subtle', 'flash');
+  void ov.offsetWidth;
+  ov.classList.add(bellMode === 'flash' ? 'flash' : 'subtle');
+}
 
 function compareSemverJs(a, b) {
   const pa = String(a || '').replace(/^v/i, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
@@ -606,6 +650,7 @@ function appendTextWithLinks(container, text) {
 
 function appendText(pane, text) {
   if (!pane.logEl || !text) return;
+  if (pane.emptyHintEl) pane.emptyHintEl.classList.add('hidden');
   const span = document.createElement('span');
   appendTextWithLinks(span, text);
   pane.logEl.appendChild(span);
@@ -615,6 +660,7 @@ function appendText(pane, text) {
 
 function appendLine(pane, text) {
   if (!pane.logEl) return;
+  if (pane.emptyHintEl) pane.emptyHintEl.classList.add('hidden');
   const div = document.createElement('div');
   div.className = 'pane-line';
   appendTextWithLinks(div, text);
@@ -776,6 +822,11 @@ function buildPaneElement(tab, pane) {
   logEl.className = 'pane-log';
   logEl.style.fontSize = currentFontSize + 'px';
 
+  const hintEl = document.createElement('div');
+  hintEl.className = 'pane-empty-hint';
+  hintEl.textContent = 'Split: Ctrl+D · Find: Ctrl+F · Agent: Ctrl+Shift+A · Zoom: Ctrl+=/-/0';
+  logEl.appendChild(hintEl);
+
   const row = document.createElement('div');
   row.className = 'pane-input-row';
   const promptEl = document.createElement('span');
@@ -799,6 +850,7 @@ function buildPaneElement(tab, pane) {
 
   pane.el = pe;
   pane.logEl = logEl;
+  pane.emptyHintEl = hintEl;
   pane.inputEl = inp;
   pane.history = [];
   pane.histIdx = 0;
@@ -913,6 +965,13 @@ function renderTabs() {
     cls.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
     el.appendChild(ic);
     el.appendChild(title);
+    if (t.bellCount > 0) {
+      const bdg = document.createElement('span');
+      bdg.className = 'tab-bell-badge';
+      bdg.textContent = String(t.bellCount > 99 ? '99+' : t.bellCount);
+      bdg.title = t.bellCount + ' unread notification(s)';
+      el.appendChild(bdg);
+    }
     el.appendChild(cls);
     el.onclick = () => selectTab(t.id);
     tabsEl.appendChild(el);
@@ -929,6 +988,7 @@ function selectTab(tabId) {
   const tab = tabs.find(t => t.id === tabId);
   if (!tab) return;
   activeTabId = tab.id;
+  tab.bellCount = 0;
   renderTabs();
   focusPane(tab.panes[0]);
 }
@@ -943,7 +1003,7 @@ async function createTab(shellId) {
   viewEl.id = 'view-' + tid;
   document.getElementById('workspaceHost').appendChild(viewEl);
   const pane = { id: pid, title: sh.name, sid: sid, el: null, logEl: null, inputEl: null, history: [], histIdx: 0 };
-  const tab = { id: tid, title: sh.name, icon: sh.icon, splitDir: 'row', viewEl: viewEl, panes: [pane] };
+  const tab = { id: tid, title: sh.name, icon: sh.icon, splitDir: 'row', bellCount: 0, viewEl: viewEl, panes: [pane] };
   buildPaneElement(tab, pane);
   tabs.push(tab);
   activeTabId = tid;
@@ -1060,37 +1120,51 @@ function reopenLastClosed() {
 }
 
 async function pollPanes() {
-  const tab = getActiveTab();
-  if (!tab) return;
+  if (tabs.length === 0) return;
   const now = Date.now();
-  for (const p of tab.panes) {
-    if (p.sid <= 0) continue;
-    try {
-      const r = await fetch('/api/pty/read?sid=' + p.sid);
-      const j = await r.json();
-      if (j.data) {
-        p.cmdLastOutMs = now;
-        const hasOscDone = String(j.data).indexOf(ESC + ']133;D') >= 0;
-        const clean = stripAnsi(j.data);
-        if (clean) {
-          appendText(p, clean);
-          recordMem('output', clean.trim().slice(0, 200));
-        }
-        if (hasOscDone && p.cmdPending) {
-          const dur = now - (p.cmdStartMs || now);
+  for (const tab of tabs) {
+    for (const p of tab.panes) {
+      if (p.sid <= 0) continue;
+      try {
+        const r = await fetch('/api/pty/read?sid=' + p.sid);
+        const j = await r.json();
+        if (j.data) {
+          p.cmdLastOutMs = now;
+          const rawStr = String(j.data);
+          const hasOscDone = rawStr.indexOf(ESC + ']133;D') >= 0;
+          const withoutOsc = rawStr.replace(ANSI_OSC_RE, '');
+          if (withoutOsc.indexOf(BEL) >= 0) {
+            triggerVisualBell(tab);
+          }
+          const clean = stripAnsi(rawStr);
+          if (clean) {
+            appendText(p, clean);
+            recordMem('output', clean.trim().slice(0, 200));
+          }
+          if (hasOscDone && p.cmdPending) {
+            const dur = now - (p.cmdStartMs || now);
+            p.cmdPending = false;
+            if (tab.id !== activeTabId) {
+              tab.bellCount = (tab.bellCount || 0) + 1;
+              renderTabs();
+            }
+            if (dur >= NOTIFY_MIN_MS) {
+              notifyUnfocusedCompletion('upterm — Task Completed', (p.cmdText || 'Command') + ' (' + (dur / 1000).toFixed(1) + 's)');
+            }
+          }
+        } else if (p.cmdPending && p.cmdLastOutMs > 0 && now - p.cmdLastOutMs >= 1200) {
+          const dur = p.cmdLastOutMs - (p.cmdStartMs || p.cmdLastOutMs);
           p.cmdPending = false;
+          if (tab.id !== activeTabId) {
+            tab.bellCount = (tab.bellCount || 0) + 1;
+            renderTabs();
+          }
           if (dur >= NOTIFY_MIN_MS) {
             notifyUnfocusedCompletion('upterm — Task Completed', (p.cmdText || 'Command') + ' (' + (dur / 1000).toFixed(1) + 's)');
           }
         }
-      } else if (p.cmdPending && p.cmdLastOutMs > 0 && now - p.cmdLastOutMs >= 1200) {
-        const dur = p.cmdLastOutMs - (p.cmdStartMs || p.cmdLastOutMs);
-        p.cmdPending = false;
-        if (dur >= NOTIFY_MIN_MS) {
-          notifyUnfocusedCompletion('upterm — Task Completed', (p.cmdText || 'Command') + ' (' + (dur / 1000).toFixed(1) + 's)');
-        }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
   }
 }
 
@@ -1201,33 +1275,66 @@ async function pollPanes() {
 
   const runTerminalSearch = () => {
     clearSearchHighlights();
+    const cnt = document.getElementById('searchCount');
+    if (cnt) cnt.classList.remove('is-error');
     const q = (document.getElementById('searchInput').value || '').trim();
     const pane = getActivePane();
     if (!q || !pane || !pane.logEl) return;
-    const ql = q.toLowerCase();
+    let re = null;
+    if (searchRegexMode) {
+      try {
+        re = new RegExp(q, searchCaseSensitive ? 'g' : 'gi');
+      } catch (_) {
+        if (cnt) { cnt.textContent = 'Invalid regex'; cnt.classList.add('is-error'); }
+        return;
+      }
+    }
+    const ql = searchCaseSensitive ? q : q.toLowerCase();
     const walker = document.createTreeWalker(pane.logEl, NodeFilter.SHOW_TEXT, null);
     const nodes = [];
     let cur;
     while ((cur = walker.nextNode())) {
-      if (cur.nodeValue && cur.nodeValue.toLowerCase().indexOf(ql) >= 0) nodes.push(cur);
+      const val = cur.nodeValue || '';
+      if (!val) continue;
+      if (re) { re.lastIndex = 0; if (re.test(val)) nodes.push(cur); }
+      else {
+        const hay = searchCaseSensitive ? val : val.toLowerCase();
+        if (hay.indexOf(ql) >= 0) nodes.push(cur);
+      }
     }
     for (const tn of nodes) {
       const text = tn.nodeValue || '';
-      const low = text.toLowerCase();
       const frag = document.createDocumentFragment();
-      let pos = 0;
-      let idx = low.indexOf(ql, pos);
-      while (idx >= 0) {
-        if (idx > pos) frag.appendChild(document.createTextNode(text.slice(pos, idx)));
-        const mark = document.createElement('mark');
-        mark.className = 'search-hit';
-        mark.textContent = text.slice(idx, idx + q.length);
-        frag.appendChild(mark);
-        searchHits.push(mark);
-        pos = idx + q.length;
-        idx = low.indexOf(ql, pos);
+      if (re) {
+        re.lastIndex = 0;
+        let last = 0, m;
+        while ((m = re.exec(text)) !== null) {
+          if (m[0].length === 0) { re.lastIndex += 1; continue; }
+          if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+          const mark = document.createElement('mark');
+          mark.className = 'search-hit';
+          mark.textContent = m[0];
+          frag.appendChild(mark);
+          searchHits.push(mark);
+          last = m.index + m[0].length;
+        }
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      } else {
+        const hay = searchCaseSensitive ? text : text.toLowerCase();
+        let pos = 0;
+        let idx = hay.indexOf(ql, pos);
+        while (idx >= 0) {
+          if (idx > pos) frag.appendChild(document.createTextNode(text.slice(pos, idx)));
+          const mark = document.createElement('mark');
+          mark.className = 'search-hit';
+          mark.textContent = text.slice(idx, idx + q.length);
+          frag.appendChild(mark);
+          searchHits.push(mark);
+          pos = idx + q.length;
+          idx = hay.indexOf(ql, pos);
+        }
+        if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
       }
-      if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
       if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
     }
     focusSearchHit(0);
@@ -1253,6 +1360,20 @@ async function pollPanes() {
       else if (ev.key === 'Escape') { ev.preventDefault(); closeSearchBar(); }
     };
   }
+  const btnCase = document.getElementById('btnSearchCase');
+  const btnRegex = document.getElementById('btnSearchRegex');
+  if (btnCase) btnCase.onclick = () => {
+    searchCaseSensitive = !searchCaseSensitive;
+    btnCase.classList.toggle('active', searchCaseSensitive);
+    btnCase.setAttribute('aria-pressed', String(searchCaseSensitive));
+    runTerminalSearch();
+  };
+  if (btnRegex) btnRegex.onclick = () => {
+    searchRegexMode = !searchRegexMode;
+    btnRegex.classList.toggle('active', searchRegexMode);
+    btnRegex.setAttribute('aria-pressed', String(searchRegexMode));
+    runTerminalSearch();
+  };
   document.getElementById('btnNextSearch').onclick = () => focusSearchHit(searchHitIdx + 1);
   document.getElementById('btnPrevSearch').onclick = () => focusSearchHit(searchHitIdx - 1);
   document.getElementById('btnCloseSearch').onclick = closeSearchBar;
@@ -1266,15 +1387,19 @@ async function pollPanes() {
     reader.onload = () => applyAppIcon('custom', reader.result);
     reader.readAsDataURL(f);
   };
-  const syncFontSize = (v) => {
+  const syncFontSize = (v, withToast) => {
     currentFontSize = Math.max(9, Math.min(36, Number(v) || 14));
     document.getElementById('fontVal').textContent = String(currentFontSize);
     document.getElementById('fontSlider').value = String(currentFontSize);
     document.getElementById('fontNum').value = String(currentFontSize);
     document.querySelectorAll('.pane-log, .pane-input, .pane-prompt').forEach(el => el.style.fontSize = currentFontSize + 'px');
+    if (withToast) {
+      const pct = Math.round((currentFontSize / 14) * 100);
+      showToast('Font size: ' + currentFontSize + 'px (' + pct + '%)');
+    }
   };
-  document.getElementById('fontSlider').oninput = (e) => syncFontSize(e.target.value);
-  document.getElementById('fontNum').oninput = (e) => syncFontSize(e.target.value);
+  document.getElementById('fontSlider').oninput = (e) => syncFontSize(e.target.value, false);
+  document.getElementById('fontNum').oninput = (e) => syncFontSize(e.target.value, false);
   const syncLineHeight = (v) => {
     const lh = Math.max(110, Math.min(220, Number(v) || 140));
     document.getElementById('lineHeightSlider').value = String(lh);
@@ -1363,6 +1488,9 @@ async function pollPanes() {
       }
       return;
     }
+    if (mod && !e.shiftKey && (e.key === '=' || e.key === '+')) { e.preventDefault(); syncFontSize(currentFontSize + 1, true); return; }
+    if (mod && !e.shiftKey && e.key === '-') { e.preventDefault(); syncFontSize(currentFontSize - 1, true); return; }
+    if (mod && !e.shiftKey && e.key === '0') { e.preventDefault(); syncFontSize(14, true); return; }
     if (mod && !e.shiftKey && k === 'd') { e.preventDefault(); recordMem('keybind', 'pane:splitRight'); await splitActiveTab('row'); return; }
     if (mod && e.shiftKey && k === 'd') { e.preventDefault(); recordMem('keybind', 'pane:splitDown'); await splitActiveTab('col'); return; }
     if (mod && !e.shiftKey && k === 't') { e.preventDefault(); recordMem('keybind', 'tab:new'); await createTab(defaultShellId); return; }
@@ -1380,7 +1508,9 @@ async function pollPanes() {
   const chkNot = document.getElementById('chkNotifyComplete');
   const chkSnd = document.getElementById('chkNotifySound');
   const chkSb = document.getElementById('chkStatusBar');
+  const bellSel = document.getElementById('bellModeSelect');
   const sbAgentBtn = document.getElementById('sbAgentBtn');
+  if (bellSel) bellSel.onchange = () => { bellMode = bellSel.value || 'subtle'; showToast('Visual bell: ' + bellMode); };
   if (chkAuto) chkAuto.onchange = () => { autoUpdateEnabled = chkAuto.checked; };
   if (chkNot) chkNot.onchange = () => { notifyOnComplete = chkNot.checked; };
   if (chkSnd) chkSnd.onchange = () => { notifySoundEnabled = chkSnd.checked; };

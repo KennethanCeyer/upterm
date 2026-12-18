@@ -1,5 +1,7 @@
 # upterm/src/vt/emulator.up - VT100/ANSI/256-color/TrueColor/OSC terminal emulator with batched UTF-8 parser, hyperlinks, scrollback viewport, and multi-hit search
 
+import regex
+
 enum VtParseState {
     Normal = 0
     Esc = 1
@@ -159,10 +161,78 @@ func ansi256ToHex(n: int) -> str {
 
 func utf8SeqLen(leadByte: int) -> int {
     if leadByte < 128 { return 1 }
-    if leadByte >= 240 { return 4 }
-    if leadByte >= 224 { return 3 }
-    if leadByte >= 192 { return 2 }
+    if leadByte >= 240 && leadByte <= 244 { return 4 }
+    if leadByte >= 224 && leadByte <= 239 { return 3 }
+    if leadByte >= 194 && leadByte <= 223 { return 2 }
     return 1
+}
+
+func utf8ValidSeqLen(s: str, pos: int, n: int) -> int {
+    if pos >= n { return 0 }
+    b0 = s.byteAt(pos)
+    if b0 < 128 { return 1 }
+    if b0 >= 194 && b0 <= 223 {
+        if pos + 1 < n {
+            b1 = s.byteAt(pos + 1)
+            if b1 >= 128 && b1 <= 191 { return 2 }
+        }
+        return 0
+    }
+    if b0 >= 224 && b0 <= 239 {
+        if pos + 2 < n {
+            b1 = s.byteAt(pos + 1)
+            b2 = s.byteAt(pos + 2)
+            if b1 >= 128 && b1 <= 191 && b2 >= 128 && b2 <= 191 { return 3 }
+        }
+        return 0
+    }
+    if b0 >= 240 && b0 <= 244 {
+        if pos + 3 < n {
+            b1 = s.byteAt(pos + 1)
+            b2 = s.byteAt(pos + 2)
+            b3 = s.byteAt(pos + 3)
+            if b1 >= 128 && b1 <= 191 && b2 >= 128 && b2 <= 191 && b3 >= 128 && b3 <= 191 { return 4 }
+        }
+        return 0
+    }
+    return 0
+}
+
+func normalizeSearchRegex(pattern: str, caseSensitive: bool) -> str {
+    sb = StrBuf()
+    n = len(pattern)
+    i = 0
+    while i < n {
+        b = pattern.byteAt(i)
+        if b == 92 && i + 1 < n {
+            nx = pattern.byteAt(i + 1)
+            if nx == 100 { # \d
+                sb.append("[0-9]")
+                i += 2
+                continue
+            }
+            if nx == 119 { # \w
+                if caseSensitive { sb.append("[A-Za-z0-9_]") } else { sb.append("[a-z0-9_]") }
+                i += 2
+                continue
+            }
+            if nx == 115 { # \s
+                sb.append("[ \t]")
+                i += 2
+                continue
+            }
+            sb.append(pattern.readN(i, 2).toStr())
+            i += 2
+            continue
+        }
+        if !caseSensitive && b >= 65 && b <= 90 {
+            sb.append(chr(b + 32))
+        } else {
+            sb.append(pattern.readN(i, 1).toStr())
+        }
+        i += 1
+    }
+    return sb.str()
 }
 
 func utf8CharCount(s: str) -> int {
@@ -339,6 +409,8 @@ class VtEmulator {
     cols: int
     rows: int
     maxScrollback: int
+    maxScrollbackBytes: int
+    scrollbackBytes: int
     cursorRow: int
     cursorCol: int
     savedRow: int
@@ -348,6 +420,7 @@ class VtEmulator {
     bracketedPaste: bool
     altScreenActive: bool
     bellCount: int
+    pendingBellCount: int
     title: str
     cwd: str
     activeHyperlink: str
@@ -370,6 +443,8 @@ class VtEmulator {
         this.cols = max(10, cols)
         this.rows = max(4, rows)
         this.maxScrollback = max(100, maxScrollback)
+        this.maxScrollbackBytes = max(65536, this.maxScrollback * 256)
+        this.scrollbackBytes = 0
         this.cursorRow = 0
         this.cursorCol = 0
         this.savedRow = 0
@@ -379,6 +454,7 @@ class VtEmulator {
         this.bracketedPaste = false
         this.altScreenActive = false
         this.bellCount = 0
+        this.pendingBellCount = 0
         this.title = "upterm"
         this.cwd = ""
         this.activeHyperlink = ""
@@ -450,12 +526,23 @@ class VtEmulator {
     }
 
     func pushScrollback(line: str) -> nil {
-        this.scrollback.push(line)
-        if len(this.scrollback) > this.maxScrollback {
-            this.scrollback.remove(0)
+        stored = line
+        if len(stored) > 4096 {
+            stored = stored.readN(0, 4096).toStr()
+        }
+        this.scrollback.push(stored)
+        this.scrollbackBytes += len(stored)
+        evicted = false
+        while len(this.scrollback) > this.maxScrollback || (len(this.scrollback) > 1 && this.scrollbackBytes > this.maxScrollbackBytes) {
+            rem = this.scrollback.remove(0)
+            this.scrollbackBytes = max(0, this.scrollbackBytes - len(rem))
             this.shiftAnnotationsAfterEvict()
-        } else if this.scrollOffset > 0 {
+            evicted = true
+        }
+        if !evicted && this.scrollOffset > 0 {
             this.scrollOffset = min(len(this.scrollback), this.scrollOffset + 1)
+        } else if evicted && this.scrollOffset > len(this.scrollback) {
+            this.scrollOffset = len(this.scrollback)
         }
     }
 
@@ -756,6 +843,7 @@ class VtEmulator {
                 this.clearScreen()
             } else if p0 == 3 {
                 this.scrollback.clear()
+                this.scrollbackBytes = 0
                 this.hyperlinkSpans.clear()
                 this.promptLines.clear()
                 this.scrollOffset = 0
@@ -888,6 +976,7 @@ class VtEmulator {
                     start = i
                     runChars = 0
                     runAscii = true
+                    brokenAt = -1
                     while i < n && runChars < remCols {
                         cb = chunk.byteAt(i)
                         if cb < 32 { break }
@@ -895,14 +984,25 @@ class VtEmulator {
                             i += 1
                             runChars += 1
                         } else {
-                            step = utf8SeqLen(cb)
-                            i = min(n, i + step)
+                            step = utf8ValidSeqLen(chunk, i, n)
+                            if step <= 0 {
+                                brokenAt = i
+                                break
+                            }
+                            i += step
                             runChars += 1
                             runAscii = false
                         }
                     }
                     if i > start {
                         this.putRunAtCursor(chunk.readN(start, i - start).toStr(), runChars, runAscii)
+                    }
+                    if brokenAt >= 0 {
+                        if this.cursorCol >= this.cols {
+                            this.newLine()
+                        }
+                        this.putRunAtCursor(chr(65533), 1, false)
+                        i = brokenAt + 1
                     }
                 } else {
                     if b == 27 {
@@ -918,6 +1018,7 @@ class VtEmulator {
                         this.cursorCol = min(this.cols - 1, nextTab)
                     } else if b == 7 {
                         this.bellCount += 1
+                        this.pendingBellCount += 1
                     }
                     i += 1
                 }
@@ -942,35 +1043,71 @@ class VtEmulator {
                 i += 1
             } else if this.state == VtParseState.Csi {
                 start = i
+                aborted = false
                 while i < n {
                     cb = chunk.byteAt(i)
+                    if cb == 24 || cb == 26 || cb == 27 {
+                        aborted = true
+                        break
+                    }
                     if cb >= 64 && cb <= 126 { break }
                     i += 1
                 }
+                if aborted {
+                    this.csiBuf = ""
+                    this.state = VtParseState.Normal
+                    if chunk.byteAt(i) != 27 { i += 1 }
+                    continue
+                }
                 if i > start {
                     part = chunk.readN(start, i - start).toStr()
+                    if len(this.csiBuf) + len(part) > 1024 {
+                        this.csiBuf = ""
+                        this.state = VtParseState.Normal
+                        if i < n { i += 1 }
+                        continue
+                    }
                     if this.csiBuf == "" { this.csiBuf = part } else { this.csiBuf = this.csiBuf + part }
                 }
                 if i < n {
                     this.handleCsi(chunk.byteAt(i))
+                    this.csiBuf = ""
                     this.state = VtParseState.Normal
                     i += 1
                 }
             } else if this.state == VtParseState.Osc {
                 start = i
+                aborted = false
                 while i < n {
                     cb = chunk.byteAt(i)
+                    if cb == 24 || cb == 26 {
+                        aborted = true
+                        break
+                    }
                     if cb == 7 || cb == 27 { break }
                     i += 1
                 }
+                if aborted {
+                    this.oscBuf = ""
+                    this.state = VtParseState.Normal
+                    i += 1
+                    continue
+                }
                 if i > start {
                     part = chunk.readN(start, i - start).toStr()
+                    if len(this.oscBuf) + len(part) > 65536 {
+                        this.oscBuf = ""
+                        this.state = VtParseState.Normal
+                        if i < n { i += 1 }
+                        continue
+                    }
                     if this.oscBuf == "" { this.oscBuf = part } else { this.oscBuf = this.oscBuf + part }
                 }
                 if i < n {
                     cb = chunk.byteAt(i)
                     if cb == 7 {
                         this.handleOsc(this.oscBuf)
+                        this.oscBuf = ""
                         this.state = VtParseState.Normal
                     } else {
                         this.state = VtParseState.OscEsc
@@ -981,6 +1118,7 @@ class VtEmulator {
                 if b == 92 { # '\\'
                     this.handleOsc(this.oscBuf)
                 }
+                this.oscBuf = ""
                 this.state = VtParseState.Normal
                 i += 1
             }
@@ -1155,6 +1293,12 @@ class VtEmulator {
         return sb.str()
     }
 
+    func drainBellCount() -> int {
+        c = this.pendingBellCount
+        this.pendingBellCount = 0
+        return c
+    }
+
     func search(query: str, caseSensitive: bool) -> List<SearchHit> {
         hits = List<SearchHit>()
         qLen = len(query)
@@ -1170,6 +1314,55 @@ class VtEmulator {
             findHitsOnLine(sbLen + r, this.screen[r], q, qLen, qAscii, caseSensitive, hits)
         }
         return hits
+    }
+
+    func validateRegex(pattern: str, caseSensitive: bool) -> bool {
+        if len(pattern) == 0 { return true }
+        norm = normalizeSearchRegex(pattern, caseSensitive)
+        re = regex.compile(norm)
+        return re.is_valid()
+    }
+
+    func findRegexHitsOnLine(lineIdx: int, ln: str, re: Regex, caseSensitive: bool, hits: List<SearchHit>) -> nil {
+        hay = ln
+        if !caseSensitive { hay = ln.toLower() }
+        hLen = len(hay)
+        pos = 0
+        while pos <= hLen {
+            sub = hay
+            if pos > 0 { sub = hay.readN(pos, hLen - pos).toStr() }
+            rel = re.find_index(sub)
+            if rel < 0 { break }
+            matched = re.find(sub)
+            mLen = len(matched)
+            if mLen <= 0 {
+                pos = pos + rel + 1
+                continue
+            }
+            hits.push(SearchHit(lineIdx, pos + rel, mLen))
+            pos = pos + rel + mLen
+        }
+    }
+
+    func searchRegex(pattern: str, caseSensitive: bool) -> List<SearchHit> {
+        hits = List<SearchHit>()
+        if len(pattern) == 0 { return hits }
+        norm = normalizeSearchRegex(pattern, caseSensitive)
+        re = regex.compile(norm)
+        if !re.is_valid() { return hits }
+        sbLen = len(this.scrollback)
+        for i in range(sbLen) {
+            this.findRegexHitsOnLine(i, this.scrollback[i], re, caseSensitive, hits)
+        }
+        for r in range(len(this.screen)) {
+            this.findRegexHitsOnLine(sbLen + r, this.screen[r], re, caseSensitive, hits)
+        }
+        return hits
+    }
+
+    func searchWithOptions(query: str, caseSensitive: bool, useRegex: bool) -> List<SearchHit> {
+        if useRegex { return this.searchRegex(query, caseSensitive) }
+        return this.search(query, caseSensitive)
     }
 
     func drainMediaSignals() -> List<OscMediaSignal> {

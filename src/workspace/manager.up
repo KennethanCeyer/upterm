@@ -236,7 +236,7 @@ func splitRemoveLeaf(node: SplitNode, targetPaneId: str) -> SplitNode? {
 }
 
 func splitUpdateRatio(node: SplitNode, branchId: str, newRatio: float) -> bool {
-    if node.isLeaf { return false }
+    if node.isLeaf || branchId == "" || newRatio != newRatio { return false }
     if node.id == branchId {
         node.ratio = clamp(newRatio, 0.1, 0.9)
         return true
@@ -685,16 +685,32 @@ class WorkspaceManager {
         return splitUpdateRatio(expect(tOpt, "active tab").rootSplit, branchId, newRatio)
     }
 
+    func findTabIdForPane(paneId: str) -> str {
+        if this.panes.has(paneId) {
+            return this.panes[paneId].tabId
+        }
+        return ""
+    }
+
     func computeActiveLayout(bounds: Rect) -> List<ComputedBox> {
+        if bounds.width <= 0.0 || bounds.height <= 0.0 { return List<ComputedBox>() }
         tOpt = this.activeTab()
         if isNil(tOpt) { return List<ComputedBox>() }
         tab = expect(tOpt, "active tab")
         if tab.zoomedPaneId != "" {
             out = List<ComputedBox>()
-            out.push(ComputedBox(tab.zoomedPaneId, bounds))
+            out.push(ComputedBox(tab.zoomedPaneId, Rect(bounds.x, bounds.y, max(1.0, bounds.width), max(1.0, bounds.height))))
             return out
         }
-        return layoutComputeSplit(tab.rootSplit, bounds, 2.0)
+        raw = layoutComputeSplit(tab.rootSplit, bounds, 2.0)
+        safe = List<ComputedBox>()
+        for i in range(len(raw)) {
+            b = raw[i]
+            bw = max(1.0, b.rect.width)
+            bh = max(1.0, b.rect.height)
+            safe.push(ComputedBox(b.id, Rect(b.rect.x, b.rect.y, bw, bh)))
+        }
+        return safe
     }
 
     func broadcastTargets() -> List<str> {

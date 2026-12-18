@@ -193,16 +193,58 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
     const [agentHud, setAgentHud] = useState(null)
     const [fzfOpen, setFzfOpen] = useState(false)
     const [fzfQuery, setFzfQuery] = useState("")
+    const [findOpen, setFindOpen] = useState(false)
+    const [findQuery, setFindQuery] = useState("")
+    const [findCase, setFindCase] = useState(false)
+    const [findRegex, setFindRegex] = useState(false)
+    const [findIdx, setFindIdx] = useState(0)
+    const [bellMode, setBellMode] = useState("subtle")
+    const [bellFlash, setBellFlash] = useState(null)
+    const [zoomToast, setZoomToast] = useState("")
+    const [liveAnnouncement, setLiveAnnouncement] = useState("")
     const [lightbox, setLightbox] = useState(null)
     const [lbZoom, setLbZoom] = useState(100)
     const [activeAction, setActiveAction] = useState(isHero ? "split" : "settings")
 
+    const simRootRef = useRef(null)
     const inputRef = useRef(null)
     const logRef = useRef(null)
     const fzfInputRef = useRef(null)
+    const findInputRef = useRef(null)
     const nextId = useRef(20)
     const tabSeq = useRef(3)
     const reopenTimer = useRef(null)
+    const toastTimer = useRef(null)
+    const bellTimer = useRef(null)
+
+    const announce = (msg) => {
+        setLiveAnnouncement(msg)
+    }
+
+    const showZoomToast = (msg) => {
+        setZoomToast(msg)
+        announce(msg)
+        if toastTimer.current { clearTimeout(toastTimer.current) }
+        toastTimer.current = setTimeout(() => { setZoomToast("") }, 1500)
+    }
+
+    const changeFontSize = (nextVal, label) => {
+        const clamped = Math.max(11, Math.min(20, nextVal))
+        setFontSize(clamped)
+        const pct = Math.round((clamped / 13) * 100)
+        showZoomToast("Font size: " + clamped + "px (" + (label || (pct + "%")) + ")")
+    }
+
+    const triggerBell = () => {
+        if bellMode === "off" {
+            announce("Terminal bell muted")
+            return
+        }
+        setBellFlash(bellMode)
+        announce("Terminal visual bell (" + bellMode + ")")
+        if bellTimer.current { clearTimeout(bellTimer.current) }
+        bellTimer.current = setTimeout(() => { setBellFlash(null) }, 320)
+    }
 
     useEffect(() => {
         if !themePinned && (siteTheme === "dark" || siteTheme === "light") {
@@ -223,14 +265,48 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
     }, [fzfOpen])
 
     useEffect(() => {
+        if findOpen && findInputRef.current {
+            findInputRef.current.focus()
+        }
+    }, [findOpen])
+
+    useEffect(() => {
         if typeof window === "undefined" { return }
         const onKeyDown = (e) => {
             if e.key === "Alt" { setAltHeld(true) }
+            const insideSim = simRootRef.current && e.target && simRootRef.current.contains(e.target)
+            if (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "f" && insideSim {
+                e.preventDefault()
+                setFindOpen(true)
+                setFzfOpen(false)
+                setFindIdx(0)
+                return
+            }
+            if (e.ctrlKey || e.metaKey) && !e.shiftKey && insideSim && (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0") {
+                e.preventDefault()
+                if e.key === "0" {
+                    changeFontSize(13, "Reset")
+                } else if e.key === "-" {
+                    setFontSize((s) => {
+                        const nv = Math.max(11, s - 1)
+                        showZoomToast("Font size: " + nv + "px (" + Math.round((nv / 13) * 100) + "%)")
+                        return nv
+                    })
+                } else {
+                    setFontSize((s) => {
+                        const nv = Math.min(20, s + 1)
+                        showZoomToast("Font size: " + nv + "px (" + Math.round((nv / 13) * 100) + "%)")
+                        return nv
+                    })
+                }
+                return
+            }
             if (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f" {
                 e.preventDefault()
                 setFzfOpen((prev) => {
                     const next = !prev
                     if next {
+                        setFindOpen(false)
                         setSettingsOpen(false)
                         setThemeDropOpen(false)
                         setShellMenuOpen(false)
@@ -246,11 +322,15 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
             } else if e.key === "Escape" {
                 setLightbox(null)
                 setFzfOpen(false)
+                setFindOpen(false)
                 setShellMenuOpen(false)
                 setThemeDropOpen(false)
                 setAgentHud(null)
                 setSettingsOpen(false)
                 setActiveAction((cur) => (cur === "split" ? cur : null))
+                if insideSim && inputRef.current {
+                    inputRef.current.focus()
+                }
             }
         }
         const onKeyUp = (e) => {
@@ -298,6 +378,10 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
 
     const focusPrompt = () => {
         setActivePane(0)
+        if typeof window !== "undefined" && window.getSelection {
+            const sel = window.getSelection()
+            if sel && String(sel).length > 0 { return }
+        }
         if inputRef.current {
             inputRef.current.focus()
         }
@@ -376,6 +460,17 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         if lower === "clear" {
             setEntries([])
             setAgentHud(null)
+            setInputVal("")
+            announce("Terminal output cleared")
+            return
+        }
+
+        if lower === "bell" || lower.indexOf("\\a") >= 0 || lower === "@bell" {
+            triggerBell()
+            setEntries((prev) => prev.concat([{
+                id: id, path: path, sym: sym, cmd: trimmed,
+                lines: [{ text: "BEL (\\x07) dispatched -> visual bell mode: " + bellMode, tone: "green" }]
+            }]))
             setInputVal("")
             return
         }
@@ -574,7 +669,49 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
 
     const fzfMatches = history.filter((item) => fuzzyMatch(fzfQuery, item)).slice(0, 6)
 
+    let findMatches = []
+    let findError = ""
+    if findOpen && findQuery.trim() !== "" {
+        const fq = findQuery.trim()
+        let fRe = null
+        if findRegex {
+            try {
+                fRe = new RegExp(fq, findCase ? "g" : "gi")
+            } catch (err) {
+                findError = "Invalid regex"
+            }
+        }
+        if findError === "" {
+            for (let ei = 0; ei < entries.length; ei = ei + 1) {
+                const ent = entries[ei]
+                const blob = (ent.cmd || "") + " " + (ent.lines ? ent.lines.map((l) => (l.prefix || "") + (l.text || "") + (l.suffix || "") + (l.tail || "")).join(" ") : "")
+                if fRe {
+                    fRe.lastIndex = 0
+                    let fm = fRe.exec(blob)
+                    while fm !== null {
+                        if fm[0].length === 0 { fRe.lastIndex = fRe.lastIndex + 1 }
+                        else { findMatches.push({ entryId: ent.id, match: fm[0] }) }
+                        if findMatches.length >= 99 { break }
+                        fm = fRe.exec(blob)
+                    }
+                } else {
+                    const hay = findCase ? blob : blob.toLowerCase()
+                    const ned = findCase ? fq : fq.toLowerCase()
+                    let p = hay.indexOf(ned, 0)
+                    while p >= 0 {
+                        findMatches.push({ entryId: ent.id, match: blob.slice(p, p + fq.length) })
+                        if findMatches.length >= 99 { break }
+                        p = hay.indexOf(ned, p + fq.length)
+                    }
+                }
+            }
+        }
+    }
+    const safeFindIdx = findMatches.length > 0 ? ((findIdx % findMatches.length) + findMatches.length) % findMatches.length : -1
+    const findLabel = findError !== "" ? findError : (findMatches.length > 0 ? ((safeFindIdx + 1) + "/" + findMatches.length) : "0/0")
+
     const onPromptKeyDown = (e) => {
+        if e.nativeEvent && e.nativeEvent.isComposing { return }
         if showAtPopup && atMatches.length > 0 {
             if e.key === "ArrowDown" {
                 e.preventDefault()
@@ -658,18 +795,25 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
 
     const winClasses = "ut-window ut-theme-" + termTheme + (agentHud ? (agentHud.danger ? " has-danger-aura" : " has-agent-aura") : "")
 
-    return <div className="ut-sim-root">
+    return <div className="ut-sim-root" ref={simRootRef}>
+        <div className="wu-sr-only" role="status" aria-live="polite" aria-atomic="true">{liveAnnouncement}</div>
         <div className={winClasses} role="region" aria-label="Interactive native upterm terminal preview">
             <div className="ut-titlebar">
                 <div className="ut-tabs" role="tablist" aria-label="Terminal tabs">
                     {tabs.map((tab, idx) => <div
                         key={tab.id}
                         role="tab"
-                        tabIndex={0}
+                        tabIndex={tab.id === activeTabId ? 0 : -1}
                         aria-selected={tab.id === activeTabId}
                         className={tab.id === activeTabId ? "ut-tab is-active" : "ut-tab"}
-                        onClick={() => setActiveTabId(tab.id)}
-                        onKeyDown={(e) => { if e.key === "Enter" { setActiveTabId(tab.id) } }}
+                        onClick={() => { setActiveTabId(tab.id); announce("Switched to tab " + tab.name) }}
+                        onKeyDown={(e) => {
+                            if e.key === "Enter" || e.key === " " { e.preventDefault(); setActiveTabId(tab.id); return }
+                            if e.key === "ArrowRight" && tabs.length > 1 { e.preventDefault(); setActiveTabId(tabs[(idx + 1) % tabs.length].id); return }
+                            if e.key === "ArrowLeft" && tabs.length > 1 { e.preventDefault(); setActiveTabId(tabs[(idx - 1 + tabs.length) % tabs.length].id); return }
+                            if e.key === "Home" && tabs.length > 0 { e.preventDefault(); setActiveTabId(tabs[0].id); return }
+                            if e.key === "End" && tabs.length > 0 { e.preventDefault(); setActiveTabId(tabs[tabs.length - 1].id) }
+                        }}
                     >
                         {altHeld && idx < 9 && <span className="ut-alt-badge tnum">{idx + 1}</span>}
                         <i className={tabIconClass + " ut-tab-ic"} aria-hidden="true" />
@@ -811,6 +955,9 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                         </div>}
 
                         <div className="ut-pane-scroll" ref={logRef} style={{ fontSize: fontSize + "px" }}>
+                            {entries.length === 0 && <div className="ut-empty-hint">
+                                Terminal cleared — type a command, @, or bell to test visual bell.
+                            </div>}
                             {entries.map((entry) => <div key={entry.id} className="ut-log-block">
                                 <div className="ut-cmd-row">
                                     <span className="ut-ansi-cyan ut-underline">{entry.path}</span>
@@ -862,11 +1009,15 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                                     <input
                                         ref={inputRef}
                                         type="text"
+                                        inputMode="text"
+                                        autoCapitalize="none"
+                                        autoCorrect="off"
+                                        enterKeyHint="send"
                                         className="ut-live-input"
                                         value={inputVal}
                                         onChange={(e) => { setInputVal(e.target.value); setAtIdx(0) }}
                                         onKeyDown={onPromptKeyDown}
-                                        placeholder="type command or @..."
+                                        placeholder="type command, bell, or @..."
                                         aria-label="Terminal prompt input"
                                         spellCheck={false}
                                         autoComplete="off"
@@ -877,6 +1028,26 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                                     </span>}
                                 </div>
                             </div>
+                        </div>
+
+                        <div className="ut-mobile-keys" role="toolbar" aria-label="Touch terminal quick keys">
+                            <button type="button" className="ut-mkey" onClick={(e) => { e.stopPropagation(); setInputVal("@"); focusPrompt() }}>@</button>
+                            <button type="button" className="ut-mkey" onClick={(e) => {
+                                e.stopPropagation()
+                                if showAtPopup && atMatches.length > 0 { setInputVal((atMatches[atIdx] || atMatches[0]).cmd) }
+                                else if ghostSuffix !== "" { setInputVal(inputVal + ghostSuffix) }
+                                focusPrompt()
+                            }}>Tab</button>
+                            <button type="button" className="ut-mkey" onClick={(e) => {
+                                e.stopPropagation()
+                                const next = Math.min(history.length - 1, histIdx + 1)
+                                setHistIdx(next)
+                                if history[next] { setInputVal(history[next]) }
+                                focusPrompt()
+                            }} aria-label="Previous command">↑</button>
+                            <button type="button" className="ut-mkey" onClick={(e) => { e.stopPropagation(); triggerBell() }}>Bell</button>
+                            <button type="button" className="ut-mkey" onClick={(e) => { e.stopPropagation(); setFindOpen((o) => !o) }}>Find</button>
+                            <button type="button" className="ut-mkey ut-mkey-run" onClick={(e) => { e.stopPropagation(); runCommand(inputVal || "@sysinfo") }}>Run</button>
                         </div>
                     </div>
                 </div>
@@ -941,8 +1112,23 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                     <div className="ut-drawer-sec">
                         <span className="ut-drawer-lbl tnum">Font Size: {fontSize} px</span>
                         <div className="ut-drawer-row">
-                            <button type="button" className="ut-drawer-btn" onClick={() => setFontSize((s) => Math.max(11, s - 1))}>A-</button>
-                            <button type="button" className="ut-drawer-btn" onClick={() => setFontSize((s) => Math.min(18, s + 1))}>A+</button>
+                            <button type="button" className="ut-drawer-btn" onClick={() => changeFontSize(fontSize - 1, null)}>A-</button>
+                            <button type="button" className="ut-drawer-btn" onClick={() => changeFontSize(13, "Reset")}>Reset</button>
+                            <button type="button" className="ut-drawer-btn" onClick={() => changeFontSize(fontSize + 1, null)}>A+</button>
+                        </div>
+                    </div>
+
+                    <div className="ut-drawer-sec">
+                        <span className="ut-drawer-lbl">Visual Bell</span>
+                        <div className="ut-icon-row">
+                            {["off", "subtle", "flash"].map((bm) => <button
+                                key={bm}
+                                type="button"
+                                className={bellMode === bm ? "ut-drawer-btn is-active" : "ut-drawer-btn"}
+                                onClick={() => { setBellMode(bm); showZoomToast("Visual bell: " + bm) }}
+                            >
+                                {bm}
+                            </button>)}
                         </div>
                     </div>
 
@@ -1017,6 +1203,33 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                         </button>)}
                     </div>
                 </div>}
+
+                {findOpen && <div className="ut-find-bar" role="search" aria-label="Find in terminal scrollback">
+                    <i className="ri-search-line" aria-hidden="true" />
+                    <input
+                        ref={findInputRef}
+                        type="text"
+                        className="ut-find-input"
+                        value={findQuery}
+                        onChange={(e) => { setFindQuery(e.target.value); setFindIdx(0) }}
+                        onKeyDown={(e) => {
+                            if e.key === "Enter" { e.preventDefault(); setFindIdx((i) => i + (e.shiftKey ? -1 : 1)) }
+                            else if e.key === "Escape" { e.preventDefault(); setFindOpen(false); focusPrompt() }
+                        }}
+                        placeholder="Find in scrollback..."
+                        aria-label="Search terminal output"
+                    />
+                    <span className={findError !== "" ? "ut-find-count is-error tnum" : "ut-find-count tnum"} aria-live="polite">{findLabel}</span>
+                    <button type="button" className={findCase ? "ut-find-opt is-active" : "ut-find-opt"} aria-pressed={findCase} onClick={() => setFindCase((c) => !c)} title="Match Case">Aa</button>
+                    <button type="button" className={findRegex ? "ut-find-opt is-active" : "ut-find-opt"} aria-pressed={findRegex} onClick={() => setFindRegex((r) => !r)} title="Regex">.*</button>
+                    <button type="button" className="ut-grip-close" onClick={() => setFindIdx((i) => i - 1)} aria-label="Previous match"><i className="ri-arrow-up-s-line" aria-hidden="true" /></button>
+                    <button type="button" className="ut-grip-close" onClick={() => setFindIdx((i) => i + 1)} aria-label="Next match"><i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
+                    <button type="button" className="ut-grip-close" onClick={() => { setFindOpen(false); focusPrompt() }} aria-label="Close find bar"><i className="ri-close-line" aria-hidden="true" /></button>
+                </div>}
+
+                {bellFlash && <div className={"ut-bell-overlay is-" + bellFlash} aria-hidden="true" />}
+
+                {zoomToast !== "" && <div className="ut-zoom-toast tnum" role="status" aria-live="polite">{zoomToast}</div>}
 
                 {closedTab && <div className="ut-reopen-toast" role="status">
                     <span>Closed {closedTab.name} suspended (5s grace)</span>

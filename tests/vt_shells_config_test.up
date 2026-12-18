@@ -301,3 +301,83 @@ test "VT100 multi-hit search, OSC 8 + implicit hyperlinks, scrollback viewport, 
     }
     assertEq(len(vt.scrollback), 100)
 }
+
+test "VT100 broken UTF-8, runaway OSC/CSI abort, scrollback byte cap, regex search, and bell drain" {
+    vt = VtEmulator(40, 5, 100)
+    esc = chr(27)
+    bel = chr(7)
+    can = chr(24)
+    sub = chr(26)
+
+    # Broken UTF-8 sequences must never swallow trailing valid ASCII or loop infinitely
+    # Extract raw truncated/stray UTF-8 bytes via readN on real multi-byte UTF-8 strings
+    hangul = "한"
+    emoji = "🚀"
+    strayCont = hangul.readN(1, 1).toStr()
+    trunc3 = hangul.readN(0, 2).toStr()
+    trunc4 = emoji.readN(0, 2).toStr()
+    badUtf8 = "A" + strayCont + "B" + trunc3 + "C" + trunc4 + "D" + trunc4
+    vt.feed(badUtf8 + "\r\n")
+    row0 = vt.screen[0]
+    assertTrue(row0.contains("A") && row0.contains("B") && row0.contains("C") && row0.contains("D"))
+    assertTrue(row0.contains(chr(65533)))
+
+    # Malformed / aborted CSI and OSC via CAN (0x18), SUB (0x1A), and runaway length guards
+    vt.feed(esc + "[31;999" + can + "AFTER_CSI_CAN\r\n")
+    assertTrue(vt.snapshotText().contains("AFTER_CSI_CAN"))
+    vt.feed(esc + "]0;aborted-title" + sub + "AFTER_OSC_SUB\r\n")
+    assertTrue(vt.snapshotText().contains("AFTER_OSC_SUB"))
+    vt.feed(esc + "[" + "1;".repeat(600) + "mRECOVER_CSI\r\n")
+    assertTrue(vt.snapshotText().contains("RECOVER_CSI"))
+    vt.feed(esc + "]0;" + "x".repeat(70000) + bel + "RECOVER_OSC\r\n")
+    assertTrue(vt.snapshotText().contains("RECOVER_OSC"))
+
+    # Pending bell delta drain vs cumulative bellCount
+    assertEq(vt.drainBellCount(), 0)
+    vt.feed(bel + bel)
+    assertEq(vt.bellCount, 2)
+    assertEq(vt.drainBellCount(), 2)
+    assertEq(vt.drainBellCount(), 0)
+
+    # Regex search with \d, \w, \s, case-sensitivity, zero-length safety, and invalid pattern defense
+    vt.feed("ERR-101 warn-202 ERR-303\r\n")
+    vt.feed("alpha\tbeta 999\r\n")
+    rHitsCi = vt.searchWithOptions("err-\\d+", false, true)
+    assertEq(len(rHitsCi), 2)
+    rHitsCs = vt.searchWithOptions("ERR-\\d+", true, true)
+    assertEq(len(rHitsCs), 2)
+    assertEq(len(vt.searchWithOptions("err-\\d+", true, true)), 0)
+    assertTrue(len(vt.searchRegex("\\w+\\s+\\w+", false)) >= 1)
+    assertTrue(vt.validateRegex("ERR-\\d+", true))
+    assertFalse(vt.validateRegex("[unclosed", false))
+    assertEq(len(vt.searchRegex("[unclosed", false)), 0)
+    assertTrue(len(vt.searchRegex("a*", false)) >= 0)
+
+    # Large scrollback memory upper bound (line count + byte cap)
+    vtCap = VtEmulator(120, 4, 100)
+    vtCap.maxScrollbackBytes = 1024
+    for i in range(150) {
+        vtCap.pushScrollback("L" + str(i) + ":" + "z".repeat(80))
+    }
+    assertTrue(len(vtCap.scrollback) <= 100)
+    assertTrue(vtCap.scrollbackBytes <= vtCap.maxScrollbackBytes)
+    vtCap.pushScrollback("H".repeat(5000))
+    assertTrue(len(vtCap.scrollback[len(vtCap.scrollback) - 1]) <= 4096)
+
+    # Bell mode normalization in settings
+    themes = ThemeRegistry()
+    st = UptermSettings()
+    assertEq(st.bellMode, "subtle")
+    st.bellMode = "visual"
+    st.normalize(themes)
+    assertEq(st.bellMode, "subtle")
+    st.bellMode = "none"
+    st.normalize(themes)
+    assertEq(st.bellMode, "off")
+    st.bellMode = "flash"
+    st.normalize(themes)
+    assertEq(st.bellMode, "flash")
+    st.bellMode = "invalid-mode"
+    st.normalize(themes)
+    assertEq(st.bellMode, "subtle")
+}
