@@ -145,11 +145,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          # Warm up the shared runtime object on 1 thread first to avoid Windows file-lock races in 4-way parallel test compilation
-          & up.exe test --coverage tests/rich_bridge_test.up
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & up.exe test --coverage tests/
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Run each test file sequentially on Windows to avoid 4-way parallel temp-file lock collisions in up v0.4.1
+          Get-ChildItem -Path tests -Filter "*_test.up" | Sort-Object Name | ForEach-Object {
+            Write-Host "=== Running $($_.Name) ==="
+            & up.exe test --coverage "tests/$($_.Name)"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Strict 0-byte memory leak checks (Linux)
         if: runner.os == 'Linux'
