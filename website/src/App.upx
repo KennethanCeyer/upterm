@@ -22,7 +22,7 @@ export func getRouteMeta(route) {
     if p === "/downloads" || p === "/install" {
         return {
             title: "Downloads | upterm",
-            description: "Download upterm native installers (.dmg, .msi, .deb) and portable archives for macOS, Windows, and Linux with inline SHA-256 checksums and SLSA attestations."
+            description: "Download upterm installers (.dmg, .msi, .deb) and portable archives for macOS, Windows, and Linux with inline SHA-256 checksums and SLSA attestations."
         }
     }
     if p === "/playground" {
@@ -47,8 +47,8 @@ export func getRouteMeta(route) {
         }
     }
     return {
-        title: "upterm | Minimalist Native Desktop Terminal",
-        description: "Fast native desktop terminal with nested splits, 88 live themes, inline media lightbox, an opt-in local agent, native IME, and sandboxed .up plugins."
+        title: "upterm | Minimalist Desktop Terminal",
+        description: "Fast desktop terminal with nested splits, 88 themes, inline media lightbox, an opt-in local agent, IME support, and sandboxed .up plugins."
     }
 }
 

@@ -1,12 +1,12 @@
 # Installing and Verifying upterm on macOS, Windows, and Linux
 
-This guide covers native `.dmg`, `.msi`, and `.deb` installation, SHA-256 integrity verification, operating system security prompts (Gatekeeper and SmartScreen), and code signing for both end users and release maintainers across macOS, Windows, and Linux.
+This guide covers `.dmg`, `.msi`, and `.deb` installation, SHA-256 verification, OS security prompts (Gatekeeper and SmartScreen), and code signing across macOS, Windows, and Linux.
 
 ---
 
 ## 1. macOS Installation (`.dmg` Step-by-Step)
 
-`upterm` ships as a native Mach-O single-binary macOS application bundle (`upterm.app`) built with Cocoa + CoreText Retina rendering, zero third-party `.dylib` dependencies, and bundled `themes/` and `extensions/` inside `upterm.app/Contents/Resources`. Separate `.dmg` disk images are provided for Apple Silicon (`arm64`) and Intel (`x86_64`).
+`upterm` ships as a macOS application bundle (`upterm.app`) built with Cocoa and CoreText Retina rendering, with `themes/` and `extensions/` bundled inside `upterm.app/Contents/Resources`. Separate `.dmg` disk images are provided for Apple Silicon (`arm64`) and Intel (`x86_64`).
 
 ### 1.1 Download and Verify the `.dmg` Checksum
 
@@ -73,7 +73,7 @@ rm -rf "$HOME/Library/Application Support/upterm"
 
 ## 2. Windows Installation and Security
 
-Windows applies several security checks to downloaded native executables: Mark of the Web (`Zone.Identifier`), Defender SmartScreen reputation checks, Authenticode signature validation, User Account Control heuristics, and PowerShell script execution policies. `upterm` ships with an embedded `asInvoker` application manifest and multi-resolution PE icon so installation never requires Administrator privileges.
+Windows applies several security checks to downloaded executables: Mark of the Web (`Zone.Identifier`), Defender SmartScreen reputation checks, Authenticode signature validation, User Account Control heuristics, and PowerShell script execution policies. `upterm` ships with an embedded `asInvoker` application manifest and multi-resolution PE icon so installation never requires Administrator privileges.
 
 ### 2.1 Verify Checksums Before Running
 

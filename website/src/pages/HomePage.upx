@@ -53,13 +53,13 @@ const THEME_CAPTURES = [
         id: "mono-dark",
         label: "Mono Dark",
         src: "/images/theme_mono_dark.webp",
-        caption: "Mono Dark native desktop capture with the live 88-theme Settings drawer."
+        caption: "Mono Dark capture with the 88 theme Settings drawer."
     },
     {
         id: "mono-light",
         label: "Mono Light",
         src: "/images/theme_mono_light.webp",
-        caption: "Mono Light native desktop capture with high-contrast monochrome ink on pure white."
+        caption: "Mono Light capture with high-contrast monochrome ink on pure white."
     },
     {
         id: "tokyo-night",
@@ -114,7 +114,7 @@ const FEATURES = [
     {
         icon: "ri-sparkling-line",
         title: "Full-Width Bottom Agent Split",
-        text: "Spacious full-width bottom split view with draggable 1px divider, prompt input, and safety guardrails."
+        text: "Full-width bottom split view with a draggable 1px divider, prompt input, and safety checks."
     },
     {
         icon: "ri-terminal-line",
@@ -169,7 +169,7 @@ export func HomePage({ navigate, theme }) {
             <div className="container">
                 <div className="hero-grid">
                     <div>
-                        <p className="section-eyebrow">Native Desktop Terminal</p>
+                        <p className="section-eyebrow">Desktop Terminal</p>
                         <h1 className="hero-title">Minimalist terminal.<br />Built for flow.</h1>
                         <p className="hero-desc">
                             Fast native shells with splits, 88 live themes, inline media, and an opt-in local agent.
@@ -229,10 +229,10 @@ export func HomePage({ navigate, theme }) {
 
         <section className="section theme-gallery-section">
             <div className="container">
-                <p className="section-eyebrow">Native Desktop Captures</p>
+                <p className="section-eyebrow">Desktop Captures</p>
                 <h2 className="section-title">Real terminal renders by theme.</h2>
                 <p className="theme-gallery-lead">
-                    Captured directly from the running native desktop binary with zero browser emulation. Select a palette to inspect each live theme capture.
+                    Captured directly from `upterm` with no browser emulation. Select a palette to inspect each theme.
                 </p>
 
                 <div className="theme-gallery-tabs" role="tablist" aria-label="Native theme captures">
@@ -253,7 +253,7 @@ export func HomePage({ navigate, theme }) {
                     <div className="theme-gallery-frame">
                         <img
                             src={activeShotSrc}
-                            alt={"upterm native desktop capture in " + activeShot.label + " theme"}
+                            alt={"upterm desktop capture in " + activeShot.label + " theme"}
                             className="theme-gallery-img"
                             loading="eager"
                             decoding="async"

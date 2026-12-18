@@ -7,7 +7,7 @@ export const UPTERM_RELEASES = [
         tag: "v0.1.0",
         date: "2026-12-16",
         latest: true,
-        summary: "Native desktop terminal for macOS (Cocoa + CoreText), Windows (Win32 + DWM + ConPTY), and Linux (GTK3 + Cairo) with nested splits, 88 live themes, inline media lightbox, native IME, and sandboxed .up plugins.",
+        summary: "Desktop terminal for macOS (Cocoa + CoreText), Windows (Win32 + DWM + ConPTY), and Linux (GTK3 + Cairo) with nested splits, 88 themes, inline media lightbox, IME support, and sandboxed .up plugins.",
         releaseUrl: "https://github.com/KennethanCeyer/upterm/releases/tag/v0.1.0",
         packages: [
             {

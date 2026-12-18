@@ -16,7 +16,7 @@ export const DOC_CHAPTERS = [
             {
                 id: "launch",
                 heading: "Launching upterm",
-                body: "Run `upterm` with no flags to open the native desktop window using your default shell profile. CLI flags let you inspect discovered shells, list all 88 built-in themes, or validate guardrails before opening a window.",
+                body: "Run `upterm` with no flags to open a window using your default shell profile. CLI flags let you inspect discovered shells, list all 88 built-in themes, or check guardrails before opening a window.",
                 demo: {
                     dark: "/images/hero_dark.webp",
                     light: "/images/hero_light.webp",
@@ -30,7 +30,7 @@ export const DOC_CHAPTERS = [
             {
                 id: "architecture",
                 heading: "Built-In Capabilities at a Glance",
-                body: "`upterm` compiles into a single native binary for macOS, Linux, and Windows with built-in terminal emulation, split panes, inline media, and command safety checks.",
+                body: "`upterm` compiles into a single executable for macOS, Linux, and Windows with built-in terminal emulation, split panes, inline media, and command safety checks.",
                 table: {
                     headers: ["Area", "What It Provides"],
                     rows: [
@@ -122,7 +122,7 @@ export const DOC_CHAPTERS = [
                         ["Drag tab onto pane edge", "Docks the live PTY into a horizontal or vertical split"],
                         ["Drag split grip bar to center", "Swaps the two split panes in place"],
                         ["Drag split grip bar to titlebar", "Promotes the split pane back into an independent tab"],
-                        ["Drag tab or pane outside window", "Tears off the live PTY into a brand-new native window"],
+                        ["Drag tab or pane outside window", "Tears off the running PTY into a new window"],
                         ["Drag into another upterm window", "Merges tabs or docks splits across windows cleanly"]
                     ]
                 }
@@ -411,7 +411,7 @@ export const DOC_CHAPTERS = [
                         ["Right Arrow / End", "Accept ghost suggestion", "Completes live history auto-suggestion"],
                         ["Type @", "Inline @ IntelliSense", "Tab/Right accepts, Enter runs, Esc cancels"],
                         ["Ctrl+Click", "Open URL or local path", "Launches browser or OS file handler"],
-                        ["Ctrl+, / Ctrl+Shift+L", "Settings drawer / Light & Dark", "Live 88-theme switcher and monochrome toggle"],
+                        ["Ctrl+, / Ctrl+Shift+L", "Settings drawer / Light & Dark", "88 theme switcher and monochrome toggle"],
                         ["Ctrl+= / Ctrl+- / Ctrl+0", "Font zoom / reset", "Scales 10 px to 28 px (default 13 px)"],
                         ["Ctrl+L / Esc", "Clear screen / close overlay", "Dismisses @, search, fzf, Settings, or Lightbox"]
                     ]

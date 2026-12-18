@@ -19,7 +19,7 @@ export func PlaygroundPage({ navigate, theme }) {
             <div className="btn-row" style={{ marginTop: "32px" }}>
                 <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>
                     <i className="ri-download-line" aria-hidden="true" />
-                    <span>Install Native Binary</span>
+                    <span>Download upterm</span>
                 </a>
                 <a href="/docs/at-commands" className="btn-secondary" onClick={(e) => go(e, "/docs/at-commands")}>
                     <i className="ri-shield-check-line" aria-hidden="true" />

@@ -9,7 +9,7 @@ const TOUR_CHAPTERS = [
         tab: "Tabs & Splits",
         title: "Fluid splits, focus dimming, and 5s restore.",
         summary: "Resize nested vertical and horizontal panes smoothly while inactive shells dim gently and closed tabs stay recoverable for 5 seconds.",
-        shortcut: "Alt+1..3 · Ctrl+D · Ctrl+Shift+T",
+        shortcut: "Alt+1..3, Ctrl+D, Ctrl+Shift+T",
         details: [
             { badge: "Alt+1..3", text: "Numbered tab jump badges with instant focus switch" },
             { badge: "Ctrl+D", text: "Live resizable split divider with active pane contrast" },
@@ -21,8 +21,8 @@ const TOUR_CHAPTERS = [
         num: "02",
         tab: "Workspace & Docking",
         title: "Zoom-out overview and drag-to-split docking.",
-        summary: "Step back to a Space-style overview of all terminal workspaces, drag panes across drop zones, or tear a split into its own native window.",
-        shortcut: "Drag Grip · Tear-Off · 0.48x Overview",
+        summary: "Step back to a Space-style overview of all terminal workspaces, drag panes across drop zones, or tear a split into its own window.",
+        shortcut: "Drag Grip, Tear-Off, 0.48x Overview",
         details: [
             { badge: "0.48x View", text: "Overview zoom-out reveals sibling terminal workspaces" },
             { badge: "Drag-Dock", text: "Snap panes into 50/50 split targets with live guides" },
@@ -35,7 +35,7 @@ const TOUR_CHAPTERS = [
         tab: "88 Live Themes",
         title: "88 built-in palettes with zero-reload preview.",
         summary: "Slide open the right Settings drawer and crossfade across Mono Dark, Nord, Tokyo Night, Mono Light, or custom .colortheme palettes instantly.",
-        shortcut: "Ctrl+, · 88 Palettes · .colortheme",
+        shortcut: "Ctrl+,, 88 Palettes, .colortheme",
         details: [
             { badge: "24-bit SGR", text: "TrueColor ANSI rendering across dark and light palettes" },
             { badge: "Zero Reload", text: "Active shells stay running while colors crossfade live" },
@@ -48,7 +48,7 @@ const TOUR_CHAPTERS = [
         tab: "Local Agent & Guardrails",
         title: "RAM-only local agent with command guardrails.",
         summary: "Summon the bottom Agent HUD with @ to stream local open-weights models while destructive commands are blocked before execution.",
-        shortcut: "@agent · 0 B Disk · Guardrail Active",
+        shortcut: "@agent, 0 B Disk, Guardrail Active",
         details: [
             { badge: "Guardrail", text: "Blocks rm -rf and git push -f while allowing tail -f" },
             { badge: "RAM Only", text: "0 B agent context written to disk; volatile buffer only" },
@@ -61,7 +61,7 @@ const TOUR_CHAPTERS = [
         tab: "Media, IME & Search",
         title: "Inline Lightbox, native CJK IME, and fuzzy search.",
         summary: "Expand inline image thumbnails to a zoomable Lightbox, compose Korean and Japanese at the cell cursor, and rank history with fzf matching.",
-        shortcut: "25–400% Zoom · CJK Preedit · Ctrl+Shift+F",
+        shortcut: "25-400% Zoom, CJK Preedit, Ctrl+Shift+F",
         details: [
             { badge: "Lightbox", text: "Inline image thumbnails expand cleanly from 25% to 400%" },
             { badge: "CJK Native", text: "Inline preedit underline right on the active terminal cell" },
@@ -168,7 +168,7 @@ const WORKSPACE_CARDS = [
         shell: "Zsh",
         icon: "ri-terminal-box-line",
         cmd: "up test --watch tests/",
-        out: "52 passed · 0 failed · 18ms",
+        out: "52 passed, 0 failed, 18ms",
         slot: "bl"
     },
     {
@@ -559,7 +559,7 @@ func drawOverviewCanvas(ctx, w, h, t, pal, reduced) {
     ctx.stroke()
     ctx.font = "600 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
     ctx.fillStyle = pal.ink
-    ctx.fillText("WORKSPACE OVERVIEW · 0.48x", tagX + 14, tagY + 10.5)
+    ctx.fillText("WORKSPACE OVERVIEW  0.48x", tagX + 14, tagY + 10.5)
 }
 
 func drawThemesCanvas(ctx, w, h, t, pal, themeIdx, nextThemeIdx, blendT, reduced) {
@@ -623,7 +623,7 @@ func drawThemesCanvas(ctx, w, h, t, pal, themeIdx, nextThemeIdx, blendT, reduced
     y = y + lh + 12
     ctx.font = "600 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
     ctx.fillStyle = pal.dim
-    ctx.fillText("ACTIVE PALETTE SPECTRUM  ·  " + curTheme.name.toUpperCase(), 16, y)
+    ctx.fillText("ACTIVE PALETTE SPECTRUM  " + curTheme.name.toUpperCase(), 16, y)
 
     y = y + 14
     const swatches = [pal.ink, pal.muted, pal.cyan, pal.green, pal.amber, pal.magenta, pal.red]
@@ -739,7 +739,7 @@ func drawAgentCanvas(ctx, w, h, t, pal, reduced) {
 
     ctx.font = "500 11px \"Roboto Mono\", ui-monospace, Menlo, monospace"
     ctx.fillStyle = pal.muted
-    ctx.fillText("risk=high · recursive delete intercepted", 92, y)
+    ctx.fillText("risk=high, recursive delete intercepted", 92, y)
 
     // Trace 3: Safe command ALLOWED
     y = y + lh + 10
@@ -790,7 +790,7 @@ func drawAgentCanvas(ctx, w, h, t, pal, reduced) {
 
         ctx.font = "500 10px \"Roboto Mono\", ui-monospace, Menlo, monospace"
         ctx.fillStyle = pal.dim
-        ctx.fillText("RAM BUFFER 312 MB · DISK 0 B · GUARDRAIL ON", 18, traceY + 34)
+        ctx.fillText("RAM BUFFER 312 MB, DISK 0 B, GUARDRAIL ON", 18, traceY + 34)
     }
 }
 
@@ -867,7 +867,7 @@ func drawMediaFzfCanvas(ctx, w, h, t, pal, state, reduced) {
     ctx.fillStyle = pal.ink
     ctx.fillText("echo '", 42, imeY)
 
-    const preedit = "café · naïve"
+    const preedit = "café, naïve"
     const preX = 42 + ctx.measureText("echo '").width
     const preW = ctx.measureText(preedit).width
     ctx.fillStyle = hexAlpha(pal.cyan, 0.16)
@@ -907,7 +907,7 @@ func drawMediaFzfCanvas(ctx, w, h, t, pal, state, reduced) {
         ctx.fillRect(52, fy + 7, 1.5, 12)
     }
     ctx.fillStyle = pal.dim
-    ctx.fillText("Ctrl+Shift+F · 4/128", w - 148, fy + 13)
+    ctx.fillText("Ctrl+Shift+F  4/128", w - 148, fy + 13)
 
     const activeRow = reduced ? 0 : (Math.floor(t * 0.7) % FZF_ROWS.length)
     ctx.font = "500 11px \"Roboto Mono\", ui-monospace, Menlo, monospace"
@@ -1209,13 +1209,13 @@ func MorphWindowStage({
                 {isOverview && <div className="ut-primary-mini-bar">
                     <span className="ut-overview-card-title">
                         <i className="ri-draggable" aria-hidden="true" />
-                        <span>Primary · Zsh + Bash</span>
+                        <span>Primary, Zsh + Bash</span>
                     </span>
                     <span className="ut-overview-card-shell tnum">ACTIVE</span>
                 </div>}
                 {isOverview && <div className="ut-primary-mini-body">
                     <div className="ut-overview-card-cmd">~/upterm $ up test tests/</div>
-                    <div className="ut-overview-card-out">52 passed, 0 failed · drag grip to dock</div>
+                    <div className="ut-overview-card-out">52 passed, 0 failed, drag grip to dock</div>
                 </div>}
             </div>
 
@@ -1253,7 +1253,7 @@ func MorphWindowStage({
                     </div>
                 </div>
                 <div className="ut-drawer-sec">
-                    <span className="ut-drawer-lbl tnum">Font Scale · 13 px</span>
+                    <span className="ut-drawer-lbl tnum">Font Scale  13 px</span>
                     <div className="ut-drawer-row">
                         <span className="ut-drawer-btn">A-</span>
                         <span className="ut-drawer-btn">A+</span>
@@ -1266,7 +1266,7 @@ func MorphWindowStage({
                 <div className="ut-agent-hud-head">
                     <span className="ut-agent-hud-title">
                         <span className="ut-agent-dot" />
-                        <span>Local Agent · gemma3:1b</span>
+                        <span>Local Agent, gemma3:1b</span>
                     </span>
                     <span className="ut-agent-hud-acts tnum">
                         <span>0 B disk</span>
@@ -1283,7 +1283,7 @@ func MorphWindowStage({
             {/* Subtle Chapter Status Pill for Media/IME/Search (Chapter 05) */}
             <div className={"ut-morph-media-pill" + (isMedia ? " is-open" : "")} aria-hidden={!isMedia}>
                 <i className="ri-image-line" aria-hidden="true" />
-                <span className="tnum">Lightbox · CJK IME · fzf</span>
+                <span className="tnum">Lightbox, CJK IME, fzf</span>
             </div>
         </div>
     </div>
@@ -1539,7 +1539,7 @@ export func TerminalScrollShowcase({ theme, navigate }) {
                             <p className="section-eyebrow tnum">
                                 {activeChapter.num} / 05  INTERACTIVE WORKSPACE
                             </p>
-                            <h2 className="ut-tour-section-title">One native window. Five fluid modes.</h2>
+                            <h2 className="ut-tour-section-title">One window, 5 workflows</h2>
                         </div>
                         <div className="ut-tour-shortcut-pill tnum">
                             <i className="ri-keyboard-line" aria-hidden="true" />
@@ -1610,7 +1610,7 @@ export func TerminalScrollShowcase({ theme, navigate }) {
 
                             <div className="ut-tour-action-bar">
                                 <div className="ut-tour-action-meta">
-                                    <span className="ut-tour-action-label">Ready for a faster native terminal?</span>
+                                    <span className="ut-tour-action-label">Download upterm</span>
                                     <div className="ut-finale-cmd">
                                         <code className="install-cmd">curl -fsSL ... | sh</code>
                                         <button type="button" className="code-action-btn" onClick={copyInstall} aria-label="Copy install command">
@@ -1690,7 +1690,7 @@ export func TerminalScrollShowcase({ theme, navigate }) {
                         <div className="ut-mobile-finale">
                             <div>
                                 <p className="section-eyebrow">Ready to switch</p>
-                                <h3 className="ut-finale-title">Ready for a faster native terminal?</h3>
+                                <h3 className="ut-finale-title">Download upterm</h3>
                             </div>
                             <div className="btn-row">
                                 <a href="/downloads" className="btn-primary" onClick={(e) => go(e, "/downloads")}>

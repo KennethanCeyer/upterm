@@ -136,7 +136,7 @@ sha256sum upterm-v0.1.0-linux-x86_64.deb
 # Install Debian/Ubuntu package (automatically pulls GTK3 + Cairo deps)
 sudo apt install ./upterm-v0.1.0-linux-x86_64.deb
 
-# Confirm installation and run native desktop window
+# Confirm installation and open upterm
 which upterm && upterm --version
 upterm --profiles`
     }
@@ -318,7 +318,7 @@ export func InstallPage({ navigate, theme }) {
                     <p className="section-eyebrow">Downloads</p>
                     <h1 className="section-title">Download upterm {latest.tag}</h1>
                     <p className="section-lead">
-                        Native installers and portable packages for macOS, Windows, and Linux. Self-contained pure up binary with nested splits, 88 themes, inline media, and sandboxed plugins.
+                        Installers and portable archives for macOS, Windows, and Linux. Self-contained executable with nested splits, 88 themes, inline media, and sandboxed plugins.
                     </p>
                 </div>
                 {detectedInfo && detectedInfo.detected && <span className="dl-detected-pill">

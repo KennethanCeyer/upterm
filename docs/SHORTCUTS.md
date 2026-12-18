@@ -17,7 +17,7 @@
 | Toggle split pane zoom | `Ctrl+Shift+Enter` | Maximizes the active split pane to fill the terminal viewport, or restores the split layout |
 | Dock tab into horizontal or vertical split | Drag tab into pane Left, Right, Top, or Bottom edge | Displays a translucent blue drop-zone preview and docks the live PTY into a split view |
 | Re-dock or promote split pane | Drag split pane top grip bar | Moves a pane to another side, swaps on center, or promotes it to a tab when dropped on the titlebar |
-| Tear off tab or split pane into new window | Drag tab or split pane outside the window | Detaches the running PTY into a brand-new native window without restarting the shell |
+| Tear off tab or split pane into new window | Drag tab or split pane outside the window | Detaches the running PTY into a new window without restarting the shell |
 | Merge tabs or panes across windows | Drag tab or split pane into another `upterm` window | Drops onto the target titlebar to merge tabs, or onto a pane edge to split across windows |
 | Switch default shell | Right-click OS icon beside `+` | Opens the styled Default Shell menu and updates the default shell immediately |
 
@@ -49,7 +49,7 @@
 | Action | Shortcut | Notes |
 | --- | --- | --- |
 | Find in terminal | `Cmd+F` / `Ctrl+F` | Floating search bar with visible 1px cursor, match counter, Prev/Next (`Shift+Enter` / `Enter`), and explicit Close (`×`) button |
-| Toggle Full-Width Bottom Agent Split | `Cmd+Shift+A` / `Ctrl+Shift+A` | Opens or closes the spacious full-width bottom Agent split with a draggable 1px top divider |
+| Toggle Full-Width Bottom Agent Split | `Cmd+Shift+A` / `Ctrl+Shift+A` | Opens or closes the bottom Agent split with a draggable 1px top divider |
 | Fuzzy command search (fzf style) | `Ctrl+Shift+F` | Ranks previous commands by subsequence fuzzy match (`Enter` runs selection) |
 | Accept live auto-suggestion | `Right Arrow` or `End` | Accepts the ghost completion suffix shown after the cursor |
 | Open URL or local file path | `Ctrl+Click` | Launches web URLs in the default browser and opens local paths with the OS handler |
