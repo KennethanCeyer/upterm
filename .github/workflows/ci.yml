@@ -145,7 +145,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          & up.exe test --coverage --no-cache tests/
+          # Warm up the shared runtime object on 1 thread first to avoid Windows file-lock races in 4-way parallel test compilation
+          & up.exe test --coverage tests/rich_bridge_test.up
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & up.exe test --coverage tests/
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Strict 0-byte memory leak checks (Linux)
