@@ -17,7 +17,7 @@ permissions:
   attestations: write
 
 env:
-  UP_VERSION: "0.3.0"
+  UP_VERSION: "0.4.1"
 
 jobs:
   build-binaries:
@@ -41,7 +41,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
-      - name: Install standalone up v0.3.0
+      - name: Install standalone up v0.4.1
         run: |
           set -euo pipefail
           curl -fsSL "https://raw.githubusercontent.com/KennethanCeyer/up/v${UP_VERSION}/install.sh" | UP_VERSION="v${UP_VERSION}" sh
