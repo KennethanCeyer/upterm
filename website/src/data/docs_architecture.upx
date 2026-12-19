@@ -1,0 +1,239 @@
+import { UPTERM_MODULE_BUS_CAST } from './casts.upx'
+
+export const DOCS_ARCHITECTURE = [
+    {
+        slug: "plugins-and-extensions",
+        group: "Extensions & Architecture",
+        title: "Extensions & Plugin SDK",
+        subtitle: "upx capability sandbox, built-in .up extensions & CLI scaffold",
+        description: "Build fault-isolated .up (upx) or legacy JavaScript plugins with custom @ commands, output hook badges, inline preview cards, and strict step-budget sandboxing.",
+        related: ["at-commands", "inline-media", "upstudio-module", "gpu-rendering-architecture"],
+        sections: [
+            {
+                id: "upx-sandbox-model",
+                heading: "Capability-Sandboxed .up (upx) Execution Model",
+                body: "Unlike terminal plugins that run arbitrary host code in your shell process, every `.up` extension executes inside `upx run --sandbox --max-steps 50000` (`src/extensions/host.up`). Privileged host modules (`os`, `file`, `process`, `c`) are blocked by the capability sandbox, infinite loops terminate cleanly at the step budget, and uncaught faults record into `ExtensionHost.lastError` so live shells never freeze or crash.",
+                table: {
+                    headers: ["Built-In Extension", "Hooks / Commands", "Behavior"],
+                    rows: [
+                        ["extensions/youtube-preview", "onOutput, onPaste", "Detects YouTube watch, shorts, live, and youtu.be URLs with timestamps and renders expandable inline cards"],
+                        ["extensions/json-inspector", "onOutput", "Recognizes JSON object lines in terminal output and surfaces key-count summaries"],
+                        ["extensions/git-status", "onOutput", "Extracts branch and dirty-state badges from git status output"],
+                        ["extensions/sysinfo-command", "@sysinfo, @calc", "Registers built-in @sysinfo runtime readout and @calc expression evaluator"]
+                    ]
+                }
+            },
+            {
+                id: "manifest-and-entry",
+                heading: "Plugin Manifest & Entry Hooks",
+                body: "Install user plugins in `~/.config/upterm/plugins/<id>/` (Linux), `~/Library/Application Support/upterm/plugins/<id>/` (macOS), or `%APPDATA%\\upterm\\plugins\\<id>\\` (Windows). Each directory contains `manifest.json` and `index.up` (or legacy `index.js`).",
+                codeTitle: "manifest.json",
+                codeLang: "json",
+                code: "{\n  \"id\": \"deploy-tools\",\n  \"name\": \"Deploy Tools\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Adds @deploycheck command and inline release status cards.\",\n  \"runtime\": \"upx\",\n  \"entry\": \"index.up\",\n  \"hooks\": [\"onOutput\", \"onPaste\"],\n  \"commands\": [\n    {\n      \"name\": \"deploycheck\",\n      \"usage\": \"@deploycheck <env>\",\n      \"description\": \"Check release health for an environment.\"\n    }\n  ],\n  \"permissions\": [\"commands\", \"render.inline\"]\n}"
+            },
+            {
+                id: "plugin-entry-code",
+                heading: "Implementing index.up & Scaffolding via CLI",
+                body: "Export `onOutput(text: str) -> str`, `onPaste(text: str) -> str`, and `onCommand(cmdId: str, argJson: str) -> str`. Use `upterm --plugin-scaffold` to generate a ready-to-run starter plugin in one command.",
+                codeTitle: "index.up (sandboxed .up plugin)",
+                codeLang: "up",
+                code: "func onOutput(text: str) -> str {\n    return \"[]\"\n}\n\nfunc onCommand(cmdId: str, argJson: str) -> str {\n    if cmdId == \"deploycheck\" {\n        return \"{\\\"ok\\\":true,\\\"status\\\":\\\"healthy\\\"}\"\n    }\n    return \"{\\\"ok\\\":false,\\\"error\\\":\\\"unknown command\\\"}\"\n}"
+            },
+            {
+                id: "plugin-cli-workflow",
+                heading: "Scaffolding, Installing & Testing Plugins",
+                body: "Test extension output hooks and install custom plugin directories directly from the CLI before launching the GUI.",
+                codeTitle: "Plugin CLI workflow",
+                codeLang: "bash",
+                code: "# Generate starter manifest.json + index.up\nupterm --plugin-scaffold ./deploy-tools deploy-tools deploycheck\n\n# Install & activate into your user plugins directory\nupterm --plugin-install ./deploy-tools\n\n# Evaluate built-in & installed extension hooks against sample output\nupterm --eval-ext \"https://youtu.be/dQw4w9WgXcQ?t=42\"\n\n# Disable a specific extension without deleting it by adding its ID to\n# \"disabledExtensions\": [\"youtube-preview\"] in config.json",
+                tip: "Keep `onOutput` fast and pure — `upterm` invokes it incrementally on newly completed terminal rows so large `cat` bursts stay O(delta)."
+            }
+        ]
+    },
+    {
+        slug: "upstudio-module",
+        group: "Extensions & Architecture",
+        title: "UpStudio Embedded Module",
+        subtitle: "Zero-overhead in-process ModuleBus mounting (builtin.upterm-pane)",
+        description: "Mount upterm's live PTY, VT100 emulator, multi-shell dock tabs, inline media engine, and safety guardrails directly inside UpStudio via the in-process builtin.upterm-pane ModuleBus adapter.",
+        related: ["pty-backends", "inline-media", "gpu-rendering-architecture", "plugins-and-extensions"],
+        sections: [
+            {
+                id: "zero-copy-mounting",
+                heading: "Zero-Copy In-Process Mounting via upkg.toml",
+                body: "Because both `upterm` and `upstudio` compile into the same native LLVM binary via `upkg.toml`, `src/module/upstudio_adapter.up` exposes `builtin.upterm-pane` with **zero IPC pipes, zero JSON serialization hops, and zero sidecar processes**. UpStudio passes its own `NativeHost` handle directly into `createUptermPaneModuleWithHost()`.",
+                codeTitle: "upstudio/upkg.toml dependency",
+                codeLang: "toml",
+                code: "[dependencies]\nupkit = \"../upkit\"\nupterm = \"../upterm\""
+            },
+            {
+                id: "embed-up-code",
+                heading: "Mounting & Direct Frame-Loop API",
+                body: "Inside UpStudio's bottom-dock paint loop, call `pollAllTabs()` and `consumeDirty()` to skip redundant repaints, then read typed `tabSummaries()`, `visibleLines(maxRows)`, and `activeMediaPreviews()` directly without string roundtrips.",
+                codeTitle: "Mounting UptermPaneModule in UpStudio",
+                codeLang: "up",
+                code: "import NativeHost from upkit.platform.native_host\nimport UptermPaneModule, createUptermPaneModuleWithHost from upterm.module.upstudio_adapter\n\nfunc mountEmbeddedTerminal(host: NativeHost, workspaceDir: str) -> UptermPaneModule {\n    pane = createUptermPaneModuleWithHost(host, workspaceDir, 120, 24)\n    pane.openTab(\"\", workspaceDir, true)\n    return pane\n}",
+                table: {
+                    headers: ["Direct Method", "Purpose", "Complexity"],
+                    rows: [
+                        ["pollAllTabs() -> int", "Non-blocking poll of all live dock PTYs, VT feed, OSC 1337 media drain & unread flag update", "O(bytes read)"],
+                        ["consumeDirty() -> bool", "Returns true only when PTY output, tab selection, resize, or media changed", "O(1)"],
+                        ["tabSummaries() -> List<DockTabSummary>", "Typed metadata for dock tab strip (tabId, shellId, title, icon, active, mediaCount, unread)", "O(tabs)"],
+                        ["visibleLines(maxRows: int) -> List<str>", "Trailing visible VT100 rows bounded to the bottom-dock height", "O(visibleRows)"],
+                        ["activeMediaPreviews() -> List<DockMediaPreview>", "Typed inline image/audio/video/embed cards for the active dock tab", "O(media items)"]
+                    ]
+                }
+            },
+            {
+                id: "module-bus-commands",
+                heading: "ModuleBus Command Surface & CLI Probing",
+                body: "`pane.invoke(command, payload, arg)` exposes 20 structured commands (`exec`, `guard`, `tab.*`, `pty.*`, `vt.*`, `media.*`, `shells`, `status`) returning `UptermModuleResponse(ok, moduleId, command, output, error, elapsedUs)`.",
+                codeTitle: "Inspect & invoke builtin.upterm-pane from CLI",
+                codeLang: "bash",
+                code: "# Print ModuleBus descriptor & all 20 exported commands\nupterm --module-info\n\n# Invoke commands in-process with microsecond timing telemetry\nupterm --module-invoke status\nupterm --module-invoke shells\nupterm --module-invoke guard \"tail -f /var/log/app.log\"\nupterm --module-invoke exec \"echo upstudio_pane_ok\"",
+                cast: {
+                    title: "builtin.upterm-pane ModuleBus CLI probe",
+                    data: UPTERM_MODULE_BUS_CAST
+                },
+                tip: "Always call `pane.shutdown()` when closing an UpStudio workspace so every embedded PTY handle is terminated and inline media buffers are freed with 0 leaked bytes."
+            }
+        ]
+    },
+    {
+        slug: "gpu-rendering-architecture",
+        group: "Extensions & Architecture",
+        title: "GPU Rendering & Latency Architecture",
+        subtitle: "Input-to-photon pipeline, O(1) ScrollbackRing, Mode 2026 & 0-byte leaks",
+        description: "Explore how upterm achieves crisp frame pacing and low typing latency across macOS Cocoa/CoreText, Windows Win32/DWM, and Linux GTK3/Cairo with an O(1) ring buffer and strict 0-byte memory leak verification.",
+        related: ["pty-backends", "window-docking", "fonts-unicode", "clipboard-and-osc"],
+        sections: [
+            {
+                id: "input-to-photon",
+                heading: "Input-to-Photon Pipeline & Native OS Renderers",
+                body: "`upterm` is built directly on `upkit`'s native OS windowing layer — no browser engine, no DOM reconciliation, and no JavaScript garbage-collection pauses in the native terminal path. Keystrokes enter through the OS IME hook, write immediately to the non-blocking PTY master, and incoming bytes parse in a single pass through `src/vt/` before painting straight onto native GPU-composited surfaces.",
+                platforms: {
+                    macos: "**Cocoa + CALayer + CoreText (Retina 2x)**: Renders crisp subpixel-aligned glyphs into 2x backing stores with native Apple Silicon composition and `MacImeHost` integration.",
+                    windows: "**Win32 + DWM + DirectWrite/GDI**: Uses frameless `WM_NCHITTEST` custom chrome, Per-Monitor DPI v2 scaling, and zero-overhead ConPTY polling.",
+                    linux: "**GTK3 + Cairo + Pango**: Client-side window decorations, HiDPI scale-factor tracking, and low-latency IBus/Fcitx `GtkIMContext` key filtering."
+                },
+                bullets: [
+                    "**Synchronized Output (Mode 2026, `?2026h` / `?2026l`)**: While a TUI (`nvim`, `btop`, `claude`, `codex`) repaints a frame inside a Mode 2026 block, `visibleLines()` serves the last completed atomic snapshot so you never see half-drawn tearing or flicker.",
+                    "**Dirty-row culling**: `VtEmulator` and `UptermPaneModule.consumeDirty()` skip frames when no PTY bytes, cursor blink ticks, or UI interactions occurred, keeping idle CPU usage near 0%.",
+                    "**Modular VT decomposition**: `src/vt/` separates state-machine parsing (`vt_parser.up`), CSI/OSC/DCS handlers (`vt_handlers.up`), ring-buffer screen (`vt_screen.up`), and UAX #29 Unicode width (`vt_unicode.up`) for predictable cache locality."
+                ]
+            },
+            {
+                id: "ringbuffer-benchmarks",
+                heading: "O(1) Scrollback Ring Buffer & Strict 0-Byte Leak Gate",
+                body: "`ScrollbackRing` (`src/vt/vt_screen.up`) uses a fixed-capacity circular array paired with a cumulative byte-budget guard (`maxScrollbackBytes`) and a batch newline fast-path. Evicting old lines at 100,000+ rows is O(1) pointer advancement with zero array shifting, and every CI run enforces strict 0-byte leak checks (`UP_LEAK_STRICT=1`) across 14 core test suites.",
+                table: {
+                    headers: ["Metric", "Verified Result", "Test Harness"],
+                    rows: [
+                        ["100,000-line mixed stress parse (ASCII + CJK + Emoji + P10k)", "165 ms (Apple Silicon arm64)", "tests/vt_unicode_stress_test.up"],
+                        ["Peak scrollback ring memory under 100k burst", "4.04 MB bounded", "ScrollbackRing maxScrollbackBytes"],
+                        ["Strict memory leak gate (14 test binaries)", "0 live_allocs, 0 leaked_bytes, 0 bad_frees", "UP_LEAK_STRICT=1 OPT=0 in CI"],
+                        ["Automated test coverage gate", "95.5%+ line coverage (58/58 suites, 1,931 assertions)", "up test --coverage --min-coverage 95"]
+                    ]
+                },
+                codeTitle: "Run the 100k stress & strict 0-byte leak checks locally",
+                codeLang: "bash",
+                code: "# Run VT protocol, Unicode, and 100k-line stress tests\nup test --no-cache tests/vt_protocol_vttest_test.up tests/vt_unicode_stress_test.up\n\n# Run strict 0-byte memory leak verification\nUP_LEAK_STRICT=1 up test --no-cache tests/vt_unicode_stress_test.up"
+            }
+        ]
+    },
+    {
+        slug: "clipboard-and-osc",
+        group: "Extensions & Architecture",
+        title: "Clipboard History & Terminal Protocols",
+        subtitle: "Multi-image Clipboard History, OSC 52 policy, OSC 8, DECSTBM & Alt Screen",
+        description: "Work with multi-image Clipboard History and WYSIWYG inline image editing, configure safe OSC 52 clipboard write policies, and inspect upterm's full modern terminal protocol compliance matrix.",
+        related: ["inline-media", "search-history", "shortcuts-reference", "gpu-rendering-architecture"],
+        sections: [
+            {
+                id: "clipboard-history-wysiwyg",
+                heading: "Multi-Image Clipboard History & WYSIWYG Inline Editing",
+                body: "`upterm`'s selection model natively spans both terminal text cells and cursor-anchored inline images. Copying mixed output stores text and thumbnails together in Clipboard History (`Alt+Shift+V`), newest first.",
+                bullets: [
+                    "`Alt+C` / `Cmd+C` / `Ctrl+Insert` copies selected text together with any inline images inside the range.",
+                    "`Alt+V` / `Cmd+V` / `Ctrl+V` pastes text (protected by Bracketed Paste multiline checks) or inserts rounded-box cropped images right at the cursor.",
+                    "`Alt+Shift+V` opens Clipboard History to inspect and re-paste recent text and multi-image items.",
+                    "`Backspace` or `Delete` adjacent to a pasted inline image removes it cleanly in WYSIWYG fashion."
+                ]
+            },
+            {
+                id: "osc52-policy",
+                heading: "OSC 52 Safe Clipboard Writes (SSH & tmux Integration)",
+                body: "Remote tools over SSH (`nvim`, `tmux`, `yazi`) emit `OSC 52` (`\\x1b]52;c;<base64>\\x07`) to copy text straight to your local desktop clipboard. Because unrestricted clipboard access can be abused by untrusted terminal output, `upterm` enforces a configurable policy (`ask` | `allow` | `deny`), strips control characters, rejects `OSC 52` clipboard read queries (`?`), and caps payloads at `64 KB`.",
+                codeTitle: "Testing OSC 52 write & OSC 8 hyperlinks directly",
+                codeLang: "bash",
+                code: "# Write \"hello from upterm\" to clipboard via OSC 52 (base64)\nprintf '\\033]52;c;%s\\007' \"$(printf 'hello from upterm' | base64)\"\n\n# Emit a clickable OSC 8 hyperlink (Cmd+Click on macOS, Ctrl+Click on Win/Linux)\nprintf '\\033]8;;https://upterm.uplang.dev/docs\\007Open upterm Docs\\033]8;;\\007\\n'"
+            },
+            {
+                id: "protocol-matrix",
+                heading: "Modern Terminal Protocol Compliance Matrix",
+                body: "Summary of standards implemented in `src/vt/` and verified by `tests/vt_protocol_vttest_test.up` (187 assertions).",
+                table: {
+                    headers: ["Standard / Sequence", "Support Level", "Notes"],
+                    rows: [
+                        ["VT100 / VT220 / XTerm CSI", "Full", "DECSTBM scroll regions, IL/DL, RI/IND/NEL, Origin Mode (?6h), DSR (6n), RIS (ESC c)"],
+                        ["Alt Screen (?1049h / ?1049l)", "Full", "Isolated buffer + saved cursor for vim, htop, btop, lazygit"],
+                        ["SGR Styling", "Full", "16/256/24-bit TrueColor, Bold/Italic/Dim/Reverse/Strikethrough, Undercurl (4:3) & underline colors (58;2 / 58:5)"],
+                        ["OSC 133 Shell Integration", "Full", "A/B/C/D;exit Command Blocks, prompt jump, failed badges, block copy & AI diagnosis"],
+                        ["Mode 2026 Synchronized Output", "Full", "Atomic frame snapshotting between ?2026h and ?2026l (zero tearing)"],
+                        ["Kitty Keyboard Protocol", "Full", "Stack-based CSI >/< / = / ? u flags & unambiguous Ctrl/Shift+Enter encoding"],
+                        ["Bracketed Paste (2004)", "Full", "ESC[200~..201~ framing + guardrailInspectPaste() multiline danger dialog"],
+                        ["OSC 0 / 2 / 7 / 8 / 52", "Full", "Window title, CWD tracking, clickable hyperlinks (http/https/mailto/file), policy-guarded clipboard"],
+                        ["OSC 1337 / Sixel / Kitty Graphics / OSC 7770", "Full", "Inline raster images & interactive bidirectional widgets"]
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        slug: "troubleshooting-migration",
+        group: "Extensions & Architecture",
+        title: "Troubleshooting & Migration",
+        subtitle: "Migrating from iTerm2, WezTerm, Alacritty & Ghostty + common fixes",
+        description: "Migrate smoothly from iTerm2, WezTerm, Alacritty, or Ghostty with side-by-side configuration mappings, and quickly resolve font fallback, shell integration, IME, and keybinding conflicts.",
+        related: ["installation", "shell-profiles", "fonts-unicode", "shortcuts-reference"],
+        sections: [
+            {
+                id: "migration-guide",
+                heading: "Migrating from iTerm2, WezTerm, Alacritty & Ghostty",
+                body: "`upterm` adopts familiar split, tab, and theme ergonomics so muscle memory transfers immediately while removing Lua/YAML boilerplate for everyday controls.",
+                table: {
+                    headers: ["Coming From", "Old Workflow / Config", "upterm Equivalent"],
+                    rows: [
+                        ["iTerm2 (macOS)", "Cmd+D / Cmd+Shift+D splits, Cmd+F find, imgcat OSC 1337", "Identical Cmd+D / Cmd+Shift+D, Cmd+F (with Aa/.*), native OSC 1337 + @attach"],
+                        ["WezTerm", "wezterm.lua color_scheme, font_size, split panes", "config.json + live `upterm color theme <id>` & `upterm font size <px>` (zero config reload)"],
+                        ["Alacritty", "alacritty.toml colors/font + external tmux for tabs/splits", "Built-in tabs, nested splits, 5s tab recovery & @layout save/restore without tmux"],
+                        ["Ghostty", "config theme/font/keybind + shell-integration", "UpLight & 88+ built-in themes, OSC 133 Command Blocks, Kitty Keyboard Protocol & Mode 2026"]
+                    ]
+                },
+                codeTitle: "One-line migration starter script (theme + font + scrollback + bell)",
+                codeLang: "bash",
+                code: "# Apply your preferred baseline once — saved automatically to config.json\nupterm color theme uplight-dark\nupterm font family \"JetBrains Mono\"\nupterm font size 14\nupterm pref cursor bar\nupterm pref bell subtle"
+            },
+            {
+                id: "common-troubleshooting",
+                heading: "Practical Troubleshooting Playbook",
+                body: "Quick root-cause fixes for the four most common cross-platform terminal environment issues:",
+                table: {
+                    headers: ["Symptom", "Likely Cause", "Verified Fix"],
+                    rows: [
+                        ["Powerlevel10k / Nerd Font icons show as □", "Active monospace font lacks PUA glyphs", "Install MesloLGS NF or JetBrainsMono Nerd Font and run `upterm font family \"MesloLGS NF\"`"],
+                        ["Korean / Japanese IME commits twice or drops last syllable", "Old binary prior to MacImeHost / IMM32 / GtkIMContext update", "Upgrade to latest upterm and verify via `upterm --native-test` (checks all 4 IME targets)"],
+                        ["New split opens in ~ instead of project directory", "Shell is not emitting OSC 7 CWD updates", "Add the 6-line `OSC 7` + `OSC 133` precmd hook from Shell Profiles & Startup Config"],
+                        ["Ctrl+F or Ctrl+D conflicts with tmux / vim", "Global shortcut intercepts key before PTY", "Use Cmd shortcuts on macOS, or remap via `keybindings` in `config.json`"],
+                        ["Windows WSL distro missing from profile menu", "WSL2 not initialized or `wsl.exe` not on PATH", "Run `wsl --list --quiet` in PowerShell; ensure at least one distro is installed, then re-run `upterm --profiles`"],
+                        ["Local Ollama model not found on `@ <question>`", "Ollama daemon stopped or model not pulled", "Start Ollama (`ollama serve`), pull `ollama pull gemma3:1b`, and verify with `upterm --agent-models`"]
+                    ]
+                },
+                codeTitle: "All-in-one health diagnostic commands",
+                codeLang: "bash",
+                code: "# Run built-in non-destructive diagnostics\nupterm --version\nupterm --no-gui\nupterm --profiles\nupterm --native-test\nupterm --agent-verify",
+                tip: "Still stuck? Click **Report doc issue** below and include the output of `upterm --version && upterm --no-gui` along with your OS and shell."
+            }
+        ]
+    }
+]

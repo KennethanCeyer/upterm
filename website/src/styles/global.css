@@ -4758,3 +4758,207 @@ html[data-theme="dark"] .hero-mac-viewport {
     max-width: calc(100% - 16px);
   }
 }
+
+/* ==========================================================================
+   Docs Standard v2 — Multi-OS Captures, Platform Matrix, Live Sim & Related
+   ========================================================================== */
+.docs-demo-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.docs-demo-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.docs-demo-tab:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.docs-demo-tab.is-active {
+  background-color: var(--accent-soft);
+  border-color: var(--border-focus);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.docs-cast-wrap {
+  margin: var(--space-4) 0 var(--space-5) 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.docs-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.docs-platforms-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: var(--space-4) 0 var(--space-5) 0;
+}
+
+.docs-platform-card {
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  min-width: 0;
+}
+
+.docs-platform-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.docs-platform-head i {
+  font-size: 15px;
+  color: var(--accent);
+}
+
+.docs-platform-card p {
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.docs-note-tip {
+  border-color: var(--border-focus);
+  background-color: var(--accent-soft);
+}
+
+.docs-note-tip i {
+  color: var(--accent);
+}
+
+.docs-live-sim {
+  margin-top: var(--space-8);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.docs-sim-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: var(--space-4);
+}
+
+.docs-sim-hints-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.docs-sim-embed {
+  max-width: 100%;
+}
+
+.docs-related {
+  margin-top: var(--space-10);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.docs-related-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: var(--space-4);
+}
+
+.docs-related-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  text-align: left;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.docs-related-card:hover {
+  border-color: var(--border-focus);
+  background-color: var(--bg-elevated);
+}
+
+.docs-related-group {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.docs-related-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.docs-related-sub {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.docs-empty-filter {
+  font-size: 13px;
+  color: var(--text-tertiary);
+  padding: 8px 10px;
+}
+
+@media (max-width: 820px) {
+  .docs-platforms-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .docs-related-grid {
+    grid-template-columns: 1fr;
+  }
+  .docs-pager {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .docs-pager-btn {
+    width: 100%;
+    text-align: left !important;
+  }
+}

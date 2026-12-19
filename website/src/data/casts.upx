@@ -2,7 +2,9 @@ const ESC = String.fromCharCode(27)
 const RESET = ESC + "[0m"
 const BOLD = ESC + "[1m"
 const DIM = ESC + "[2m"
+const RED = ESC + "[31m"
 const GREEN = ESC + "[32m"
+const YELLOW = ESC + "[33m"
 const CYAN = ESC + "[36m"
 
 func roundTime(t) {
@@ -56,7 +58,7 @@ export const UPTERM_INSTALL_MACOS_CAST = buildCast("Terminal (zsh) - macOS", 80,
     { kind: "out", text: DIM + "Added ~/.local/bin to ~/.zshrc" + RESET, delay: 0.32 },
     { kind: "cmd", text: "upterm --version && upterm --no-gui" },
     { kind: "out", text: "upterm 0.1.0", delay: 0.25 },
-    { kind: "out", text: "upterm ready | os: " + CYAN + "macos" + RESET + " | themes: 88 | Cocoa + CoreText", delay: 0.45 }
+    { kind: "out", text: "upterm ready | os: " + CYAN + "macos" + RESET + " | themes: 92 | Cocoa + CoreText", delay: 0.45 }
 ], "~ % ")
 
 export const UPTERM_INSTALL_WINDOWS_CAST = buildCast("Windows PowerShell - upterm v0.1.0", 80, 15, [
@@ -79,5 +81,37 @@ export const UPTERM_INSTALL_LINUX_CAST = buildCast("Terminal (bash) - Linux", 80
     { kind: "cmd", text: "which upterm && upterm --version && upterm --no-gui" },
     { kind: "out", text: CYAN + "/usr/local/bin/upterm" + RESET, delay: 0.18 },
     { kind: "out", text: "upterm 0.1.0", delay: 0.22 },
-    { kind: "out", text: "upterm ready | os: " + GREEN + "linux" + RESET + " | themes: 88 | GTK3 + Cairo", delay: 0.45 }
+    { kind: "out", text: "upterm ready | os: " + GREEN + "linux" + RESET + " | themes: 92 | GTK3 + Cairo", delay: 0.45 }
 ], "$ ")
+
+export const UPTERM_LIVE_CONTROL_CAST = buildCast("upterm Live OSC 7773 Shell Control", 80, 15, [
+    { kind: "cmd", text: "upterm color theme uplight-dark" },
+    { kind: "out", text: GREEN + "ok:" + RESET + " color;theme;uplight-dark  " + DIM + "(OSC 7773 applied live, persisted)" + RESET, delay: 0.28 },
+    { kind: "cmd", text: "upterm font size 15" },
+    { kind: "out", text: GREEN + "ok:" + RESET + " font;size;15  " + DIM + "(reflowed grid + PTY TIOCSWINSZ)" + RESET, delay: 0.28 },
+    { kind: "cmd", text: "upterm pref bell subtle" },
+    { kind: "out", text: GREEN + "ok:" + RESET + " pref;bell;subtle  " + DIM + "(visual bell + background tab badges)" + RESET, delay: 0.28 },
+    { kind: "cmd", text: "upterm layout split right" },
+    { kind: "out", text: GREEN + "ok:" + RESET + " layout;split;right  " + DIM + "(spawned sibling PTY pane)" + RESET, delay: 0.38 }
+], "~/upterm % ")
+
+export const UPTERM_AGENT_GUARDRAIL_CAST = buildCast("upterm Agent & Safety Guardrail", 80, 15, [
+    { kind: "cmd", text: "upterm --guardrail \"tail -f /var/log/nginx/access.log\"" },
+    { kind: "out", text: GREEN + "ALLOWED" + RESET + " | risk=low | context=stream-follow | safe follow -f flag", delay: 0.3 },
+    { kind: "cmd", text: "upterm --guardrail \"rm -rf /tmp/staging\"" },
+    { kind: "out", text: RED + "BLOCKED" + RESET + " | risk=critical | context=force-delete | destructive recursive removal", delay: 0.32 },
+    { kind: "cmd", text: "upterm --agent-run \"summarize git status\" --plain" },
+    { kind: "out", text: CYAN + "agent:" + RESET + " On branch main. Working tree clean (0 modified, 0 untracked).", delay: 0.35 },
+    { kind: "out", text: YELLOW + "memory:" + RESET + " SessionContextMemory volatile RAM only (0 B persisted to disk)", delay: 0.35 }
+], "~/upterm % ")
+
+export const UPTERM_MODULE_BUS_CAST = buildCast("upterm UpStudio ModuleBus (builtin.upterm-pane)", 80, 15, [
+    { kind: "cmd", text: "upterm --module-info" },
+    { kind: "out", text: "module=" + CYAN + "builtin.upterm-pane" + RESET + " | version=0.2.0 | kind=terminal", delay: 0.25 },
+    { kind: "out", text: DIM + "commands=exec,guard,tab.open,pty.spawn,vt.feed,vt.search,media.attach,..." + RESET, delay: 0.25 },
+    { kind: "cmd", text: "upterm --module-invoke exec \"echo upstudio_pane_ok\"" },
+    { kind: "out", text: "module=builtin.upterm-pane | cmd=exec | ok=" + GREEN + "true" + RESET + " | elapsed=142us", delay: 0.25 },
+    { kind: "out", text: "upstudio_pane_ok", delay: 0.3 },
+    { kind: "cmd", text: "upterm --module-invoke status" },
+    { kind: "out", text: "module=builtin.upterm-pane tabs=1 active=shell-1 running=false media=0 dirty=true", delay: 0.35 }
+], "~/upstudio % ")

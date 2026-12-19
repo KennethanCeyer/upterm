@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { HeadingAnchor, scrollToCurrentHash, scrollToElementById } from 'wrapup'
-import { DOC_CHAPTERS, DOC_GROUPS, findDocChapter } from '../data/docs.upx'
+import { DOC_CHAPTERS, DOC_GROUPS, findDocChapter, findRelatedChapters } from '../data/docs.upx'
 import { CodeBlock } from '../components/CodeBlock.upx'
+import { TermrecCastPlayer } from '../components/TermrecCastPlayer.upx'
+import { TerminalSimulator } from '../components/TerminalSimulator.upx'
 
 func renderInline(text) {
     if !text { return null }
@@ -38,12 +40,55 @@ func renderInline(text) {
     return parts
 }
 
+func DocDemoGallery({ demo, demos, theme }) {
+    const items = demos && demos.length > 0 ? demos : (demo ? [demo] : [])
+    const [activeIdx, setActiveIdx] = useState(0)
+    if items.length === 0 { return null }
+    const safeIdx = activeIdx < items.length ? activeIdx : 0
+    const cur = items[safeIdx]
+
+    return <figure className="docs-demo">
+        {items.length > 1 && <div className="docs-demo-tabs" role="tablist" aria-label="Platform native capture">
+            {items.map((item, idx) => <button
+                key={item.os || idx}
+                type="button"
+                role="tab"
+                aria-selected={idx === safeIdx}
+                className={idx === safeIdx ? "docs-demo-tab is-active" : "docs-demo-tab"}
+                onClick={() => setActiveIdx(idx)}
+            >
+                <i className={item.os === "windows" ? "ri-windows-line" : (item.os && item.os.indexOf("macos") === 0 ? "ri-apple-line" : "ri-palette-line")} aria-hidden="true" />
+                <span>{item.label || item.os}</span>
+            </button>)}
+        </div>}
+        <div className="docs-demo-frame">
+            <img
+                src={theme === "dark" ? cur.dark : cur.light}
+                alt={cur.alt}
+                className="docs-demo-img"
+                loading="lazy"
+                decoding="async"
+            />
+        </div>
+        {cur.caption && <figcaption className="docs-demo-caption">{renderInline(cur.caption)}</figcaption>}
+    </figure>
+}
+
 export func DocsPage({ slug, navigate, theme }) {
     const [query, setQuery] = useState("")
     const [mobileChaptersOpen, setMobileChaptersOpen] = useState(false)
     const chapter = findDocChapter(slug || "quick-start")
+    const relatedChapters = findRelatedChapters(chapter)
     const firstSecId = chapter && chapter.sections && chapter.sections.length > 0 ? chapter.sections[0].id : ""
     const [activeSectionId, setActiveSectionId] = useState(firstSecId)
+
+    const tocItems = chapter.sections.map((s) => ({ id: s.id, heading: s.heading }))
+    if chapter.simulator {
+        tocItems.push({ id: "try-it-live", heading: "Try It Live" })
+    }
+    if relatedChapters.length > 0 {
+        tocItems.push({ id: "related-docs", heading: "Related Guides" })
+    }
 
     useEffect(() => {
         if typeof window === "undefined" || !chapter || !chapter.sections || chapter.sections.length === 0 {
@@ -58,11 +103,11 @@ export func DocsPage({ slug, navigate, theme }) {
             setActiveSectionId(firstSecId)
         }
         const onScroll = () => {
-            let current = chapter.sections[0].id
-            for (let i = 0; i < chapter.sections.length; i = i + 1) {
-                const el = document.getElementById(chapter.sections[i].id)
+            let current = tocItems[0].id
+            for (let i = 0; i < tocItems.length; i = i + 1) {
+                const el = document.getElementById(tocItems[i].id)
                 if el && el.getBoundingClientRect && el.getBoundingClientRect().top <= 140 {
-                    current = chapter.sections[i].id
+                    current = tocItems[i].id
                 }
             }
             setActiveSectionId(current)
@@ -114,13 +159,24 @@ export func DocsPage({ slug, navigate, theme }) {
                     <span>{chapter.title}</span>
                 </span>
                 <span className="docs-mobile-toggle-right">
-                    <span>Chapters</span>
+                    <span>{DOC_CHAPTERS.length} Guides</span>
                     <i className={mobileChaptersOpen ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-hidden="true" />
                 </span>
             </button>
             {mobileChaptersOpen && <div className="docs-mobile-drawer">
+                <div className="docs-search-box">
+                    <i className="ri-search-line" aria-hidden="true" />
+                    <input
+                        type="search"
+                        className="docs-search-input"
+                        placeholder="Filter 20 guides..."
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        aria-label="Filter documentation chapters"
+                    />
+                </div>
                 {DOC_GROUPS.map((grp) => {
-                    const items = DOC_CHAPTERS.filter((c) => c.group === grp)
+                    const items = filtered.filter((c) => c.group === grp)
                     if items.length === 0 { return null }
                     return <div key={grp} className="docs-group">
                         <p className="docs-group-label">{grp}</p>
@@ -134,6 +190,7 @@ export func DocsPage({ slug, navigate, theme }) {
                         </button>)}
                     </div>
                 })}
+                {filtered.length === 0 && <p className="docs-empty-filter">No guides match "{query}".</p>}
             </div>}
         </div>
 
@@ -143,7 +200,7 @@ export func DocsPage({ slug, navigate, theme }) {
                 <input
                     type="search"
                     className="docs-search-input"
-                    placeholder="Filter guides..."
+                    placeholder="Filter 20 guides..."
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     aria-label="Filter documentation chapters"
@@ -165,6 +222,7 @@ export func DocsPage({ slug, navigate, theme }) {
                     </button>)}
                 </div>
             })}
+            {filtered.length === 0 && <p className="docs-empty-filter">No guides match "{query}".</p>}
         </aside>
 
         <article className="docs-article">
@@ -180,31 +238,43 @@ export func DocsPage({ slug, navigate, theme }) {
                     {sec.bullets.map((b, bIdx) => <li key={bIdx}>{renderInline(b)}</li>)}
                 </ul>}
 
-                {sec.demo && <figure className="docs-demo">
-                    <div className="docs-demo-frame">
-                        <img
-                            src={theme === "dark" ? sec.demo.dark : sec.demo.light}
-                            alt={sec.demo.alt}
-                            className="docs-demo-img"
-                            loading="lazy"
-                            decoding="async"
-                        />
-                    </div>
-                    {sec.demo.caption && <figcaption className="docs-demo-caption">{renderInline(sec.demo.caption)}</figcaption>}
-                </figure>}
-
                 {sec.code && <CodeBlock
                     title={sec.codeTitle}
                     lang={sec.codeLang || "bash"}
                     code={sec.code}
                 />}
 
-                {sec.note && <div className="docs-note">
-                    <i className="ri-information-line" aria-hidden="true" />
-                    <div>{renderInline(sec.note)}</div>
+                {(sec.demo || sec.demos) && <DocDemoGallery demo={sec.demo} demos={sec.demos} theme={theme} />}
+
+                {sec.cast && <div className="docs-cast-wrap">
+                    <TermrecCastPlayer cast={sec.cast.data} title={sec.cast.title} theme={theme} />
                 </div>}
 
-                {sec.table && <div style={{ overflowX: "auto" }}>
+                {sec.platforms && <div className="docs-platforms-grid">
+                    {sec.platforms.macos && <div className="docs-platform-card">
+                        <div className="docs-platform-head">
+                            <i className="ri-apple-line" aria-hidden="true" />
+                            <span>macOS</span>
+                        </div>
+                        <p>{renderInline(sec.platforms.macos)}</p>
+                    </div>}
+                    {sec.platforms.windows && <div className="docs-platform-card">
+                        <div className="docs-platform-head">
+                            <i className="ri-windows-line" aria-hidden="true" />
+                            <span>Windows</span>
+                        </div>
+                        <p>{renderInline(sec.platforms.windows)}</p>
+                    </div>}
+                    {sec.platforms.linux && <div className="docs-platform-card">
+                        <div className="docs-platform-head">
+                            <i className="ri-ubuntu-line" aria-hidden="true" />
+                            <span>Linux</span>
+                        </div>
+                        <p>{renderInline(sec.platforms.linux)}</p>
+                    </div>}
+                </div>}
+
+                {sec.table && <div className="docs-table-wrap">
                     <table className="docs-table">
                         <thead>
                             <tr>
@@ -220,7 +290,50 @@ export func DocsPage({ slug, navigate, theme }) {
                         </tbody>
                     </table>
                 </div>}
+
+                {sec.tip && <div className="docs-note docs-note-tip">
+                    <i className="ri-lightbulb-line" aria-hidden="true" />
+                    <div><strong>Tip:</strong> {renderInline(sec.tip)}</div>
+                </div>}
+
+                {sec.note && <div className="docs-note">
+                    <i className="ri-information-line" aria-hidden="true" />
+                    <div>{renderInline(sec.note)}</div>
+                </div>}
             </section>)}
+
+            {chapter.simulator && <section className="docs-section docs-live-sim">
+                <HeadingAnchor id="try-it-live" as="h2" title={chapter.simulator.title || "Try It Live"}>
+                    {chapter.simulator.title || "Try It Live"}
+                </HeadingAnchor>
+                {chapter.simulator.description && <p>{renderInline(chapter.simulator.description)}</p>}
+                {chapter.simulator.hints && chapter.simulator.hints.length > 0 && <div className="docs-sim-hints">
+                    <span className="docs-sim-hints-label">Try typing:</span>
+                    {chapter.simulator.hints.map((h) => <code key={h} className="inline-code">{h}</code>)}
+                </div>}
+                <div className="docs-sim-embed">
+                    <TerminalSimulator compact={true} siteTheme={theme} showControls={true} />
+                </div>
+            </section>}
+
+            {relatedChapters.length > 0 && <section className="docs-related" aria-labelledby="related-docs">
+                <HeadingAnchor id="related-docs" as="h2" title="Related Guides">Related Guides</HeadingAnchor>
+                <div className="docs-related-grid">
+                    {relatedChapters.map((rel) => <button
+                        key={rel.slug}
+                        type="button"
+                        className="docs-related-card"
+                        onClick={() => goDoc(rel.slug)}
+                    >
+                        <span className="docs-related-group">{rel.group}</span>
+                        <span className="docs-related-title">
+                            <span>{rel.title}</span>
+                            <i className="ri-arrow-right-line" aria-hidden="true" />
+                        </span>
+                        <span className="docs-related-sub">{rel.subtitle}</span>
+                    </button>)}
+                </div>
+            </section>}
 
             <div className="docs-contrib-bar">
                 <a href={editUrl} className="docs-contrib-link" target="_blank" rel="noopener noreferrer">
@@ -249,7 +362,21 @@ export func DocsPage({ slug, navigate, theme }) {
 
         <aside className="docs-toc" aria-label="On this page">
             <p className="docs-toc-title">On this page</p>
-            {chapter.sections.map((sec) => <a key={sec.id} href={"#" + sec.id} className={activeSectionId === sec.id ? "docs-toc-link is-active" : "docs-toc-link"} onClick={(e) => { e.preventDefault(); setActiveSectionId(sec.id); if typeof window !== "undefined" { if window.history && window.history.pushState { window.history.pushState(null, "", "#" + sec.id) } scrollToElementById(sec.id, 88) } }}>
+            {tocItems.map((sec) => <a
+                key={sec.id}
+                href={"#" + sec.id}
+                className={activeSectionId === sec.id ? "docs-toc-link is-active" : "docs-toc-link"}
+                onClick={(e) => {
+                    e.preventDefault()
+                    setActiveSectionId(sec.id)
+                    if typeof window !== "undefined" {
+                        if window.history && window.history.pushState {
+                            window.history.pushState(null, "", "#" + sec.id)
+                        }
+                        scrollToElementById(sec.id, 88)
+                    }
+                }}
+            >
                 {sec.heading}
             </a>)}
             <a href={editUrl} className="docs-toc-edit" target="_blank" rel="noopener noreferrer">

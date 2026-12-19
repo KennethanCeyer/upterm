@@ -329,9 +329,42 @@ async function verifyPrerenderRoutesAndSnippets() {
   const upSnippets = [];
   const jsonSnippets = [];
 
-  // Collect snippets from website/src/data/docs.upx
+  // Verify Docs Standard v2 integrity (chapter count, related links, and all demo dark/light images)
+  const validSlugs = new Set(docsMod.DOC_CHAPTERS.map((c) => c.slug));
+  if (docsMod.DOC_CHAPTERS.length < 18) {
+    fail(`Expected >= 18 single-concept doc chapters, found ${docsMod.DOC_CHAPTERS.length}`);
+  }
+  const verifyDemoAsset = (refPath, ctx) => {
+    if (!refPath) return;
+    const target = path.join(distDir, refPath.replace(/^\/+/, ""));
+    checkedAssets++;
+    if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+      fail(`Missing docs demo image "${refPath}" referenced by ${ctx}`);
+    }
+  };
+
+  // Collect snippets & verify assets from DOC_CHAPTERS
   for (const ch of docsMod.DOC_CHAPTERS) {
+    if (!Array.isArray(ch.related) || ch.related.length < 2) {
+      fail(`Chapter "${ch.slug}" must specify at least 2 related chapters`);
+    } else {
+      for (const rel of ch.related) {
+        if (!validSlugs.has(rel)) {
+          fail(`Chapter "${ch.slug}" references unknown related slug "${rel}"`);
+        }
+      }
+    }
     for (const sec of ch.sections) {
+      if (sec.demo) {
+        verifyDemoAsset(sec.demo.dark, `${ch.slug}/${sec.id} (dark)`);
+        verifyDemoAsset(sec.demo.light, `${ch.slug}/${sec.id} (light)`);
+      }
+      if (Array.isArray(sec.demos)) {
+        for (const d of sec.demos) {
+          verifyDemoAsset(d.dark, `${ch.slug}/${sec.id}[${d.os}] (dark)`);
+          verifyDemoAsset(d.light, `${ch.slug}/${sec.id}[${d.os}] (light)`);
+        }
+      }
       if (!sec.code) continue;
       const lang = String(sec.codeLang || "").toLowerCase();
       if (lang === "up") {

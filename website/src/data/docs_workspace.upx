@@ -1,0 +1,358 @@
+import { UPTERM_LIVE_CONTROL_CAST } from './casts.upx'
+
+export const DOCS_WORKSPACE = [
+    {
+        slug: "tabs-sessions",
+        group: "Workspace & UI",
+        title: "Tabs & Workspace Sessions",
+        subtitle: "Multi-tab lifecycle, Alt+1..9 badges, BEL badges & session restore",
+        description: "Manage parallel shell tabs with instant Alt+1..9 numeric badges, inline UTF-8/IME tab renaming, background BEL notifications, 5-second tab recovery, and tmux-resurrect style JSON session layouts.",
+        related: ["split-panes", "window-docking", "shell-profiles", "shortcuts-reference"],
+        simulator: {
+            title: "Try Tabs & Visual Bell Live",
+            description: "Click + in the titlebar to open tabs, hold Alt for numbered badges, or type `bell` to test visual bell and background notifications.",
+            hints: ["@tab", "bell", "git status"]
+        },
+        sections: [
+            {
+                id: "tab-lifecycle",
+                heading: "Tabs, Alt+1..9 Hint Badges & Inline Rename",
+                body: "Press `Ctrl+T` (`Cmd+T` on macOS) to open a tab using your default shell, or right-click the shell icon beside `+` to spawn a different profile (`zsh`, `fish`, `PowerShell`, `WSL`). Holding `Alt` paints numbered `1..9` badges directly onto each tab so you can jump in a single chord with `Alt+1` through `Alt+9`. Double-clicking any tab opens an inline UTF-8/IME-aware rename input that overrides automatic OSC 0/2 shell titles until cleared.",
+                bullets: [
+                    "**Background BEL & completion badges**: When a background tab emits BEL (`\\x07`) or finishes a long build, a compact unread counter badge appears on that tab and clears automatically when you switch to it.",
+                    "**5-second live recovery (`Ctrl+Shift+T` / `Cmd+Shift+T`)**: Closing a tab suspends its live PTY, scrollback, and split tree for 5 seconds so accidental closes restore instantaneously at the exact previous index.",
+                    "**Empty State guidance**: Closing the final tab displays an actionable empty-state card (`New Tab`, `Reopen Closed`, `Settings`) rather than a blank canvas."
+                ],
+                codeTitle: "Tab & workspace actions via inline @ or live shell control",
+                codeLang: "bash",
+                code: "# Open a new tab from the running shell\nupterm layout tab new\n\n# Configure visual bell behavior for active & background tabs\nupterm pref bell subtle   # off | subtle | flash\n\n# Or inline at any prompt:\n@tab"
+            },
+            {
+                id: "session-save-restore",
+                heading: "Workspace Layout Save & Restore (tmux-resurrect Style)",
+                body: "`SessionLayoutSerializer` (`src/workspace/session_layout.up`) serializes your entire workspace — all tabs, nested split trees, exact branch ratios, active pane focus, zoom state, broadcast input mode, and per-pane working directories — into a portable JSON snapshot so you can restore complex project workspaces across restarts.",
+                codeTitle: "Workspace snapshot JSON structure & @layout commands",
+                codeLang: "json",
+                code: "{\n  \"version\": 1,\n  \"activeTabIndex\": 0,\n  \"tabs\": [\n    {\n      \"title\": \"api-stack\",\n      \"broadcast\": false,\n      \"root\": {\n        \"kind\": \"split\",\n        \"direction\": \"horizontal\",\n        \"ratio\": 0.55,\n        \"first\": { \"kind\": \"pane\", \"shellId\": \"zsh\", \"cwd\": \"~/workspace/api\" },\n        \"second\": { \"kind\": \"pane\", \"shellId\": \"zsh\", \"cwd\": \"~/workspace/web\" }\n      }\n    }\n  ]\n}",
+                tip: "Use `@layout save` and `@layout restore` inline (or via the `Cmd+Shift+P` Command Palette) to snapshot and reload multi-pane layouts without touching tmux."
+            },
+            {
+                id: "tab-platform-diff",
+                heading: "Platform Tab Shortcuts & Integration",
+                body: "Tab shortcuts follow native platform conventions so macOS users never fight shell `Ctrl+T` transpose bindings while Windows and Linux users keep consistent `Ctrl` chords.",
+                platforms: {
+                    macos: "Uses `Cmd+T` (new tab), `Cmd+W` (close), `Cmd+Shift+T` (reopen within 5s), and `Cmd+1..9` / `Alt+1..9` for direct tab jumps.",
+                    windows: "Uses `Ctrl+T` / `Ctrl+Shift+T` / `Ctrl+W`, `Alt+1..9`, and `Ctrl+Tab` / `Ctrl+Shift+Tab`. Dragging tabs integrates with Win32 `WM_NCHITTEST` custom titlebar hit-testing.",
+                    linux: "Uses `Ctrl+T` / `Ctrl+Shift+T` / `Ctrl+W`, `Alt+1..9`, and GTK3 client-side window decorations with zero double-titlebar chrome."
+                }
+            }
+        ]
+    },
+    {
+        slug: "split-panes",
+        group: "Workspace & UI",
+        title: "Split Panes & Layouts",
+        subtitle: "Recursive binary split trees, pane zoom, broadcast input & dimming",
+        description: "Divide any tab into arbitrary horizontal and vertical split trees with 1px hairline dividers, inactive-pane dimming, pane zoom, synchronized broadcast input, and zero-width resize protection.",
+        related: ["window-docking", "tabs-sessions", "shortcuts-reference", "settings-drawer"],
+        simulator: {
+            title: "Try Split Panes Live",
+            description: "Type `@split` or click the Split control button below to toggle live side-by-side panes, then click either pane to observe inactive-pane dimming.",
+            hints: ["@split", "@split vertical", "git diff --stat HEAD~1"]
+        },
+        sections: [
+            {
+                id: "recursive-split-tree",
+                heading: "Recursive Split Trees & Focus Navigation",
+                body: "Every tab owns a recursive binary split tree (`src/workspace/manager.up`) where each internal node stores a split direction (`horizontal` or `vertical`) and a clamped ratio (`[0.1, 0.9]`). Splitting the active pane spawns a fresh PTY inheriting the focused pane's current working directory (tracked via `OSC 7`). Unfocused panes dim subtly so keyboard focus is unmistakable even across 6-pane grids.",
+                codeTitle: "Split panes from keyboard, inline @, or live CLI",
+                codeLang: "bash",
+                code: "# From inside any shell via OSC 7773 live control\nupterm layout split right\nupterm layout split down\nupterm layout close\n\n# Or inline at any prompt\n@split\n@split vertical",
+                demos: [
+                    {
+                        os: "macos",
+                        label: "Side-by-Side Splits",
+                        dark: "/images/hero_mac_split_dark.webp",
+                        light: "/images/hero_mac_split_light.webp",
+                        alt: "Real native macOS upterm capture showing side-by-side split panes with inactive dimming",
+                        caption: "Real native macOS capture showing vertical split panes, 1px hairline divider, inactive dimming, and bottom status bar."
+                    },
+                    {
+                        os: "macos-grip",
+                        label: "Grip Bar & Focus Framing",
+                        dark: "/images/feat_split_dark.webp",
+                        light: "/images/feat_split_light.webp",
+                        alt: "Real native upterm capture showing split-pane grip headers and active focus framing",
+                        caption: "Real native capture showing split-pane drag handles (::) and concurrent shell outputs."
+                    }
+                ]
+            },
+            {
+                id: "zoom-broadcast-safety",
+                heading: "Pane Zoom, Broadcast Input & 0-Width Resize Defense",
+                body: "`upterm` pairs everyday pane ergonomics with strict layout invariants so rapid resizing or deep nesting can never collapse a pane to zero columns.",
+                table: {
+                    headers: ["Feature", "Trigger", "Behavior"],
+                    rows: [
+                        ["Split Right / Down", "Cmd+D / Cmd+Shift+D (Ctrl+D / Ctrl+Shift+D)", "Divides focused pane and inherits its OSC 7 working directory"],
+                        ["Focus Navigation", "Alt+Arrow", "Moves keyboard focus spatially to the nearest sibling pane"],
+                        ["Pane Zoom Toggle", "Ctrl+Shift+Enter", "Temporarily maximizes the active pane to 100% of the tab viewport without destroying sibling PTYs"],
+                        ["Broadcast Input", "Command Palette / broadcastInput setting", "Mirrors keystrokes simultaneously to all panes in the active tab for multi-host ops"],
+                        ["Zero-Width Guard", "Automatic in computeActiveLayout()", "Clamps every leaf pane to width >= 1px and ratio in [0.1, 0.9], rejecting NaN or degenerate resizes"]
+                    ]
+                },
+                note: "When **Broadcast Input** is enabled, `upterm` highlights the status bar so you never accidentally type a destructive command into five SSH sessions at once."
+            }
+        ]
+    },
+    {
+        slug: "window-docking",
+        group: "Workspace & UI",
+        title: "Window Docking & Multi-Monitor",
+        subtitle: "Drag-to-split docking, tear-off windows, cross-window merge & HiDPI",
+        description: "Reorganize live running shells by dragging tabs or split grip bars to edge drop zones, tearing off panes into separate windows, merging across windows, and scaling cleanly across HiDPI monitors.",
+        related: ["split-panes", "tabs-sessions", "gpu-rendering-architecture", "fonts-unicode"],
+        sections: [
+            {
+                id: "drag-docking-gestures",
+                heading: "Live Drag-to-Split, Swap, Tear-Off & Cross-Window Merge",
+                body: "Because `TerminalSession` PTY handles are decoupled from window view surfaces, dragging a tab or a split pane's top grip bar (`::`) transfers the live session pointer with zero shell restart. As you drag, `upterm` renders a crisp translucent UpLight accent preview overlay showing the exact landing edge before mouse release.",
+                demo: {
+                    dark: "/images/feat_split_dark.webp",
+                    light: "/images/feat_split_light.webp",
+                    alt: "upterm split-pane grip headers and docking layout",
+                    caption: "Real upterm capture showing draggable split-pane headers (::) and cleanly aligned concurrent shells."
+                },
+                table: {
+                    headers: ["Drag Gesture", "Drop Target", "Live Result (Zero PTY Restart)"],
+                    rows: [
+                        ["Tab header", "Left / Right / Top / Bottom edge of pane", "Docks the tab into a horizontal or vertical split inside the target tab"],
+                        ["Split grip bar (::)", "Center of another split pane", "Swaps the two split panes in place while preserving split ratios"],
+                        ["Split grip bar (::)", "Titlebar tab strip", "Promotes the split pane back into an independent top-level tab"],
+                        ["Tab or split pane", "Outside any upterm window", "Tears off the running PTY into a brand-new native OS window"],
+                        ["Tab or split pane", "Another upterm window's titlebar or pane edge", "Merges the tab or docks it as a split across windows cleanly"]
+                    ]
+                }
+            },
+            {
+                id: "hidpi-multimonitor",
+                heading: "Multi-Monitor & Mixed-DPI Scaling",
+                body: "Dragging a window between a built-in Retina/4K laptop screen and an external 1080p display recalculates glyph advance metrics, backing-store pixel density, and PTY `(cols, rows)` cleanly without blurry upscaling.",
+                platforms: {
+                    macos: "Tracks `NSWindow.backingScaleFactor` (1.0x / 2.0x Retina) per display and regenerates `CALayer` + CoreText glyph surfaces on display change.",
+                    windows: "Uses Per-Monitor DPI v2 scaling with Win32 `WM_DPICHANGED`, updating DirectWrite/GDI font height and `WM_NCHITTEST` custom titlebar hit rects dynamically.",
+                    linux: "Follows GTK3 `gdk_window_get_scale_factor` on X11 and Wayland fractional-scale outputs so Cairo renders crisp 1px borders and subpixel-aligned text."
+                },
+                tip: "When tearing off a pane onto a second monitor with a different DPI, `upterm` immediately sends `TIOCSWINSZ` / `ResizePseudoConsole` so full-screen apps like `nvim` or `tmux` re-center without needing a manual resize."
+            }
+        ]
+    },
+    {
+        slug: "settings-drawer",
+        group: "Workspace & UI",
+        title: "Settings Drawer & Live Config",
+        subtitle: "Zero-reload Settings window, config.json & OSC 7773 live shell control",
+        description: "Adjust themes, typography, cursor style, opacity, padding, visual bell, and agent models live through the Settings UI or directly from your shell via upterm color/font/pref/layout commands.",
+        related: ["themes", "fonts-unicode", "shell-profiles", "shortcuts-reference"],
+        simulator: {
+            title: "Try Live Settings & Font Scaling",
+            description: "Click the Settings (...) button or press Ctrl+= / Ctrl+- / Ctrl+0 to see live font zoom toasts and instant theme switching.",
+            hints: ["@theme mono-light", "@theme tokyo-night", "@agent config"]
+        },
+        sections: [
+            {
+                id: "settings-ui",
+                heading: "Zero-Reload Settings Drawer & 5-Tab Settings Window",
+                body: "Press `Cmd+,` (`Ctrl+,`) or click the Settings icon in the titlebar to open the live configuration surface without interrupting your active shell. Controls synchronize sliders with numeric fields (font size `9..36 px`, line height `1.1..2.2`, opacity `40..100%`, padding `4..28 px`, scrollback `200..100000` lines) and apply every change on the next frame.",
+                demos: [
+                    {
+                        os: "macos",
+                        label: "Live Theme Switcher",
+                        dark: "/images/hero_mac_themes_dark.webp",
+                        light: "/images/hero_mac_themes_light.webp",
+                        alt: "Real native macOS upterm capture with live theme and appearance settings",
+                        caption: "Real native macOS capture showing live palette switching and typography controls with zero shell reload."
+                    },
+                    {
+                        os: "macos-drawer",
+                        label: "Settings Drawer",
+                        dark: "/images/feat_themes_dark.webp",
+                        light: "/images/feat_themes_light.webp",
+                        alt: "Real native upterm capture showing the right-docked Settings drawer",
+                        caption: "Real native capture showing the live Settings drawer applying theme and font changes without interrupting active shells."
+                    }
+                ]
+            },
+            {
+                id: "osc-7773-shell-control",
+                heading: "Live Shell Control via OSC 7773 (`upterm ctl`)",
+                body: "Every setting you can click in the GUI can also be scripted directly from your shell, dotfiles, or `direnv` hooks. Running `upterm color`, `upterm font`, `upterm pref`, or `upterm layout` prints a compact `OSC 7773` control sequence to stdout (`\\x1b]7773;upterm;<domain>;<action>;<value>\\x07`) that the enclosing `upterm` window intercepts and applies immediately. Add `--no-persist` for temporary per-session overrides.",
+                codeTitle: "Scriptable live customization from inside any shell",
+                codeLang: "bash",
+                code: "# Switch theme or override individual colors live\nupterm color theme uplight-dark\nupterm color mode light\nupterm color bg \"#0A0C10\" --no-persist\nupterm color reset\n\n# Typography adjustments on the fly\nupterm font family \"JetBrains Mono\"\nupterm font size 15\nupterm font line-height 1.45\n\n# Preferences, cursor, opacity, bell & Settings tab jump\nupterm pref cursor block\nupterm pref blink off\nupterm pref opacity 96\nupterm pref bell subtle\nupterm pref settings open appearance",
+                cast: {
+                    title: "Live OSC 7773 customization demo",
+                    data: UPTERM_LIVE_CONTROL_CAST
+                },
+                tip: "Drop `upterm color theme uplight-dusk --no-persist` into a production SSH wrapper script so production shells visibly shift palette while your default `config.json` stays untouched."
+            }
+        ]
+    },
+    {
+        slug: "themes",
+        group: "Workspace & UI",
+        title: "88 Built-in Themes & UpLight",
+        subtitle: "UpLight semantic palette tokens, 88+ themes & custom .colortheme import",
+        description: "Explore upterm's UpLight design-token integration, 88+ curated Dark and Light color palettes, monochrome quick-toggle, custom .colortheme loading, and visual bell modes.",
+        related: ["settings-drawer", "fonts-unicode", "at-commands", "quick-start"],
+        simulator: {
+            title: "Switch Themes Live",
+            description: "Type `@theme dracula`, `@theme nord`, `@theme mono-light`, or press Ctrl+Shift+L to toggle Dark and Light instantly.",
+            hints: ["@theme nord", "@theme tokyo-night", "@theme mono-light", "@theme brogrammer"]
+        },
+        sections: [
+            {
+                id: "uplight-design-system",
+                heading: "UpLight Color System & Unified Semantic Tokens",
+                body: "`upterm` aligns natively with the **UpLight** color palette (`uplight-dark`, `uplight-light`, `uplight-dusk`, `uplight-paper`). Rather than styling only the 16 ANSI slots and leaving window chrome mismatched, every theme drives unified semantic tokens across the titlebar, tabs, 1px split hairlines, focus rings, selection highlights, status bar, and terminal cells.",
+                table: {
+                    headers: ["Semantic Token", "UpLight Light", "UpLight Dark", "Role"],
+                    rows: [
+                        ["bgCanvas", "#FFFFFF", "#0A0C10", "Primary terminal & chrome canvas"],
+                        ["bgSubtle / bgElevated", "#F3F4F6 / #E8EAEE", "#101217 / #161920", "Tab bar, drawers, and elevated overlays"],
+                        ["borderSubtle", "#DFE2E7", "#1C2028", "1px hairline split dividers and card frames"],
+                        ["textPrimary / textSecondary", "#0E131B / #3D4858", "#F2F5FA / #AAB4C4", "High-contrast readable terminal ink"],
+                        ["accent / accentSoft", "#1864CF / #E6F0FF", "#6EB8FF / #162942", "Signature UpLight sky-blue cursor, focus & drop zones"],
+                        ["selectionBg", "#CCE2FF", "#1A3252", "Text & inline image selection highlight"]
+                    ]
+                },
+                demos: [
+                    {
+                        os: "uplight",
+                        label: "Mono / UpLight",
+                        dark: "/images/theme_mono_dark.webp",
+                        light: "/images/theme_mono_light.webp",
+                        alt: "upterm Monochrome and UpLight theme capture",
+                        caption: "Real native upterm capture with Mono / UpLight semantic chrome and ANSI tokens."
+                    },
+                    {
+                        os: "nord",
+                        label: "Nord",
+                        dark: "/images/theme_nord.webp",
+                        light: "/images/theme_nord.webp",
+                        alt: "upterm Nord built-in theme capture",
+                        caption: "Built-in Nord palette (`@theme nord`) with unified chrome and arctic blue accents."
+                    },
+                    {
+                        os: "tokyo-night",
+                        label: "Tokyo Night",
+                        dark: "/images/theme_tokyo_night.webp",
+                        light: "/images/theme_tokyo_night.webp",
+                        alt: "upterm Tokyo Night built-in theme capture",
+                        caption: "Built-in Tokyo Night palette (`@theme tokyo-night`) tuned for low-glare long sessions."
+                    },
+                    {
+                        os: "catppuccin",
+                        label: "Catppuccin Mocha",
+                        dark: "/images/theme_catppuccin_mocha.webp",
+                        light: "/images/theme_catppuccin_mocha.webp",
+                        alt: "upterm Catppuccin Mocha built-in theme capture",
+                        caption: "Built-in Catppuccin Mocha palette (`@theme catppuccin-mocha`)."
+                    },
+                    {
+                        os: "dracula",
+                        label: "Dracula",
+                        dark: "/images/theme_dracula.webp",
+                        light: "/images/theme_dracula.webp",
+                        alt: "upterm Dracula built-in theme capture",
+                        caption: "Built-in Dracula palette (`@theme dracula`)."
+                    },
+                    {
+                        os: "brogrammer",
+                        label: "Brogrammer",
+                        dark: "/images/theme_brogrammer.webp",
+                        light: "/images/theme_brogrammer.webp",
+                        alt: "upterm Brogrammer built-in theme capture",
+                        caption: "Built-in high-contrast Brogrammer palette (`@theme brogrammer`)."
+                    }
+                ]
+            },
+            {
+                id: "theme-families-and-colortheme",
+                heading: "Built-In Theme Families & Custom .colortheme Files",
+                body: "Press `Cmd+Shift+L` (`Ctrl+Shift+L`) to flip instantly between your Dark and Light pair, switch inline via `@theme <id>`, or load any custom `.colortheme` file at runtime or startup (`upterm --theme ./my.colortheme`).",
+                codeTitle: "Custom .colortheme file format & live loading",
+                codeLang: "toml",
+                code: "# custom-studio.colortheme\nname = \"Custom Studio\"\nmode = \"dark\"\nbackground = \"#0A0C10\"\nforeground = \"#F2F5FA\"\ncursor = \"#6EB8FF\"\nselection = \"#1A3252\"\n\n# 16 ANSI colors (normal 0..7, bright 8..15)\nansi0 = \"#161920\"\nansi1 = \"#FF7B89\"\nansi2 = \"#5DD39E\"\nansi3 = \"#F6C177\"\nansi4 = \"#6EB8FF\"\nansi5 = \"#C4A7E7\"\nansi6 = \"#72DDF7\"\nansi7 = \"#E2E8F0\"",
+                table: {
+                    headers: ["Family", "Representative Built-In IDs"],
+                    rows: [
+                        ["UpLight & Monochrome", "uplight-dark, uplight-light, uplight-dusk, uplight-paper, mono-dark, mono-light, up-dark, up-light"],
+                        ["Classic Dark", "tokyo-night, dracula, nord, one-dark, gruvbox-dark, solarized-dark, monokai-pro, brogrammer"],
+                        ["Low-Glare Modern", "catppuccin-mocha, rose-pine, kanagawa, everforest-dark, vesper, oxocarbon-dark, flexoki-dark"],
+                        ["Crisp Light", "catppuccin-latte, github-light, gruvbox-light, alabaster, ayu-light, rose-pine-dawn"]
+                    ]
+                },
+                tip: "Run `upterm --load-colortheme ./path/to/custom.colortheme` to validate syntax and preview resolved `bg`/`fg` hex values before making it your default."
+            }
+        ]
+    },
+    {
+        slug: "fonts-unicode",
+        group: "Workspace & UI",
+        title: "Fonts, Ligatures & Unicode (CJK / IME)",
+        subtitle: "UAX #29 graphemes, East Asian Width, Powerlevel10k & native OS IME",
+        description: "Configure monospace font fallback chains, live zoom toasts, UAX #29 grapheme clusters (ZWJ emoji, flags, combining accents), 2-cell CJK alignment, Powerlevel10k Nerd Font glyphs, and native inline IME preedit.",
+        related: ["settings-drawer", "themes", "gpu-rendering-architecture", "troubleshooting-migration"],
+        sections: [
+            {
+                id: "unicode-precision",
+                heading: "UAX #29 Grapheme Clusters, East Asian Width & Powerlevel10k",
+                body: "`src/vt/vt_unicode.up` implements full UAX #29 grapheme segmentation and East Asian Width tables directly inside the VT cell grid so complex scripts never corrupt column offsets or cursor alignment:",
+                bullets: [
+                    "**2-cell CJK & Hangul**: Korean (Hangul Syllables & Jamo L+V+T), Japanese (Hiragana/Katakana/Kanji), and Chinese ideographs occupy exact 2-column cell pairs with continuation markers so wrapping, cursor movement, and drag selection stay pixel-accurate.",
+                    "**ZWJ Emoji & Combining Marks**: Multi-codepoint sequences like `👨‍👩‍👧‍👦`, regional indicator flags (`🇰🇷`, `🇺🇸`), skin-tone modifiers, and Latin combining accents (`é`) merge into a single visual cluster rather than splitting across cells.",
+                    "**Powerlevel10k & Nerd Font PUA**: Private Use Area glyphs (`E000..F8FF`, Powerline arrows, git branch icons, checkmarks `✔`) align crisply on baseline without clipping or drifting.",
+                    "**Broken UTF-8 protection**: Truncated multi-byte sequences across PTY chunk boundaries are buffered until complete, and invalid orphan bytes safely render as `U+FFFD` without swallowing trailing ASCII."
+                ],
+                demos: [
+                    {
+                        os: "macos",
+                        label: "macOS CJK / IME & P10k",
+                        dark: "/images/docs_mac_unicode_dark.webp",
+                        light: "/images/docs_mac_unicode_light.webp",
+                        alt: "Real native macOS upterm capture showing Korean, Japanese, ZWJ emoji, Powerlevel10k symbols, and inline IME preedit",
+                        caption: "Real native macOS CoreText capture rendering Hangul, Japanese, box-drawing glyphs, Powerlevel10k symbols, and inline IME preedit."
+                    },
+                    {
+                        os: "macos-typo",
+                        label: "macOS Typography & Zoom",
+                        dark: "/images/hero_mac_typography_dark.webp",
+                        light: "/images/hero_mac_typography_light.webp",
+                        alt: "Real native macOS upterm typography and crisp monospace grid capture",
+                        caption: "Real native macOS Retina 2x typography capture demonstrating crisp monospace advance and tabular numeral alignment."
+                    }
+                ]
+            },
+            {
+                id: "native-ime-pipeline",
+                heading: "Native OS Inline IME Across Every Input Field",
+                body: "Unlike terminals that swallow raw `keyDown` events and break Korean/Japanese/Chinese composition, `upterm` integrates native OS input method editors across **all** input targets (terminal viewport, bottom Agent composer, `Cmd/Ctrl+F` search bar, inline tab rename, and fuzzy history):",
+                platforms: {
+                    macos: "Uses `MacImeHost` (`UpkitImeTextView` implementing `<NSTextInputClient>`). Positions the OS candidate popup directly under the active caret, draws inline preedit underlines, flushes pending syllables cleanly on click/Send/tab switch, and uses UTF-8-aware Backspace.",
+                    windows: "Hooks `WM_IME_COMPOSITION` (`GCS_COMPSTR` / `GCS_RESULTSTR`), updates candidate coordinates via `ImmSetCompositionWindow`, flushes composition via `ImmNotifyIME` on focus change, and routes committed UTF-8 strings to whichever input target is focused.",
+                    linux: "Filters key events through `gtk_im_context_filter_keypress` *before* local shortcuts, updates IBus/Fcitx candidate position via `gtk_im_context_set_cursor_location`, and renders `preedit-changed` underlines inline."
+                }
+            },
+            {
+                id: "font-config-zoom",
+                heading: "Font Configuration, Fallback & Real-Time Zoom Toast",
+                body: "Press `Cmd+=` / `Cmd+-` / `Cmd+0` (`Ctrl+=` / `Ctrl+-` / `Ctrl+0`) to resize fonts live between `9 px` and `36 px` with a brief status toast (`Font size: 15px (107%)`), or set your preferred font family and line height permanently.",
+                codeTitle: "Configure font family, size & line height live",
+                codeLang: "bash",
+                code: "# Switch primary monospace font live (persists to config.json)\nupterm font family \"JetBrains Mono\"\nupterm font size 14\nupterm font line-height 1.45\n\n# Verify font fallback & P10k / CJK alignment in the current pane\nprintf 'Hangul: 한글 조합 | Japanese: 日本語 | Box: ┌──┬──┐ | P10k: ❯ ✔\\n'",
+                tip: "If Nerd Font icons appear as hollow boxes on Linux or Windows, install **JetBrainsMono Nerd Font** or **MesloLGS NF** and run `upterm font family \"MesloLGS NF\"`. On macOS, CoreText automatically falls back to Apple SD Gothic Neo, Hiragino Sans, and Apple Color Emoji."
+            }
+        ]
+    }
+]

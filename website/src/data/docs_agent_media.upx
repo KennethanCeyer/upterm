@@ -1,0 +1,285 @@
+import { UPTERM_AGENT_GUARDRAIL_CAST } from './casts.upx'
+
+export const DOCS_AGENT_MEDIA = [
+    {
+        slug: "at-commands",
+        group: "Agent, Media & Input",
+        title: "Inline @ Commands",
+        subtitle: "Non-intrusive @ IntelliSense overlay at any shell prompt",
+        description: "Trigger inline @ command autocomplete for themes, split panes, inline media attachments, workspace layouts, sandboxed .up plugins, and local LLM queries without disturbing your shell history.",
+        related: ["local-agent", "inline-media", "plugins-and-extensions", "themes"],
+        simulator: {
+            title: "Try Inline @ IntelliSense Live",
+            description: "Type `@` inside the terminal below to open the autocomplete popup. Try `@theme nord`, `@calc (12 + 8) * 3`, `@sysinfo`, or `@attach ./metrics.png`.",
+            hints: ["@theme nord", "@calc (12 + 8) * 3", "@sysinfo", "@attach ./metrics.png", "@split"]
+        },
+        sections: [
+            {
+                id: "at-overlay-mechanics",
+                heading: "How the Inline @ Overlay Works",
+                body: "Whenever you type `@` as the first non-whitespace character on a prompt, `upterm` opens a lightweight floating IntelliSense overlay above your cursor without sending bytes to your underlying shell. Use `Up`/`Down` to pick a suggestion, `Tab` or `Right Arrow` to accept, `Enter` to execute in-process, and `Esc` (or `Backspace` past `@`) to cancel cleanly with zero pollution in `~/.zsh_history`.",
+                table: {
+                    headers: ["Command", "Behavior"],
+                    rows: [
+                        ["@ <question>", "Query the configured AI agent using the current pane's volatile RAM timeline"],
+                        ["@agent", "Open the interactive model selector and responsibility terms"],
+                        ["@agent config", "Toggle force/recursive, DB drop, and outbound network guardrails"],
+                        ["@agent approve-cmd <id>", "Explicitly approve a guarded high-risk command after reviewing its diff preview"],
+                        ["@theme <id | file>", "Switch to any of the 88+ built-in themes or load a custom .colortheme file"],
+                        ["@attach <path>", "Attach a local image, audio, or video file inline in the viewport"],
+                        ["@split [vertical] / @tab", "Create horizontal/vertical split panes or open new shell tabs"],
+                        ["@layout save | restore", "Save or restore full multi-tab split layouts in tmux-resurrect JSON format"],
+                        ["@plugin install <dir>", "Install and activate a sandboxed .up (upx) or legacy JS plugin"],
+                        ["@sysinfo / @calc <expr>", "Built-in sandboxed .up plugin commands shipped out of the box"]
+                    ]
+                }
+            },
+            {
+                id: "cli-at-testing",
+                heading: "Running & Testing @ Commands from CLI Scripts",
+                body: "You can test any `@` router verb or third-party plugin command headlessly using `upterm --at`, making it straightforward to write automated CI checks for custom plugins.",
+                codeTitle: "Headless @ command execution",
+                codeLang: "bash",
+                code: "# Execute built-in @ commands without opening a GUI\nupterm --at \"@theme uplight-dark\"\nupterm --at \"@calc (12 + 8) * 3\"\nupterm --at \"@sysinfo\"\n\n# Test safety guardrail evaluation directly\nupterm --guardrail \"rm -rf /tmp/prod\"\nupterm --guardrail \"tail -f /var/log/app.log\"",
+                tip: "Need to type a literal `@` at the start of a command (for example, `curl` or `npm @scope`)? Simply type a leading space or press `Esc` once to dismiss the overlay and pass `@` directly to your shell."
+            }
+        ]
+    },
+    {
+        slug: "local-agent",
+        group: "Agent, Media & Input",
+        title: "Local LLM Agent & Guardrails",
+        subtitle: "Bottom Agent split, volatile RAM context, approval gates & auto-diagnosis",
+        description: "Run opt-in local Ollama or cloud LLM agents inside upterm with a frameless icon composer, streaming output, volatile RAM-only session memory, explicit destructive-command approval gates, and exit-code error diagnosis.",
+        related: ["at-commands", "search-history", "fonts-unicode", "shortcuts-reference"],
+        simulator: {
+            title: "Try Agent Queries & Guardrail Protection",
+            description: "Try `@explain git log` to watch the streaming Agent HUD, or try `@rm -rf /tmp/prod` to see `guardrailEvaluate` block a destructive command while allowing `tail -f build.log`.",
+            hints: ["@explain git log", "@rm -rf /tmp/prod", "tail -f build.log", "@agent config"]
+        },
+        sections: [
+            {
+                id: "agent-split-composer",
+                heading: "Bottom Agent Split, Streaming Output & Provider Catalog",
+                body: "Press `Cmd+Shift+A` (`Ctrl+Shift+A`) or run `upterm layout agent open` to toggle the resizable bottom Agent split. Prompts execute asynchronously via background jobs so your terminal PTY stays 100% responsive while responses stream into the transcript. The composer supports full native IME (`MacImeHost`/IMM32/`GtkIMContext`), `Cmd/Ctrl+V/C/A/X`, multi-line wrapped transcripts, and a minimal frameless send icon.",
+                demos: [
+                    {
+                        os: "macos",
+                        label: "Bottom Agent Split",
+                        dark: "/images/hero_mac_agent_dark.webp",
+                        light: "/images/hero_mac_agent_light.webp",
+                        alt: "Real native macOS upterm capture showing the bottom Agent split with live command response and frameless send icon",
+                        caption: "Real native macOS capture showing the bottom Agent split returning real git status output with a frameless icon send control."
+                    },
+                    {
+                        os: "macos-hud",
+                        label: "Streaming Agent HUD",
+                        dark: "/images/feat_agent_dark.webp",
+                        light: "/images/feat_agent_light.webp",
+                        alt: "Real native macOS upterm capture showing the Agent composer and transcript view",
+                        caption: "Real native capture showing asynchronous streaming responses alongside the live shell pane."
+                    }
+                ],
+                codeTitle: "Inspect available providers, Ollama tags & run standalone harness",
+                codeLang: "bash",
+                code: "# List built-in providers (Ollama, OpenAI, Anthropic, Gemini, local harness) & live Ollama tags\nupterm --agent-models\n\n# Run an agent prompt from CLI with plain output\nupterm --agent-run \"summarize recent git commits\" --model gemma3:1b --plain\n\n# Run offline deterministic harness self-verification\nupterm --agent-verify",
+                cast: {
+                    title: "Guardrail evaluation & agent execution",
+                    data: UPTERM_AGENT_GUARDRAIL_CAST
+                }
+            },
+            {
+                id: "volatile-ram-memory",
+                heading: "Volatile RAM-Only Session Memory & Auto Error Diagnosis",
+                body: "Each open pane maintains an ephemeral `SessionContextMemory` ring buffer strictly in RAM recording executed commands, directory changes, and compact output summaries (with `[TIME +MM:SS]` markers every 5 seconds). When a command finishes with `exitCode != 0` (detected via OSC 133 `D;exit`), `diagnoseFailedCommand()` offers instant structured root-cause hints (`command-not-found`, `permission-denied`, `port-in-use`, `git-error`, `build-error`, `test-failure`). When a closed pane passes its 5-second reopen window, its RAM buffer is freed immediately with **0 B written to disk**.",
+                note: "Never invoke `@` inside panes displaying raw API keys, private SSH keys, or production secrets. Even though `SessionContextMemory` never writes to disk, cloud providers receive prompt context if you select OpenAI, Anthropic, or Gemini."
+            },
+            {
+                id: "guardrail-approval-gate",
+                heading: "Context-Aware Safety Guardrail & Explicit Approval Gate",
+                body: "Every shell command proposed by the agent passes through `guardrailEvaluate` (`src/agent/guardrail.up`) and `AgentApprovalGate` (`src/agent/approval_gate.up`). High-risk commands (`rm -rf`, `sudo`, `curl | sh`, `git push -f`, `git reset --hard`, `DROP TABLE`) cannot auto-execute — they generate an impact preview diff and require explicit user confirmation (`@agent approve-cmd <id>` or `@agent deny-cmd <id>`), while safe `-f` flags remain frictionless.",
+                table: {
+                    headers: ["Command Pattern", "Policy Decision", "Context Classification"],
+                    rows: [
+                        ["rm -rf / rm -f", "Blocked / Approval Gate", "force-delete (recursive or forced filesystem removal)"],
+                        ["curl ... | sh / wget ... | bash", "Blocked / Approval Gate", "remote-pipe-exec (unverified remote script execution)"],
+                        ["sudo <cmd>", "Approval Gate + Preview", "privilege-escalation (explicit impact diff required)"],
+                        ["git push -f / git reset --hard", "Blocked / Approval Gate", "history-rewrite (irreversible git state loss)"],
+                        ["Remove-Item -Recurse -Force", "Blocked / Approval Gate", "powershell-force-delete"],
+                        ["DROP TABLE / DROP DATABASE", "Blocked / Approval Gate", "db-destructive (irreversible schema drop)"],
+                        ["tail -f / docker logs -f / kubectl logs -f", "Allowed", "stream-follow (benign follow flag)"],
+                        ["tar -xf / docker compose -f", "Allowed", "file-flag (benign input path flag)"]
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        slug: "inline-media",
+        group: "Agent, Media & Input",
+        title: "Rich Media & Inline Image Protocol",
+        subtitle: "Inline image thumbnails, OSC 1337, Sixel/Kitty Graphics & OSC 7770 widgets",
+        description: "Render local image thumbnails inline, preview mixed-text image paths on hover, stream OSC 1337 / Sixel / Kitty Graphics images, and emit interactive upnote/up.plot widgets over OSC 7770–7772.",
+        related: ["clipboard-and-osc", "upstudio-module", "at-commands", "plugins-and-extensions"],
+        sections: [
+            {
+                id: "inline-thumbnails-hover",
+                heading: "Inline Image Thumbnails, Smart Hover Links & Lightbox",
+                body: "When a script prints pure local image paths (single or comma/space-separated `.png`, `.jpg`, `.webp`, `.gif`, `.bmp`), `InlineMediaManager` renders compact rounded thumbnails directly inside the terminal scrollback without breaking grid alignment. When an image path appears embedded inside prose or log output, `upterm` preserves line height and converts the path into a hoverable smart link that previews the image above your cursor. Clicking any thumbnail opens the zoomable Lightbox (`25%` to `400%`, `Esc` to close).",
+                demo: {
+                    dark: "/images/feat_media_dark.webp",
+                    light: "/images/feat_media_light.webp",
+                    alt: "Real upterm capture showing inline rounded image thumbnails directly inside terminal output",
+                    caption: "Real upterm capture showing @attach and local image paths rendered as compact rounded inline thumbnails with Lightbox zoom."
+                },
+                codeTitle: "Attaching & emitting inline images from any CLI",
+                codeLang: "bash",
+                code: "# Attach directly at the prompt\n@attach ./dist/latency-chart.png\n\n# Pure path output renders inline automatically\necho ./dist/chart.png ./dist/capture.webp\n\n# Standard OSC 1337 inline image protocol (iTerm2-compatible)\nprintf '\\033]1337;File=inline=1;name=chart.png:%s\\007\\n' \"$(base64 < ./dist/chart.png)\""
+            },
+            {
+                id: "sixel-kitty-graphics",
+                heading: "Sixel (DCS q) & Kitty Graphics (APC G) Protocol Support",
+                body: "`src/vt/vt_handlers.up` parses both **Sixel** (`ESC P ... q ... ESC \\`) and **Kitty Graphics** (`ESC _ G ... ESC \\`) sequences cleanly alongside `OSC 1337`, routing raster frames into the same unified media overlay layer so tools like `chafa`, `imgcat`, `viu`, and `matplotlib` terminal backends work out of the box.",
+                table: {
+                    headers: ["Protocol", "Wire Sequence", "Best Use Case"],
+                    rows: [
+                        ["Local Path / @attach", "Pure path line or @attach <file>", "Zero-overhead previews of local build artifacts & plots"],
+                        ["OSC 1337", "ESC ] 1337 ; File=... : <base64> BEL", "Compatible with iTerm2/WezTerm imgcat scripts over SSH"],
+                        ["Sixel (DCS q)", "ESC P <params> q <data> ST", "Legacy & scientific CLI renderers (lsix, gnuplot, chafa)"],
+                        ["Kitty Graphics (APC G)", "ESC _ G <kv>;<payload> ST", "Modern chunked PNG/RGBA transmission with placement IDs"],
+                        ["OSC 7770 / 7771 / 7772", "ESC ] 7770 ; <json> BEL", "Interactive vector charts, DataFrames, tensors & live widgets"]
+                    ]
+                }
+            },
+            {
+                id: "rich-widget-bridge",
+                heading: "Clean Architecture Rich Widget Bridge (OSC 7770–7772)",
+                body: "For tools across the `up` ecosystem (`up.plot`, `up.data`, `up.num`, `up.audio`, `up.image`, `up.ml`, `upnote`) or any Python/Rust/Go CLI, `src/rich/` provides a bidirectional rich-output protocol: emit structured MIME envelopes via `OSC 7770`, declare sliders/selects/buttons via `OSC 7771`, and receive live user interaction JSON events back on stdin via `OSC 7772`.",
+                codeTitle: "Emit a syntax-highlighted card (OSC 7770) & interactive slider (OSC 7771)",
+                codeLang: "bash",
+                code: "# 1. Emit a rich SQL code card over OSC 7770\nprintf '\\033]7770;{\"mime\":\"application/vnd.up.code+json\",\"title\":\"Query\",\"lang\":\"sql\",\"code\":\"SELECT region, SUM(rev) FROM sales GROUP BY region\"}\\007\\n'\n\n# 2. Declare an interactive slider widget over OSC 7771\nprintf '\\033]7771;{\"widgetId\":\"alpha\",\"kind\":\"slider\",\"label\":\"Smoothing\",\"value\":\"0.35\",\"min\":0.05,\"max\":0.95,\"step\":0.05}\\007\\n'\n\n# When dragged, upterm writes back to child stdin:\n# \\x1b]7772;{\"type\":\"widget_change\",\"targetId\":\"alpha\",\"value\":\"0.50\"}\\x07",
+                tip: "Check `docs/RICH_PROTOCOL.md` for the full list of built-in `application/vnd.up.*+json` MIME types and custom priority renderer registration."
+            }
+        ]
+    },
+    {
+        slug: "search-history",
+        group: "Agent, Media & Input",
+        title: "Search, Fuzzy History & Command Blocks",
+        subtitle: "Regex/Case scrollback find (3/12), Ctrl+R fuzzy history & OSC 133 blocks",
+        description: "Search up to 100,000 lines of scrollback with case-sensitivity and regex toggles, rank command & directory history with Ctrl+R / Ctrl+Shift+F, and jump between Warp-style OSC 133 Command Blocks.",
+        related: ["shell-profiles", "local-agent", "clipboard-and-osc", "shortcuts-reference"],
+        simulator: {
+            title: "Try Scrollback Search (Ctrl+F) & Fuzzy History (Ctrl+Shift+F)",
+            description: "Press Ctrl+F (or click Find) to search with Aa / .* regex toggles and match counter, or press Ctrl+Shift+F to rank past commands with subsequence matching.",
+            hints: ["up test tests/", "git log --oneline -n 5", "git status --short"]
+        },
+        sections: [
+            {
+                id: "scrollback-find",
+                heading: "Cmd/Ctrl+F Scrollback Search (`Aa`, `.*` Regex & Match Counter)",
+                body: "Press `Cmd+F` (`Ctrl+F` on Windows/Linux) to open the floating search bar over the current pane. `VtEmulator.searchWithOptions()` scans both the O(1) scrollback ring and active screen buffer with live match counts (`3/12`), `Enter` / `Shift+Enter` match cycling, `Aa` case-sensitivity toggle, and `.*` regex toggle (normalizing `\\d`, `\\w`, `\\s` across POSIX and Windows Thompson NFA engines with zero-length match loop protection).",
+                demo: {
+                    dark: "/images/hero_mac_search_dark.webp",
+                    light: "/images/hero_mac_search_light.webp",
+                    alt: "Real native macOS upterm capture showing the floating scrollback search bar with live match highlights",
+                    caption: "Real native macOS capture showing the floating search bar highlighting matches inline with native IME support."
+                },
+                bullets: [
+                    "**Invalid regex safety**: Unclosed brackets or malformed regex syntax shows `Invalid regex` cleanly without throwing or freezing the pane.",
+                    "**Full Unicode & IME**: Search Korean, Japanese, Chinese, and emoji strings directly using native IME preedit inside the search bar.",
+                    "**Explicit close & focus return**: Pressing `Esc` or clicking `×` closes the search bar and restores keyboard focus straight to the active PTY."
+                ]
+            },
+            {
+                id: "fuzzy-history-ghost",
+                heading: "Fuzzy Command & Directory History (`Ctrl+R` / `Ctrl+Shift+F`) & Ghost Suggestions",
+                body: "`CommandHistoryIndex` (`src/workspace/session_layout.up`) indexes executed commands and visited working directories for instant subsequence fuzzy ranking. Press `Ctrl+Shift+F` (or `Ctrl+R` in the history overlay) to filter previous commands by non-contiguous characters (e.g. `gtst` matches `git status --short`) and hit `Enter` to run.",
+                bullets: [
+                    "**Live Ghost Auto-Suggestion**: As you type, `upterm` previews the most recent matching suffix dimly after the cursor; press `Right Arrow` or `End` to accept.",
+                    "**OSC 8 Hyperlinks & File Paths**: Hold `Cmd+Click` (macOS) or `Ctrl+Click` (Windows/Linux) on any OSC 8 hyperlink, web URL, or local file path to open it directly in your browser or OS handler."
+                ]
+            },
+            {
+                id: "osc133-command-blocks",
+                heading: "OSC 133 Semantic Command Blocks (Warp-Style Navigation)",
+                body: "When shell integration emits `OSC 133` markers (`A` prompt start, `B` command start, `C` execution start, `D;exit` completion), `upterm` groups every command and its output into a discrete `CommandBlock` (`src/vt/vt_screen.up`).",
+                table: {
+                    headers: ["Action", "Shortcut / Command", "Effect"],
+                    rows: [
+                        ["Jump Previous / Next Prompt", "Cmd+Up / Cmd+Down (Ctrl+Alt+Up/Down)", "Snaps viewport directly to the previous or next Command Block boundary"],
+                        ["Failed Command Badge", "Automatic when exitCode != 0", "Marks failed blocks with a non-zero exit badge and quick diagnose action"],
+                        ["One-Click Block Copy", "block:copyLast / block:copy:<id>", "Copies only the command's stdout/stderr output without prompt clutter"],
+                        ["AI Error Diagnosis", "block:diagnoseLast / block:diagnose:<id>", "Sends the failed command, exit code, and trailing output to the local diagnostic engine"]
+                    ]
+                },
+                tip: "Need the shell hook snippet for Zsh, Bash, or PowerShell? See the **Shell Profiles & Startup Config** chapter for copy-pasteable `OSC 133` + `OSC 7` setup."
+            }
+        ]
+    },
+    {
+        slug: "shortcuts-reference",
+        group: "Agent, Media & Input",
+        title: "Keyboard Shortcuts & Custom Keybindings",
+        subtitle: "Complete keymap, Kitty Keyboard Protocol (CSI u) & Bracketed Paste safety",
+        description: "Full reference of default keyboard shortcuts across macOS, Windows, and Linux, plus custom keybinding overrides, Kitty Keyboard Protocol unambiguous chords, and Bracketed Paste safety checks.",
+        related: ["tabs-sessions", "split-panes", "clipboard-and-osc", "troubleshooting-migration"],
+        simulator: {
+            title: "Test Shortcuts in the Interactive Sandbox",
+            description: "Click inside the terminal and try Ctrl+F (Find), Ctrl+Shift+F (Fuzzy History), Ctrl+= / Ctrl+- / Ctrl+0 (Font Zoom), or Ctrl+Shift+L (Light/Dark).",
+            hints: ["@split", "@theme mono-light", "upterm --themes"]
+        },
+        sections: [
+            {
+                id: "workspace-shortcuts",
+                heading: "Tabs, Split Panes & Navigation",
+                body: "Shortcuts automatically map `Mod` to `Cmd` on macOS and `Ctrl` on Windows/Linux where native conventions expect it, keeping shell control characters (`Ctrl+C`, `Ctrl+D` EOF, `Ctrl+R`) predictable.",
+                table: {
+                    headers: ["Action", "macOS", "Windows / Linux", "Notes"],
+                    rows: [
+                        ["New tab", "Cmd+T", "Ctrl+T", "Opens default shell in home or active CWD"],
+                        ["Close pane or tab", "Cmd+W", "Ctrl+W", "Suspends live PTY & scrollback for 5 seconds"],
+                        ["Reopen closed tab/split", "Cmd+Shift+T", "Ctrl+Shift+T", "Restores exact index/split within 5s grace window"],
+                        ["Jump to tab 1..9", "Alt+1 .. Alt+9", "Alt+1 .. Alt+9", "Hold Alt to reveal numbered tab badges"],
+                        ["Next / previous tab", "Ctrl+Tab / Ctrl+Shift+Tab", "Ctrl+Tab / Ctrl+Shift+Tab", "Cycles open tabs in order"],
+                        ["Split right / split down", "Cmd+D / Cmd+Shift+D", "Ctrl+D / Ctrl+Shift+D", "Arbitrary nested binary split trees"],
+                        ["Focus adjacent split", "Alt+Arrow", "Alt+Arrow", "Spatial focus navigation across panes"],
+                        ["Toggle split pane zoom", "Ctrl+Shift+Enter", "Ctrl+Shift+Enter", "Maximizes focused pane to full viewport"],
+                        ["Command Palette", "Cmd+Shift+P", "Ctrl+Shift+P", "Fuzzy launcher for all workspace & agent actions"]
+                    ]
+                }
+            },
+            {
+                id: "search-media-appearance-shortcuts",
+                heading: "Search, Clipboard, Agent & Appearance",
+                body: "Everyday chords for scrollback search, multi-image clipboard, inline `@` commands, Agent split, and live typography.",
+                table: {
+                    headers: ["Action", "macOS", "Windows / Linux", "Notes"],
+                    rows: [
+                        ["Find in scrollback", "Cmd+F", "Ctrl+F", "Floating bar with Aa, .* regex & match counter (3/12)"],
+                        ["Fuzzy command history", "Ctrl+Shift+F", "Ctrl+Shift+F", "Subsequence ranker (Enter executes selection)"],
+                        ["Toggle bottom Agent split", "Cmd+Shift+A", "Ctrl+Shift+A", "Resizable bottom composer with frameless send icon"],
+                        ["Inline @ IntelliSense", "Type @", "Type @", "Tab/Right accepts, Enter runs, Esc dismisses"],
+                        ["Copy selection (+images)", "Cmd+C / Alt+C", "Alt+C / Ctrl+Insert", "Copies text cells & inline images together"],
+                        ["Paste text or images", "Cmd+V / Alt+V", "Alt+V / Ctrl+V", "Protected by Bracketed Paste multiline guard"],
+                        ["Clipboard History", "Alt+Shift+V", "Alt+Shift+V", "Recent text & multi-image entries newest-first"],
+                        ["Open Settings window", "Cmd+,", "Ctrl+,", "Zero-reload 5-tab Settings window"],
+                        ["Toggle Light / Dark", "Cmd+Shift+L", "Ctrl+Shift+L", "Switches UpLight/Mono Dark & Light pairs"],
+                        ["Font zoom in / out / reset", "Cmd+= / Cmd+- / Cmd+0", "Ctrl+= / Ctrl+- / Ctrl+0", "Scales 9..36 px with live status toast"],
+                        ["Open URL / file path", "Cmd+Click", "Ctrl+Click", "Launches browser or OS file handler"],
+                        ["Clear screen / dismiss", "Cmd+K / Esc", "Ctrl+L / Esc", "Clears viewport or closes active overlay"]
+                    ]
+                }
+            },
+            {
+                id: "kitty-keyboard-and-custom",
+                heading: "Kitty Keyboard Protocol (CSI u), Bracketed Paste & Custom Overrides",
+                body: "Modern editors and TUIs (`nvim`, `helix`, `kakoune`, `fish`) enable the **Kitty Keyboard Protocol** (`CSI > flags u`) so chords like `Ctrl+Enter`, `Shift+Enter`, `Ctrl+Shift+Enter`, `Ctrl+I` vs `Tab`, and key release events transmit unambiguously as `CSI codepoint ; modifiers[:event] u`. Meanwhile, **Bracketed Paste Mode (2004)** wraps pasted text in `ESC[200~ ... ESC[201~` and triggers `guardrailInspectPaste()` confirmation whenever you paste multi-line scripts containing `rm -rf`, `sudo`, `curl | sh`, or embedded ESC bytes.",
+                codeTitle: "Custom keybindings in config.json",
+                codeLang: "json",
+                code: "{\n  \"keybindings\": {\n    \"split.right\": \"Ctrl+Shift+E\",\n    \"split.down\": \"Ctrl+Shift+O\",\n    \"agent.toggle\": \"Ctrl+Shift+Space\",\n    \"palette.open\": \"Ctrl+Shift+P\"\n  }\n}",
+                tip: "Running inside `tmux` or `nvim` and want `Ctrl+F` to go to the app instead of opening Search? On macOS use `Cmd+F`; on Linux/Windows `Ctrl+Shift+F` also toggles search overlays while leaving `Ctrl+F` free when rebound in `keybindings`."
+            }
+        ]
+    }
+]

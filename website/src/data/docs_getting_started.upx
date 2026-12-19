@@ -1,0 +1,268 @@
+import {
+    UPTERM_INSTALL_MACOS_CAST,
+    UPTERM_INSTALL_WINDOWS_CAST,
+    UPTERM_INSTALL_LINUX_CAST
+} from './casts.upx'
+
+export const DOCS_GETTING_STARTED = [
+    {
+        slug: "quick-start",
+        group: "Getting Started",
+        title: "Quick Start",
+        subtitle: "Install, launch, and run your first 60-second workflow",
+        description: "Launch upterm, inspect discovered shells and themes, split panes, switch UpLight palettes live, and test inline @ commands in under a minute.",
+        related: ["installation", "shell-profiles", "split-panes", "at-commands"],
+        simulator: {
+            title: "Try upterm right here",
+            description: "Click inside the embedded terminal below and try typing @theme nord, @split, @explain git log, or press Ctrl+F for scrollback search and Ctrl+Shift+F for fuzzy history.",
+            hints: ["@theme nord", "@split", "@explain git log", "@attach ./metrics.png", "bell"]
+        },
+        sections: [
+            {
+                id: "launch",
+                heading: "Launching upterm & Inspecting Your Environment",
+                body: "Run `upterm` with no arguments to open a native hardware-accelerated window using your default shell in your home directory. Because `upterm` compiles to a single native LLVM executable via `upkit`, cold launch skips Electron/Chromium startup overhead and connects directly to your OS PTY.",
+                codeTitle: "First commands to verify your installation",
+                codeLang: "bash",
+                code: "# Open native desktop terminal window\nupterm\n\n# Open directly inside a specific project directory\nupterm --cwd ~/workspace/my-service\n\n# Launch with a specific UpLight or custom .colortheme palette\nupterm --theme uplight-dark\n\n# Fast CLI diagnostics without opening a GUI window\nupterm --version\nupterm --profiles\nupterm --themes\nupterm --no-gui",
+                demos: [
+                    {
+                        os: "macos",
+                        label: "UpLight Native Window",
+                        dark: "/images/docs_mac_terminal_dark.webp",
+                        light: "/images/docs_mac_terminal_light.webp",
+                        alt: "Native macOS upterm window captured on Apple Silicon with Cocoa and CoreText Retina rendering",
+                        caption: "Real native macOS capture (Apple Silicon, Cocoa + CoreText Retina 2x) showing UpLight palette tokens, OSC 133 output, and minimal titlebar."
+                    },
+                    {
+                        os: "macos-live",
+                        label: "Live Shell Telemetry",
+                        dark: "/images/hero_mac_live_dark.webp",
+                        light: "/images/hero_mac_live_light.webp",
+                        alt: "Native macOS upterm window showing live git and test telemetry output",
+                        caption: "Real native macOS capture showing ANSI syntax colors, crisp monospace layout, and the 1px-hairline bottom status bar."
+                    }
+                ],
+                tip: "Pass `upterm --native-test` on a fresh machine to verify frameless window creation, PTY spawn, Unicode rendering, and IME routing in a single self-contained check."
+            },
+            {
+                id: "first-minute-workflow",
+                heading: "Your First 60-Second Power Workflow",
+                body: "Once inside a running shell, `upterm` lets you reshape panes, adjust typography, and run AI or media helpers without editing config files or restarting processes. Every live change persists cleanly to `config.json`.",
+                codeTitle: "Everyday keyboard & live shell controls",
+                codeLang: "bash",
+                code: "# Change theme, font size, and bell mode live via OSC 7773\nupterm color theme uplight-dark\nupterm font size 15\nupterm pref bell subtle\n\n# Open a sibling split pane from the shell or press Cmd+D / Ctrl+D\nupterm layout split right\n\n# Open the bottom AI Agent split (or press Cmd+Shift+A / Ctrl+Shift+A)\nupterm layout agent open",
+                bullets: [
+                    "Press `Cmd+D` (`Ctrl+D`) to split right, `Cmd+Shift+D` (`Ctrl+Shift+D`) to split down, and `Alt+Arrow` to jump between panes.",
+                    "Close any tab or split with `Cmd+W` (`Ctrl+W`) — its live PTY stays suspended for 5 seconds so `Cmd+Shift+T` (`Ctrl+Shift+T`) restores it intact.",
+                    "Type `@` as the first character on any prompt to open non-intrusive IntelliSense for `@theme`, `@attach`, `@split`, `@agent`, and plugins.",
+                    "Press `Cmd+,` (`Ctrl+,`) to open the live Settings window and switch across 88+ built-in palettes with zero reload."
+                ]
+            },
+            {
+                id: "architecture-overview",
+                heading: "End-to-End Pipeline at a Glance",
+                body: "Understanding how bytes travel through `upterm` makes every feature predictable: your keystrokes go through native OS IME composition (`MacImeHost`, Windows IMM32, or Linux `GtkIMContext`) into the OS PTY, while child output streams back through a bounded O(1) ring-buffer VT emulator before rasterizing on the GPU.",
+                table: {
+                    headers: ["Layer", "Module", "Responsibility"],
+                    rows: [
+                        ["OS PTY", "src/pty/session.up", "Non-blocking POSIX forkpty (macOS/Linux) and Windows ConPTY + 5s suspend grace buffer"],
+                        ["VT & Protocols", "src/vt/emulator.up", "VT100/VT220/XTerm, TrueColor, OSC 133 Command Blocks, Mode 2026, Kitty Keyboard, OSC 8/52/1337/7770"],
+                        ["Unicode Engine", "src/vt/vt_unicode.up", "UAX #29 Grapheme Clusters, ZWJ emoji, East Asian Width 2-cell CJK, Powerlevel10k PUA alignment"],
+                        ["Workspace Tree", "src/workspace/manager.up", "Multi-tab state, recursive split tree, drag-to-split docking, tmux-style JSON layout save/restore"],
+                        ["Rich & Agent", "src/agent/, src/rich/", "Opt-in local/cloud LLM agent, volatile RAM timeline, destructive guardrail, inline images & widgets"],
+                        ["Native GPU Shell", "upkit (Cocoa/Win32/GTK3)", "Direct OS windowing, CoreText/DirectWrite/Cairo glyph rasterization, VSync dirty-row painting"]
+                    ]
+                },
+                platforms: {
+                    macos: "Ships as `/Applications/upterm.app` + `~/.local/bin/upterm` CLI. Uses Cocoa + CALayer + CoreText Retina 2x and native `<NSTextInputClient>` IME.",
+                    windows: "Ships as `.msi` installer (`C:\\Program Files\\upterm\\bin\\upterm.exe`). Uses Win32 + DWM + DirectWrite/GDI and Windows ConPTY (PowerShell, CMD, WSL2).",
+                    linux: "Ships as `.deb` / portable tarball (`/usr/local/bin/upterm`). Uses GTK3 + Cairo + Pango and POSIX `forkpty` with IBus/Fcitx `GtkIMContext`."
+                }
+            }
+        ]
+    },
+    {
+        slug: "installation",
+        group: "Getting Started",
+        title: "Installation",
+        subtitle: "Native installers (.dmg, .msi, .deb), checksums & source builds",
+        description: "Install upterm on macOS (Apple Silicon & Intel), Windows x86_64, and Linux x86_64/arm64 with SHA-256 verification, PATH registration, or compile directly from source with up 0.4.2.",
+        related: ["quick-start", "shell-profiles", "pty-backends", "troubleshooting-migration"],
+        sections: [
+            {
+                id: "macos-install",
+                heading: "macOS (Apple Silicon & Intel)",
+                body: "Download the signed `.dmg` from the Downloads page, drag `upterm.app` into `/Applications`, and optionally run `Install upterm CLI.command` inside the mounted disk image to link `~/.local/bin/upterm` and register it on your `PATH`.",
+                codeTitle: "macOS DMG verification & CLI symlink",
+                codeLang: "bash",
+                code: "# Verify SHA-256 checksum against the release manifest\nshasum -a 256 -c SHA256SUMS.txt --ignore-missing\n\n# Mount DMG and install CLI helper\nopen upterm-v0.1.0-darwin-arm64.dmg\n\"/Volumes/upterm v0.1.0 (arm64)/Install upterm CLI.command\"\n\n# Reload zsh and confirm installation\nsource ~/.zshrc\nupterm --version && upterm --no-gui",
+                cast: {
+                    title: "macOS DMG & CLI verification",
+                    data: UPTERM_INSTALL_MACOS_CAST
+                },
+                tip: "If macOS Gatekeeper warns on a portable tarball binary downloaded outside the `.dmg`, inspect the checksum first and run `xattr -dr com.apple.quarantine /Applications/upterm.app`."
+            },
+            {
+                id: "windows-install",
+                heading: "Windows (MSI Installer & Portable ZIP)",
+                body: "Run the `.msi` installer for automatic Start Menu integration, file-association registration, and `PATH` updates (`C:\\Program Files\\upterm\\bin\\upterm.exe`). Open a new PowerShell window afterward so Windows refreshes `PATH`.",
+                codeTitle: "Windows PowerShell checksum & verification",
+                codeLang: "powershell",
+                code: "# Verify MSI SHA-256 checksum\nGet-FileHash .\\upterm-v0.1.0-windows-x86_64.msi -Algorithm SHA256\n\n# Silent unattended MSI installation (optional)\nmsiexec /i .\\upterm-v0.1.0-windows-x86_64.msi /qn\n\n# Verify binary and discovered shells (PowerShell, CMD, WSL)\nwhere.exe upterm\nupterm --version\nupterm --profiles",
+                cast: {
+                    title: "Windows PowerShell MSI verification",
+                    data: UPTERM_INSTALL_WINDOWS_CAST
+                },
+                note: "Windows ConPTY requires Windows 10 build 18309 (1903) or Windows 11. WSL distributions appear automatically when `wsl.exe --list --quiet` returns at least one installed distro."
+            },
+            {
+                id: "linux-install",
+                heading: "Linux (.deb Package & Portable Tarball)",
+                body: "On Debian and Ubuntu systems, install the `.deb` package with `apt` so GTK3/Cairo runtime libraries and desktop `.desktop` entries register automatically. On Fedora, Arch, or NixOS, extract the portable archive into `~/.local/bin`.",
+                codeTitle: "Linux .deb & portable installation",
+                codeLang: "bash",
+                code: "# Verify SHA-256 checksum\nsha256sum -c SHA256SUMS.txt --ignore-missing\n\n# Debian / Ubuntu (.deb)\nsudo apt install ./upterm-v0.1.0-linux-x86_64.deb\n\n# Portable tarball (any distro)\ntar -xzf upterm-v0.1.0-linux-x86_64.tar.gz -C ~/.local/\nexport PATH=\"$HOME/.local/bin:$PATH\"\n\n# Confirm runtime & GTK3 backend\nwhich upterm && upterm --no-gui",
+                cast: {
+                    title: "Linux .deb verification",
+                    data: UPTERM_INSTALL_LINUX_CAST
+                },
+                platforms: {
+                    macos: "Config: `~/Library/Application Support/upterm/config.json`. Assets: `/Applications/upterm.app/Contents/Resources/` or `~/.local/share/upterm/`.",
+                    windows: "Config: `%APPDATA%\\upterm\\config.json`. Assets: `C:\\Program Files\\upterm\\share\\` or alongside `upterm.exe`.",
+                    linux: "Config: `~/.config/upterm/config.json`. Assets: `/usr/local/share/upterm/` or `~/.local/share/upterm/`."
+                }
+            },
+            {
+                id: "build-from-source",
+                heading: "Building from Source (up 0.4.2)",
+                body: "`upterm` and its native UI foundation `upkit` are written in pure `up` and compile to native machine code via LLVM. Clone both sibling repositories and build with `-O3` for full release performance.",
+                codeTitle: "Compile native release binary from source",
+                codeLang: "bash",
+                code: "# Clone upkit (sibling dependency) and upterm\ngit clone https://github.com/KennethanCeyer/upkit.git\ngit clone https://github.com/KennethanCeyer/upterm.git\ncd upterm\n\n# Lint, run full test suite (95%+ coverage), and build optimized binary\nup lint src/ tests/\nup test --coverage --min-coverage 95 --no-cache tests/\nup build -O3 src/main.up -o dist/upterm\n./dist/upterm --no-gui",
+                tip: "Set `UPTERM_SHARE_DIR=/path/to/upterm` if you run a custom binary outside the repo root so it discovers `themes/` and `extensions/` automatically."
+            }
+        ]
+    },
+    {
+        slug: "shell-profiles",
+        group: "Getting Started",
+        title: "Shell Profiles & Startup Config",
+        subtitle: "Auto-discovered zsh, bash, fish, PowerShell, WSL & shell integration",
+        description: "Understand how upterm discovers installed shells, persists your default profile in config.json, tracks working directories via OSC 7, and enables OSC 133 semantic command blocks.",
+        related: ["pty-backends", "tabs-sessions", "search-history", "settings-drawer"],
+        sections: [
+            {
+                id: "auto-discovery",
+                heading: "Automatic Shell Discovery & Default Selection",
+                body: "At startup, `ShellProfileManager.discover()` probes standard OS shell paths (`$SHELL`, `/bin/zsh`, `/bin/bash`, `/usr/bin/fish`, `pwsh.exe`, `powershell.exe`, `cmd.exe`, and `wsl.exe --list --quiet`) and populates the titlebar shell menu beside the `+` button. Right-clicking the shell icon switches your default immediately and writes `defaultShellId` (and `defaultWslDistro` on Windows) to `config.json`.",
+                table: {
+                    headers: ["Profile ID", "Executable", "Platform", "PTY Backend"],
+                    rows: [
+                        ["zsh", "/bin/zsh (or Homebrew zsh)", "macOS, Linux", "POSIX forkpty"],
+                        ["bash", "/bin/bash or Git Bash", "Linux, macOS, Windows", "POSIX forkpty / ConPTY"],
+                        ["fish", "/opt/homebrew/bin/fish or /usr/bin/fish", "macOS, Linux", "POSIX forkpty"],
+                        ["pwsh", "pwsh.exe (PowerShell 7+)", "Windows, macOS, Linux", "Windows ConPTY / forkpty"],
+                        ["powershell", "powershell.exe (Windows PowerShell 5.1)", "Windows", "Windows ConPTY"],
+                        ["cmd", "cmd.exe", "Windows", "Windows ConPTY"],
+                        ["wsl-<distro>", "wsl.exe -d <distro>", "Windows", "ConPTY bridged to WSL2"]
+                    ]
+                },
+                codeTitle: "Inspect discovered shells & launch a specific working directory",
+                codeLang: "bash",
+                code: "# Print all discovered shells and their resolved binary paths\nupterm --profiles\n\n# Launch directly inside a workspace directory\nupterm --cwd ~/projects/api-server\n\n# Or pass a directory as a positional argument\nupterm ~/projects/api-server"
+            },
+            {
+                id: "startup-config",
+                heading: "Startup Configuration Schema (config.json)",
+                body: "`upterm` persists all startup preferences in a single flat JSON file (`defaultSettingsPath()`). Invalid values are automatically clamped and normalized on load so a hand-edited config never breaks startup.",
+                codeTitle: "config.json (startup shell, typography, bell & agent defaults)",
+                codeLang: "json",
+                code: "{\n  \"themeId\": \"uplight-dark\",\n  \"appIcon\": \"up-mark\",\n  \"fontFamily\": \"JetBrains Mono\",\n  \"fontSize\": 14,\n  \"lineHeight\": 1.45,\n  \"cursorStyle\": \"bar\",\n  \"cursorBlink\": true,\n  \"scrollbackLines\": 25000,\n  \"defaultShellId\": \"zsh\",\n  \"defaultWslDistro\": \"Ubuntu\",\n  \"opacity\": 1.0,\n  \"paddingPx\": 10,\n  \"showStatusBar\": true,\n  \"bellMode\": \"subtle\",\n  \"broadcastInput\": false,\n  \"enableInlineMedia\": true,\n  \"enableJsExtensions\": true,\n  \"notifyOnComplete\": true,\n  \"notifyMinDurationMs\": 3000,\n  \"agentProvider\": \"ollama\",\n  \"agentModel\": \"gemma3:1b\",\n  \"disabledExtensions\": []\n}",
+                bullets: [
+                    "`scrollbackLines` clamps between `200` and `100000` lines backed by an O(1) circular ring buffer.",
+                    "`bellMode` accepts `\"off\"`, `\"subtle\"` (default), or `\"flash\"` and also powers background tab unread badges.",
+                    "`notifyOnComplete` triggers OS desktop alerts when a foreground command runs longer than `notifyMinDurationMs` while the window is unfocused."
+                ]
+            },
+            {
+                id: "shell-integration-osc133",
+                heading: "Enabling OSC 7 (CWD) & OSC 133 Semantic Shell Integration",
+                body: "Adding a lightweight 6-line hook to your shell rc file unlocks `upterm`'s deepest features: accurate working-directory inheritance when opening splits (`OSC 7`), Warp-style **Command Blocks** (`OSC 133;A/B/C/D`), `Cmd+Up/Down` prompt jumping, failed-command badges, and one-click AI error diagnosis.",
+                codeTitle: "~/.zshrc — OSC 7 + OSC 133 hooks for Zsh",
+                codeLang: "bash",
+                code: "# Emit OSC 7 (CWD) and OSC 133 (Prompt / Command / Exit Code) in Zsh\n__upterm_precmd() {\n    local ec=$?\n    printf '\\033]133;D;%d\\007' \"$ec\"\n    printf '\\033]7;file://%s%s\\007' \"${HOST:-localhost}\" \"$PWD\"\n    printf '\\033]133;A\\007'\n}\n__upterm_preexec() {\n    printf '\\033]133;C\\007'\n}\nautoload -Uz add-zsh-hook\nadd-zsh-hook precmd __upterm_precmd\nadd-zsh-hook preexec __upterm_preexec",
+                tip: "For PowerShell (`$PROFILE`), emit `\"$([char]27)]133;D;$($LASTEXITCODE)$([char]7)\"` and `\"$([char]27)]133;A$([char]7)\"` inside your `function prompt` block so Windows ConPTY gains identical Command Block boundaries."
+            },
+            {
+                id: "platform-shell-notes",
+                heading: "Platform Shell Startup Differences",
+                body: "Login versus interactive shell initialization differs across operating systems; knowing how `upterm` spawns each shell helps avoid missing `PATH` entries.",
+                platforms: {
+                    macos: "Spawns login interactive shells (`-l`) so `~/.zprofile` and `~/.zshrc` (including Homebrew `/opt/homebrew/bin`) load identically to Terminal.app and iTerm2.",
+                    windows: "Prefers PowerShell 7 (`pwsh.exe`) when installed, falling back to Windows PowerShell 5.1 and `cmd.exe`. WSL distros launch via `wsl.exe -d <name> --cd ~`.",
+                    linux: "Honors `$SHELL` first, then probes `zsh`, `fish`, `bash`, and `/bin/sh`. Exports `TERM=xterm-256color` and `COLORTERM=truecolor` automatically."
+                }
+            }
+        ]
+    },
+    {
+        slug: "pty-backends",
+        group: "Getting Started",
+        title: "PTY Backends (forkpty & ConPTY)",
+        subtitle: "How OS pseudoterminals stream bytes into VtEmulator",
+        description: "Dive into upterm's non-blocking POSIX forkpty and Windows ConPTY architecture, resize propagation, child-process completion tracking, and 5-second close suspend recovery.",
+        related: ["shell-profiles", "gpu-rendering-architecture", "tabs-sessions", "clipboard-and-osc"],
+        sections: [
+            {
+                id: "pty-pipeline",
+                heading: "How the PTY-to-Screen Pipeline Works",
+                body: "A terminal emulator never executes commands directly — it allocates an OS pseudoterminal (PTY) pair. The shell attaches to the slave endpoint while `TerminalSession` (`src/pty/session.up`) holds the master handle. Every frame tick, `upterm` performs a non-blocking read on the master descriptor, feeds raw UTF-8 + ANSI chunks into `VtEmulator.feed()`, drains OSC side-channel events (title, CWD, media, live control, bell), and marks only mutated rows dirty for repaint.",
+                demo: {
+                    dark: "/images/docs_mac_terminal_dark.webp",
+                    light: "/images/docs_mac_terminal_light.webp",
+                    alt: "upterm running live POSIX forkpty session streaming ANSI output into VtEmulator",
+                    caption: "Real native Apple Silicon capture showing non-blocking PTY output rendered straight through VtEmulator and CoreText Retina 2x."
+                },
+                cast: {
+                    title: "Windows ConPTY & PowerShell profile verification",
+                    data: UPTERM_INSTALL_WINDOWS_CAST
+                },
+                bullets: [
+                    "**Non-blocking polling**: Master reads never block the UI event loop; burst output (`cat` of 100k lines) is drained in bounded chunks so typing, scrolling, and resizing stay responsive.",
+                    "**Automatic resize sync**: Window or split-pane resizes recalculate `(cols, rows)` from exact font metrics and emit `ioctl(TIOCSWINSZ)` on POSIX or `ResizePseudoConsole()` on Windows so full-screen TUIs (`vim`, `htop`, `btop`, `lazygit`) reflow immediately.",
+                    "**Zero intermediate daemon**: Unlike web-wrapped terminals that proxy bytes over WebSockets or Node child bridges, `upterm` calls OS PTY syscalls directly inside the native `upkit` process."
+                ]
+            },
+            {
+                id: "forkpty-vs-conpty",
+                heading: "POSIX forkpty vs. Windows ConPTY",
+                body: "Although both backends expose the exact same `TerminalSession` interface to `upterm`, their underlying OS mechanics behave differently under resize, signals, and line endings.",
+                table: {
+                    headers: ["Capability", "POSIX forkpty (macOS / Linux)", "Windows ConPTY (Windows 10/11)"],
+                    rows: [
+                        ["Allocation syscall", "openpty() / forkpty() + setsid() + TIOCSCTTY", "CreatePseudoConsole() + STARTUPINFOEXW attribute list"],
+                        ["Resize propagation", "ioctl(fd, TIOCSWINSZ, &ws) -> SIGWINCH", "ResizePseudoConsole(hPC, coord) -> VT reflow"],
+                        ["Signal delivery", "Ctrl+C -> 0x03 -> kernel SIGINT to foreground pgrp", "Ctrl+C -> 0x03 -> ConPTY CTRL_C_EVENT"],
+                        ["Environment defaults", "TERM=xterm-256color, COLORTERM=truecolor", "WT_SESSION-compatible VT processing + UTF-8 codepage 65001"],
+                        ["WSL2 bridge", "N/A (native Linux kernel)", "ConPTY hosts wsl.exe which relays to Linux /dev/pts"]
+                    ]
+                },
+                codeTitle: "Verifying PTY environment inside a running upterm pane",
+                codeLang: "bash",
+                code: "# Confirm TrueColor and terminal dimensions propagated from PTY\necho \"TERM=$TERM COLORTERM=$COLORTERM\"\nstty size\n\n# Test 24-bit TrueColor gradient directly through the PTY\nprintf '\\033[38;2;110;184;255mUpLight Sky Blue\\033[0m  \\033[4:3mUndercurl\\033[0m\\n'"
+            },
+            {
+                id: "suspend-grace",
+                heading: "5-Second Close Suspend & Unfocused Task Notifications",
+                body: "Closing a pane (`Ctrl+W` / `Cmd+W`) does not immediately send `SIGHUP` or destroy the ConPTY handle. Instead, `upterm` detaches the live `TerminalSession` into a 5-second suspend ring (`app_suspend.up`) while preserving scrollback and running child processes. Pressing `Ctrl+Shift+T` (`Cmd+Shift+T`) within 5 seconds reattaches the exact live PTY without losing state; after 5 seconds, `upterm` cleanly closes the handle and zeroes RAM-only agent memory.",
+                platforms: {
+                    macos: "Background grandchild watcher tracks commands running > 3 seconds and sends native macOS notifications + optional sound (`Glass`) when the window is unfocused.",
+                    windows: "ConPTY buffers output while suspended; restoring within 5 seconds drains buffered bytes straight into the restored pane.",
+                    linux: "Suspends non-blocking `fd` polling during the 5s window and cleanly reaps child PIDs via `waitpid(WNOHANG)` upon expiry to prevent zombie processes."
+                },
+                tip: "If a TUI app leaves your terminal in raw mouse mode after crashing over SSH, run `reset` or send RIS (`printf '\\033c'`) — `upterm`'s `VtEmulator` resets Alt Screen, mouse reporting, bracketed paste, and Kitty keyboard stack in one step."
+            }
+        ]
+    }
+]
