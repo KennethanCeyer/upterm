@@ -114,11 +114,13 @@ async function collectWebsiteSnippets() {
   for (const df of dataFiles) {
     const text = fs.readFileSync(df, "utf8");
     const rel = path.relative(REPO_DIR, df).replace(/\\/g, "/");
-    const re = /id:\s*"([^"]+)"[\s\S]{0,1200}?codeLang:\s*"up"[\s\S]{0,600}?code:\s*"((?:\\.|[^"\\])*)"/g;
+    const re = /codeLang:\s*"up"[\s\S]{0,600}?code:\s*"((?:\\.|[^"\\])*)"/g;
     let m;
     while ((m = re.exec(text)) !== null) {
-      const secId = m[1];
-      const decoded = JSON.parse(`"${m[2]}"`);
+      const before = text.slice(Math.max(0, m.index - 800), m.index);
+      const idMatches = [...before.matchAll(/id:\s*"([^"]+)"/g)];
+      const secId = idMatches.length > 0 ? idMatches[idMatches.length - 1][1] : `snip-${m.index}`;
+      const decoded = JSON.parse(`"${m[1]}"`);
       let expectedOutput = null;
       const outMatch = m[0].match(/codeOutput:\s*"((?:\\.|[^"\\])*)"/);
       if (outMatch) expectedOutput = JSON.parse(`"${outMatch[1]}"`);
@@ -223,16 +225,18 @@ async function main() {
     process.exit(1);
   }
 
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "upterm-snippets-"));
+  // Create a synthetic sibling package directory next to `upterm` and `upkit`
+  // so `upkg.toml` uses pure relative paths (`../upkit`, `../upterm`) across Linux, macOS, and Windows drives.
+  const workspaceParent = path.resolve(REPO_DIR, "..");
+  const tmpRoot = fs.mkdtempSync(path.join(workspaceParent, ".upterm-snippets-"));
   const cacheDir = path.join(tmpRoot, ".cache");
   fs.mkdirSync(cacheDir, { recursive: true });
 
-  // Create a synthetic package root so external-style `import ... from upterm.*` AND `upkit.*` resolve unmodified
-  const upkitTomlPath = UPKIT_DIR.replace(/\\/g, "/");
-  const uptermTomlPath = REPO_DIR.replace(/\\/g, "/");
+  const upkitRel = path.relative(tmpRoot, UPKIT_DIR).replace(/\\/g, "/");
+  const uptermRel = path.relative(tmpRoot, REPO_DIR).replace(/\\/g, "/");
   fs.writeFileSync(
     path.join(tmpRoot, "upkg.toml"),
-    `[package]\nname = "upterm_snippet_verify"\nversion = "0.1.0"\n\n[dependencies]\nupkit = "${upkitTomlPath}"\nupterm = "${uptermTomlPath}"\n`,
+    `[package]\nname = "upterm_snippet_verify"\nversion = "0.1.0"\n\n[dependencies]\nupkit = "${upkitRel}"\nupterm = "${uptermRel}"\n`,
     "utf8"
   );
 
