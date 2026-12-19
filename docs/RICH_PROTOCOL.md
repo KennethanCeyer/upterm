@@ -61,7 +61,7 @@ When a user drags the slider in `upterm`, `upterm` writes a line back to your pr
 Register a custom MIME handler or prefix wildcard on `RichBridge` or `RichRendererRegistry` with a higher priority integer:
 
 ```up
-import { RichBridge } from rich.bridge
+import RichBridge from rich.bridge
 
 func registerCustomPlugins(bridge: RichBridge) {
     bridge.registerRenderer("application/vnd.acme.molecule+json", "3D Molecule Viewer", 200, true)

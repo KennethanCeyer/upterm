@@ -139,6 +139,14 @@ jobs:
           set -euo pipefail
           up test --coverage --min-coverage 95 --no-cache tests/
 
+      - name: Verify 100% of .up snippets across website, docs, README, and extensions (Unix)
+        if: runner.os != 'Windows'
+        working-directory: upterm
+        shell: bash
+        run: |
+          set -euo pipefail
+          UP_BIN="$HOME/.local/bin/up" UPX_RUNTIME_BIN="$HOME/.local/bin/upx" node scripts/verify-snippets.mjs
+
       - name: Run test suite (Windows)
         if: runner.os == 'Windows'
         working-directory: upterm
@@ -151,6 +159,17 @@ jobs:
             & up.exe test --coverage "tests/$($_.Name)"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+      - name: Verify 100% of .up snippets across website, docs, README, and extensions (Windows)
+        if: runner.os == 'Windows'
+        working-directory: upterm
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:UP_BIN = Join-Path $env:LOCALAPPDATA "up\bin\up.exe"
+          $env:UPX_RUNTIME_BIN = Join-Path $env:LOCALAPPDATA "up\bin\upx.exe"
+          node scripts/verify-snippets.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Strict 0-byte memory leak checks (Linux)
         if: runner.os == 'Linux'
@@ -232,19 +251,53 @@ jobs:
     name: Build & Verify Website & Docs
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout upterm repository
         uses: actions/checkout@v6
+        with:
+          path: upterm
+
+      - name: Checkout upkit sibling dependency
+        uses: actions/checkout@v6
+        with:
+          repository: KennethanCeyer/upkit
+          ref: main
+          path: upkit
+
+      - name: Checkout up compiler frontend (v0.4.2)
+        uses: actions/checkout@v6
+        with:
+          repository: KennethanCeyer/up
+          ref: v0.4.2
+          path: _up_core
+
+      - name: Checkout upx sandbox runtime
+        uses: actions/checkout@v6
+        with:
+          repository: KennethanCeyer/upx
+          ref: main
+          path: _up_core/upx
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: "website/package-lock.json"
+          cache-dependency-path: "upterm/website/package-lock.json"
 
       - name: Install website dependencies
-        working-directory: website
+        working-directory: upterm/website
         run: npm ci
+
+      - name: Install standalone up v0.4.2 and build native upx runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          UP_VERSION="v${UP_VERSION}" sh _up_core/install.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/up" version | grep -q "up ${UP_VERSION}"
+          (cd _up_core/upx && UP_PATH=src:../src "$HOME/.local/bin/up" build -O3 --no-cache -o "$HOME/.local/bin/upx" src/main.up)
+          chmod +x "$HOME/.local/bin/upx"
+          "$HOME/.local/bin/upx" version
 
       - name: Install uptrans compiler
         run: |
@@ -253,11 +306,15 @@ jobs:
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
-          echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
 
-      - name: Build static site and verify routes, assets, and snippets
-        working-directory: website
+      - name: Build static site and verify routes, monochrome chrome, assets, and 100% of .up snippets
+        working-directory: upterm/website
+        env:
+          REQUIRE_SNIPPET_TESTS: "1"
         run: |
+          set -euo pipefail
+          export UP_BIN="$HOME/.local/bin/up"
+          export UPX_RUNTIME_BIN="$HOME/.local/bin/upx"
           npm run build
           npm test
           test -f dist/index.html

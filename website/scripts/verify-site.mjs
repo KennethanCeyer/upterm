@@ -301,6 +301,51 @@ function verifyDistAssets() {
       );
     }
   }
+
+  // 5. Enforce canonical flat monochrome UI chrome in global.css (zero blue/slate UI overrides, zero box-shadow)
+  const globalCssPath = path.join(srcDir, "styles", "global.css");
+  if (fs.existsSync(globalCssPath)) {
+    const gcss = fs.readFileSync(globalCssPath, "utf8");
+    if (/\bbox-shadow\s*:/.test(gcss)) {
+      fail("Disallowed box-shadow found in website/src/styles/global.css (canonical up design system uses zero drop shadows)");
+    }
+    const rootBlock = gcss.match(/:root\s*\{([\s\S]*?)\}/);
+    const darkBlock = gcss.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\}/);
+    if (!rootBlock || !darkBlock) {
+      fail("Missing :root or html[data-theme=\"dark\"] token blocks in website/src/styles/global.css");
+    } else {
+      const checkTokens = (label, body, required) => {
+        for (const [k, v] of Object.entries(required)) {
+          const re = new RegExp(`${k}\\s*:\\s*${v}\\s*;`, "i");
+          if (!re.test(body)) {
+            fail(`${label} in global.css must define canonical monochrome token ${k}: ${v}`);
+          }
+        }
+        if (/--ul-/.test(body)) {
+          fail(`${label} in global.css must not override UI chrome with --ul-* tokens`);
+        }
+        if (/#(?:1864cf|6eb8ff|0a0c10|f3f4f6|101217|7fa4d4|cce2ff|13734a|9a5d06)\b/i.test(body)) {
+          fail(`${label} in global.css contains disallowed non-monochrome UI chrome color`);
+        }
+      };
+      checkTokens(":root", rootBlock[1], {
+        "--bg-canvas": "#ffffff",
+        "--bg-subtle": "#fafafa",
+        "--text-primary": "#101216",
+        "--accent": "#101216",
+        "--accent-contrast": "#ffffff",
+        "--bar-primary": "#101216",
+      });
+      checkTokens('html[data-theme="dark"]', darkBlock[1], {
+        "--bg-canvas": "#000000",
+        "--bg-subtle": "#111111",
+        "--text-primary": "#ffffff",
+        "--accent": "#ffffff",
+        "--accent-contrast": "#000000",
+        "--bar-primary": "#ffffff",
+      });
+    }
+  }
 }
 
 async function verifyPrerenderRoutesAndSnippets() {
@@ -368,7 +413,12 @@ async function verifyPrerenderRoutesAndSnippets() {
       if (!sec.code) continue;
       const lang = String(sec.codeLang || "").toLowerCase();
       if (lang === "up") {
-        upSnippets.push({ source: `website/src/data/docs.upx#${ch.slug}/${sec.id}`, code: sec.code });
+        upSnippets.push({
+          source: `website/src/data/docs.upx#${ch.slug}/${sec.id}`,
+          code: sec.code,
+          runnable: Boolean(sec.codeRunnable),
+          expectedOutput: typeof sec.codeOutput === "string" ? sec.codeOutput : null,
+        });
       } else if (lang === "json") {
         jsonSnippets.push({ source: `website/src/data/docs.upx#${ch.slug}/${sec.id}`, code: sec.code });
       }
@@ -416,9 +466,44 @@ async function verifyPrerenderRoutesAndSnippets() {
     }
   }
 
-  // Validate all .up snippets against real upx runtime if available
+  // Validate runnable website .up snippets with the browser runner (parity with CodeBlock Run button)
+  const runnerModPath = path.join(ssrDir, "lib", "upRunner.js");
+  if (fs.existsSync(runnerModPath)) {
+    const runnerMod = await import(pathToFileURL(runnerModPath).href);
+    for (const item of upSnippets) {
+      if (!item.runnable) continue;
+      const res = runnerMod.runUpInBrowser(item.code);
+      if (!res.ok) {
+        fail(`Browser upRunner failed for runnable snippet ${item.source}: ${res.error}`);
+      } else if (item.expectedOutput !== null && res.output.trim() !== item.expectedOutput.trim()) {
+        fail(
+          `Browser upRunner output mismatch for ${item.source}:\n  expected: ${JSON.stringify(item.expectedOutput.trim())}\n  actual:   ${JSON.stringify(res.output.trim())}`
+        );
+      }
+    }
+  }
+
+  // Validate 100% of .up snippets via scripts/verify-snippets.mjs when `up` or REQUIRE_SNIPPET_TESTS=1 is set
+  const snippetVerifier = path.join(repoDir, "scripts", "verify-snippets.mjs");
+  const requireSnippets = process.env.REQUIRE_SNIPPET_TESTS === "1";
   const upxBin = findRealUpxBinary();
-  if (upxBin) {
+  let hasUpBin = false;
+  try {
+    execFileSync("up", ["version"], { stdio: ["ignore", "pipe", "pipe"] });
+    hasUpBin = true;
+  } catch {
+    if (process.env.UP_BIN && fs.existsSync(process.env.UP_BIN)) hasUpBin = true;
+  }
+  const hasUpkit = fs.existsSync(path.resolve(repoDir, "..", "upkit"));
+
+  if (requireSnippets || (hasUpBin && upxBin && hasUpkit)) {
+    try {
+      execFileSync(process.execPath, [snippetVerifier], { stdio: "inherit" });
+      checkedUpSnippets = upSnippets.length;
+    } catch (err) {
+      fail(`scripts/verify-snippets.mjs failed: ${err.message}`);
+    }
+  } else if (upxBin) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "upterm-verify-"));
     try {
       for (let i = 0; i < upSnippets.length; i++) {
@@ -429,13 +514,6 @@ async function verifyPrerenderRoutesAndSnippets() {
         }
         try {
           execFileSync(upxBin, ["check", target], { stdio: ["ignore", "pipe", "pipe"] });
-          const srcText = item.filePath ? fs.readFileSync(target, "utf8") : item.code;
-          const isNativeHostPkg = /\b(?:from|import)\s+(?:upkit|upterm|rich|module|app|vt|pty|agent|workspace)\./.test(srcText);
-          if (!isNativeHostPkg) {
-            execFileSync(upxBin, ["run", "--sandbox", "--max-steps", "50000", target], {
-              stdio: ["ignore", "pipe", "pipe"],
-            });
-          }
           checkedUpSnippets++;
         } catch (err) {
           const out = `${err.stdout || ""}${err.stderr || ""}`.trim();
@@ -446,7 +524,7 @@ async function verifyPrerenderRoutesAndSnippets() {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   } else {
-    console.log("[verify] note: `upx` runtime binary not found on PATH; skipped live upx sandbox execution.");
+    console.log("[verify] note: `up`/`upx` runtime binaries not found; set REQUIRE_SNIPPET_TESTS=1 in CI to enforce zero-skip snippet execution.");
   }
 }
 

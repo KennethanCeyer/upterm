@@ -34,10 +34,12 @@ export const DOCS_ARCHITECTURE = [
             {
                 id: "plugin-entry-code",
                 heading: "Implementing index.up & Scaffolding via CLI",
-                body: "Export `onOutput(text: str) -> str`, `onPaste(text: str) -> str`, and `onCommand(cmdId: str, argJson: str) -> str`. Use `upterm --plugin-scaffold` to generate a ready-to-run starter plugin in one command.",
+                body: "Export `onOutput(text: str) -> str`, `onPaste(text: str) -> str`, and `onCommand(cmdId: str, argJson: str) -> str`. Click **Run** below to test the sandboxed hooks live, or use `upterm --plugin-scaffold` to generate a ready-to-install starter plugin.",
                 codeTitle: "index.up (sandboxed .up plugin)",
                 codeLang: "up",
-                code: "func onOutput(text: str) -> str {\n    return \"[]\"\n}\n\nfunc onCommand(cmdId: str, argJson: str) -> str {\n    if cmdId == \"deploycheck\" {\n        return \"{\\\"ok\\\":true,\\\"status\\\":\\\"healthy\\\"}\"\n    }\n    return \"{\\\"ok\\\":false,\\\"error\\\":\\\"unknown command\\\"}\"\n}"
+                codeRunnable: true,
+                codeOutput: "[{\"kind\":\"badge\",\"title\":\"deploy:healthy\"}]\n{\"ok\":true,\"status\":\"healthy\"}",
+                code: "func onOutput(text: str) -> str {\n    if text.contains(\"DEPLOY_OK\") {\n        return \"[{\\\"kind\\\":\\\"badge\\\",\\\"title\\\":\\\"deploy:healthy\\\"}]\"\n    }\n    return \"[]\"\n}\n\nfunc onCommand(cmdId: str, argJson: str) -> str {\n    if cmdId == \"deploycheck\" {\n        return \"{\\\"ok\\\":true,\\\"status\\\":\\\"healthy\\\"}\"\n    }\n    return \"{\\\"ok\\\":false,\\\"error\\\":\\\"unknown command\\\"}\"\n}\n\n# Local smoke test (omit main() when installing into plugins/<id>/index.up)\nfunc main() {\n    print(onOutput(\"release DEPLOY_OK\"))\n    print(onCommand(\"deploycheck\", \"{}\"))\n}"
             },
             {
                 id: "plugin-cli-workflow",
@@ -72,6 +74,7 @@ export const DOCS_ARCHITECTURE = [
                 body: "Inside UpStudio's bottom-dock paint loop, call `pollAllTabs()` and `consumeDirty()` to skip redundant repaints, then read typed `tabSummaries()`, `visibleLines(maxRows)`, and `activeMediaPreviews()` directly without string roundtrips.",
                 codeTitle: "Mounting UptermPaneModule in UpStudio",
                 codeLang: "up",
+                codeOutput: "builtin.upterm-pane tabs=1",
                 code: "import NativeHost from upkit.platform.native_host\nimport UptermPaneModule, createUptermPaneModuleWithHost from upterm.module.upstudio_adapter\n\nfunc mountEmbeddedTerminal(host: NativeHost, workspaceDir: str) -> UptermPaneModule {\n    pane = createUptermPaneModuleWithHost(host, workspaceDir, 120, 24)\n    pane.openTab(\"\", workspaceDir, true)\n    return pane\n}",
                 table: {
                     headers: ["Direct Method", "Purpose", "Complexity"],

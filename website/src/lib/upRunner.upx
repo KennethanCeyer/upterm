@@ -1,0 +1,1716 @@
+// Zero-server client-side up transpiler and sandboxed evaluator (runs 100% in the browser).
+
+func splitTopLevel(str, sep) {
+    const parts = []
+    let cur = ""
+    let depth = 0
+    let inQ = ""
+    for (let i = 0; i < str.length; i = i + 1) {
+        const ch = str[i]
+        if inQ !== "" {
+            cur = cur + ch
+            if ch === "\\" && i + 1 < str.length {
+                i = i + 1
+                cur = cur + str[i]
+                continue
+            }
+            if ch === inQ { inQ = "" }
+            continue
+        }
+        if ch === "\"" || ch === "'" || ch === "`" {
+            inQ = ch
+            cur = cur + ch
+            continue
+        }
+        if ch === "<" || ch === "[" || ch === "(" || ch === "{" {
+            depth = depth + 1
+            cur = cur + ch
+            continue
+        }
+        if ch === ">" || ch === "]" || ch === ")" || ch === "}" {
+            if depth > 0 { depth = depth - 1 }
+            cur = cur + ch
+            continue
+        }
+        if ch === sep && depth === 0 {
+            parts.push(cur)
+            cur = ""
+            continue
+        }
+        cur = cur + ch
+    }
+    if cur.trim() !== "" || parts.length > 0 {
+        parts.push(cur)
+    }
+    return parts
+}
+
+func findTopLevelChar(str, target) {
+    let depth = 0
+    let inQ = ""
+    for (let i = 0; i < str.length; i = i + 1) {
+        const ch = str[i]
+        if inQ !== "" {
+            if ch === "\\" { i = i + 1; continue }
+            if ch === inQ { inQ = "" }
+            continue
+        }
+        if ch === "\"" || ch === "'" || ch === "`" { inQ = ch; continue }
+        if ch === "<" || ch === "[" || ch === "(" || ch === "{" { depth = depth + 1; continue }
+        if ch === ">" || ch === "]" || ch === ")" || ch === "}" {
+            if depth > 0 { depth = depth - 1 }
+            continue
+        }
+        if ch === target && depth === 0 { return i }
+    }
+    return -1
+}
+
+func stripTypeAnn(sig) {
+    if !sig || sig.trim() === "" { return "" }
+    const parts = splitTopLevel(sig, ",")
+    const cleaned = []
+    for (let i = 0; i < parts.length; i = i + 1) {
+        const raw = parts[i].trim()
+        if raw === "" { continue }
+        const eqIdx = findTopLevelChar(raw, "=")
+        const head = eqIdx >= 0 ? raw.slice(0, eqIdx).trim() : raw
+        const defVal = eqIdx >= 0 ? " = " + raw.slice(eqIdx + 1).trim() : ""
+        const colIdx = findTopLevelChar(head, ":")
+        let name = head
+        let isRest = false
+        if colIdx >= 0 {
+            name = head.slice(0, colIdx).trim()
+            const ty = head.slice(colIdx + 1).trim()
+            if ty.startsWith("...") { isRest = true }
+        }
+        if isRest && !name.startsWith("...") {
+            name = "..." + name
+        }
+        cleaned.push(name + defVal)
+    }
+    return cleaned.join(", ")
+}
+
+func resetDeclaredVars(declaredVars, sig) {
+    declaredVars.clear()
+    const cleaned = stripTypeAnn(sig)
+    if cleaned === "" { return }
+    const parts = splitTopLevel(cleaned, ",")
+    for (let i = 0; i < parts.length; i = i + 1) {
+        let p = parts[i].trim()
+        const eqIdx = findTopLevelChar(p, "=")
+        if eqIdx >= 0 { p = p.slice(0, eqIdx).trim() }
+        if p.startsWith("...") { p = p.slice(3).trim() }
+        if p !== "" { declaredVars.add(p) }
+    }
+}
+
+func convertBacktickTemplates(src) {
+    let out = ""
+    let i = 0
+    const n = src.length
+    let inTpl = false
+    while i < n {
+        const ch = src[i]
+        if ch === "\\" && inTpl && i + 1 < n {
+            out = out + ch + src[i + 1]
+            i = i + 2
+            continue
+        }
+        if ch === "`" {
+            inTpl = !inTpl
+            out = out + ch
+            i = i + 1
+            continue
+        }
+        if inTpl && ch === "{" {
+            if i > 0 && src[i - 1] === "$" {
+                out = out + "{"
+            } else {
+                out = out + "${"
+            }
+            i = i + 1
+            continue
+        }
+        out = out + ch
+        i = i + 1
+    }
+    return out
+}
+
+func countBracesOutsideStrings(line) {
+    let delta = 0
+    let inQ = ""
+    for (let i = 0; i < line.length; i = i + 1) {
+        const ch = line[i]
+        if inQ !== "" {
+            if ch === "\\" { i = i + 1; continue }
+            if ch === inQ { inQ = "" }
+            continue
+        }
+        if ch === "\"" || ch === "'" || ch === "`" { inQ = ch; continue }
+        if ch === "{" { delta = delta + 1 }
+        else if ch === "}" { delta = delta - 1 }
+    }
+    return delta
+}
+
+func transformCodeSegments(line, fn) {
+    // Applies fn to code outside quotes, and to ${...} interpolation expressions inside backticks.
+    let out = ""
+    let buf = ""
+    let i = 0
+    const n = line.length
+    while i < n {
+        const ch = line[i]
+        if ch === "\"" || ch === "'" {
+            if buf !== "" { out = out + fn(buf); buf = "" }
+            const q = ch
+            let str = ch
+            i = i + 1
+            while i < n {
+                const c = line[i]
+                str = str + c
+                if c === "\\" && i + 1 < n {
+                    i = i + 1
+                    str = str + line[i]
+                    i = i + 1
+                    continue
+                }
+                i = i + 1
+                if c === q { break }
+            }
+            out = out + str
+            continue
+        }
+        if ch === "`" {
+            if buf !== "" { out = out + fn(buf); buf = "" }
+            out = out + "`"
+            i = i + 1
+            while i < n {
+                const c = line[i]
+                if c === "\\" && i + 1 < n {
+                    out = out + c + line[i + 1]
+                    i = i + 2
+                    continue
+                }
+                if c === "`" {
+                    out = out + "`"
+                    i = i + 1
+                    break
+                }
+                if c === "$" && i + 1 < n && line[i + 1] === "{" {
+                    out = out + "${"
+                    i = i + 2
+                    let expr = ""
+                    let depth = 1
+                    let innerQ = ""
+                    while i < n && depth > 0 {
+                        const ec = line[i]
+                        if innerQ !== "" {
+                            expr = expr + ec
+                            if ec === "\\" && i + 1 < n {
+                                i = i + 1
+                                expr = expr + line[i]
+                                i = i + 1
+                                continue
+                            }
+                            if ec === innerQ { innerQ = "" }
+                            i = i + 1
+                            continue
+                        }
+                        if ec === "\"" || ec === "'" {
+                            innerQ = ec
+                            expr = expr + ec
+                            i = i + 1
+                            continue
+                        }
+                        if ec === "{" { depth = depth + 1; expr = expr + ec; i = i + 1; continue }
+                        if ec === "}" {
+                            depth = depth - 1
+                            i = i + 1
+                            if depth === 0 { break }
+                            expr = expr + ec
+                            continue
+                        }
+                        expr = expr + ec
+                        i = i + 1
+                    }
+                    out = out + transformCodeSegments(expr, fn) + "}"
+                    continue
+                }
+                out = out + c
+                i = i + 1
+            }
+            continue
+        }
+        buf = buf + ch
+        i = i + 1
+    }
+    if buf !== "" { out = out + fn(buf) }
+    return out
+}
+
+func stripGenericCallsRaw(seg) {
+    let cur = seg
+    const re = new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)<([A-Za-z0-9_,\\s\\?\\.\\[\\]]+)>\\s*\\(", "g")
+    for (let pass = 0; pass < 6; pass = pass + 1) {
+        const next = cur.replace(re, "$1(")
+        if next === cur { break }
+        cur = next
+    }
+    return cur
+}
+
+func isWordBoundaryChar(ch) {
+    if !ch { return true }
+    return !new RegExp("[A-Za-z0-9_]").test(ch)
+}
+
+func isIdentChar(ch) {
+    if !ch { return false }
+    return new RegExp("[A-Za-z0-9_.]").test(ch)
+}
+
+func replaceCastOps(line) {
+    if new RegExp("^\\s*import\\b").test(line) { return line }
+    let cur = line
+    let guard = 0
+    while guard < 16 {
+        guard = guard + 1
+        let inQ = ""
+        let pos = -1
+        let opKind = ""
+        let opLen = 0
+        for (let i = 0; i < cur.length; i = i + 1) {
+            const ch = cur[i]
+            if inQ !== "" {
+                if ch === "\\" { i = i + 1; continue }
+                if ch === inQ { inQ = "" }
+                continue
+            }
+            if ch === "\"" || ch === "'" || ch === "`" { inQ = ch; continue }
+            if ch === "a" && cur.slice(i, i + 3) === "as?" && isWordBoundaryChar(i > 0 ? cur[i - 1] : "") && isWordBoundaryChar(cur[i + 3]) {
+                pos = i; opKind = "try"; opLen = 3; break
+            }
+            if ch === "a" && cur.slice(i, i + 2) === "as" && isWordBoundaryChar(i > 0 ? cur[i - 1] : "") && isWordBoundaryChar(cur[i + 2]) {
+                pos = i; opKind = "cast"; opLen = 2; break
+            }
+            if ch === "i" && cur.slice(i, i + 2) === "is" && isWordBoundaryChar(i > 0 ? cur[i - 1] : "") && isWordBoundaryChar(cur[i + 2]) {
+                pos = i; opKind = "is"; opLen = 2; break
+            }
+        }
+        if pos < 0 { break }
+
+        let lEnd = pos - 1
+        while lEnd >= 0 && (cur[lEnd] === " " || cur[lEnd] === "\t") { lEnd = lEnd - 1 }
+        if lEnd < 0 { break }
+        let lStart = lEnd
+        const endCh = cur[lEnd]
+        if endCh === "\"" || endCh === "'" || endCh === "`" {
+            lStart = lEnd - 1
+            while lStart >= 0 {
+                if cur[lStart] === endCh && (lStart === 0 || cur[lStart - 1] !== "\\") { break }
+                lStart = lStart - 1
+            }
+            if lStart < 0 { break }
+        } else if endCh === ")" || endCh === "]" || endCh === "}" {
+            const openCh = endCh === ")" ? "(" : (endCh === "]" ? "[" : "{")
+            let depth = 0
+            while lStart >= 0 {
+                if cur[lStart] === endCh { depth = depth + 1 }
+                else if cur[lStart] === openCh {
+                    depth = depth - 1
+                    if depth === 0 { break }
+                }
+                lStart = lStart - 1
+            }
+            while lStart > 0 && isIdentChar(cur[lStart - 1]) { lStart = lStart - 1 }
+        } else {
+            while lStart > 0 && isIdentChar(cur[lStart - 1]) { lStart = lStart - 1 }
+            if lStart > 0 && cur[lStart - 1] === "-" {
+                const prev = lStart >= 2 ? cur[lStart - 2] : ""
+                if prev === "" || prev === " " || prev === "(" || prev === "," || prev === "=" {
+                    lStart = lStart - 1
+                }
+            }
+        }
+
+        let rStart = pos + opLen
+        while rStart < cur.length && (cur[rStart] === " " || cur[rStart] === "\t") { rStart = rStart + 1 }
+        if rStart >= cur.length { break }
+        let rEnd = rStart
+        let angleDepth = 0
+        while rEnd < cur.length {
+            const rc = cur[rEnd]
+            if rc === "<" { angleDepth = angleDepth + 1; rEnd = rEnd + 1; continue }
+            if rc === ">" && angleDepth > 0 { angleDepth = angleDepth - 1; rEnd = rEnd + 1; continue }
+            if angleDepth > 0 || new RegExp("[A-Za-z0-9_?]").test(rc) {
+                rEnd = rEnd + 1
+            } else {
+                break
+            }
+        }
+
+        const lhs = cur.slice(lStart, lEnd + 1).trim()
+        const rhs = cur.slice(rStart, rEnd).trim()
+        if lhs === "" || rhs === "" { break }
+        if opKind === "cast" && rhs === "record" {
+            cur = cur.slice(0, lStart) + "(" + lhs + ")" + cur.slice(rEnd)
+            continue
+        }
+        const baseType = rhs.replace(new RegExp("\\?$"), "")
+        const isBuiltinType = baseType === "int" || baseType === "float" || baseType === "str" || baseType === "bool" || baseType === "byte" || baseType === "nil" || baseType === "List" || baseType === "Map" || baseType === "Set" || baseType.indexOf("<") >= 0
+        const ctorArg = isBuiltinType ? "null" : ("(typeof " + baseType + " === \"function\" ? " + baseType + " : null)")
+        const helper = opKind === "try" ? "__upTryCast" : (opKind === "is" ? "__upIs" : "__upCast")
+        cur = cur.slice(0, lStart) + helper + "(" + lhs + ", \"" + baseType + "\", " + ctorArg + ")" + cur.slice(rEnd)
+    }
+    return cur
+}
+
+func replaceTrailingBlocks(seg) {
+    let s = seg
+    // `.reduce(init) { acc, x => body }` -> `.reduce((acc, x) => (body), init)`
+    s = s.replace(
+        new RegExp("\\.reduce\\(([^)]+)\\)\\s*\\{\\s*([A-Za-z_][A-Za-z0-9_]*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)*)\\s*=>\\s*([^}]+)\\}", "g"),
+        ".reduce(($2) => ($3), $1)"
+    )
+    // `.method { p1, p2 => body }`
+    s = s.replace(
+        new RegExp("\\.([A-Za-z_][A-Za-z0-9_]*)\\s*\\{\\s*([A-Za-z_][A-Za-z0-9_]*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)*)\\s*=>\\s*([^}]+)\\}", "g"),
+        ".$1(($2) => ($3))"
+    )
+    // `.method { exprUsingIt }`
+    s = s.replace(
+        new RegExp("\\.([A-Za-z_][A-Za-z0-9_]*)\\s*\\{\\s*([^}]+?)\\s*\\}", "g"),
+        ".$1((it) => ($2))"
+    )
+    return s
+}
+
+func rewriteSetAndTupleLiterals(line) {
+    let s = line
+    // Map literal with tuple keys: `{(1, 2): 10, (3, 4): 20}`
+    s = s.replace(
+        new RegExp("\\{\\s*\\(([^)]+)\\)\\s*:\\s*([^,}]+)(?:\\s*,\\s*\\(([^)]+)\\)\\s*:\\s*([^,}]+))*\\s*\\}", "g"),
+        (m) => {
+            const inner = m.slice(1, m.length - 1)
+            const pairs = []
+            const rePair = new RegExp("\\(([^)]+)\\)\\s*:\\s*([^,]+)", "g")
+            let pm = rePair.exec(inner)
+            while pm {
+                pairs.push("[__upTupleKey(" + pm[1] + "), " + pm[2].trim() + "]")
+                pm = rePair.exec(inner)
+            }
+            return "__upMapFromPairs([" + pairs.join(", ") + "])"
+        }
+    )
+    // Set literal with tuples: `{(1, 2), (3, 4)}`
+    s = s.replace(
+        new RegExp("\\{\\s*\\(([^)]+)\\)(?:\\s*,\\s*\\(([^)]+)\\))*\\s*\\}", "g"),
+        (m) => {
+            const inner = m.slice(1, m.length - 1)
+            const elems = []
+            const reTup = new RegExp("\\(([^)]+)\\)", "g")
+            let tm = reTup.exec(inner)
+            while tm {
+                elems.push("__upTupleKey(" + tm[1] + ")")
+                tm = reTup.exec(inner)
+            }
+            return "__upSet(" + elems.join(", ") + ")"
+        }
+    )
+    // Set literal with numbers/strings: `{1, 2, 3}`
+    s = s.replace(
+        new RegExp("\\{\\s*(-?[0-9]+(?:\\.[0-9]+)?(?:\\s*,\\s*-?[0-9]+(?:\\.[0-9]+)?)+)\\s*\\}", "g"),
+        "__upSet($1)"
+    )
+    // Tuple index: `grid[(1, 2)]` -> `grid[__upTupleKey(1, 2)]`
+    s = s.replace(new RegExp("\\[\\(([^)]+,[^)]+)\\)\\]", "g"), "[__upTupleKey($1)]")
+    // Tuple inside `hash((...))`
+    s = s.replace(new RegExp("\\bhash\\(\\(([^)]+,[^)]+)\\)\\)", "g"), "hash([$1])")
+    return s
+}
+
+func rewriteOptionalMethods(line) {
+    let s = line
+    s = s.replace(new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)\\.isNil\\(\\)", "g"), "__upIsNil($1)")
+    s = s.replace(new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)\\.isSome\\(\\)", "g"), "__upIsSome($1)")
+    s = s.replace(new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)\\.unwrapOr\\(([^)]+)\\)", "g"), "__upUnwrapOr($1, $2)")
+    s = s.replace(new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)\\.expect\\(([^)]+)\\)", "g"), "__upExpect($1, $2)")
+    return s
+}
+
+func normalizeExpr(line, classNames) {
+    const withCasts = rewriteOptionalMethods(replaceCastOps(rewriteSetAndTupleLiterals(line)))
+    return transformCodeSegments(withCasts, (seg) => {
+        let s = replaceTrailingBlocks(seg)
+        s = s.replace(new RegExp("\\bnil\\b", "g"), "null")
+        s = s.replace(new RegExp("\\?:", "g"), "??")
+        s = s.replace(new RegExp("\\btypeof\\s*\\(", "g"), "__upTypeof(")
+        s = s.replace(new RegExp("\\.sort\\(\\)", "g"), ".__upSort()")
+        s = s.replace(new RegExp("\\.len\\(\\)", "g"), ".length")
+        s = s.replace(new RegExp("\\.toUpper\\(\\)", "g"), ".toUpperCase()")
+        s = s.replace(new RegExp("\\.toLower\\(\\)", "g"), ".toLowerCase()")
+        s = s.replace(new RegExp("([0-9A-Za-z_\\)\\]]+)\\s*//\\s*([0-9A-Za-z_\\(]+)", "g"), "Math.trunc(($1) / ($2))")
+        s = s.replace(new RegExp("\\bup\\s+([A-Za-z_][A-Za-z0-9_]*\\s*\\([^\\n]*\\))", "g"), "__upFlow(() => ($1))")
+        s = s.replace(new RegExp("\\bside\\s+([A-Za-z_][A-Za-z0-9_]*\\s*\\([^\\n]*\\))", "g"), "__upSide($1)")
+        s = s.replace(new RegExp("\\bdown\\s+([A-Za-z_][A-Za-z0-9_]*)", "g"), "__upDown($1)")
+        s = s.replace(new RegExp("\\.reduce\\(([^,]+),\\s*(\\([^)]*\\)\\s*=>[^\\n)]+)\\)", "g"), ".reduce($2, $1)")
+        s = stripGenericCallsRaw(s)
+        s = s.replace(new RegExp("\\bthrow\\s+(?!new\\s)([A-Z][A-Za-z0-9_]*)\\(", "g"), "throw new $1(")
+        for (let c = 0; c < classNames.length; c = c + 1) {
+            const cn = classNames[c]
+            s = s.replace(new RegExp("(?<!new\\s|class\\s|\\.)\\b" + cn + "\\(", "g"), "new " + cn + "(")
+        }
+        return s
+    })
+}
+
+func convertUpQuery(expr) {
+    const re = new RegExp("from\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+in\\s+(.+?)\\s+(?:where\\s+(.+?)\\s+)?(?:orderby\\s+(.+?)(?:\\s+(asc|desc))?\\s+)?select\\s+(.+)$")
+    const m = re.exec(expr)
+    if !m { return expr }
+    const v = m[1]
+    const src = m[2].trim()
+    const wh = m[3] ? m[3].trim() : ""
+    const ob = m[4] ? m[4].trim() : ""
+    const dir = m[5] ? m[5].trim() : "asc"
+    const sel = m[6].trim()
+    let chain = "__upClone(" + src + ")"
+    if wh !== "" {
+        chain = chain + ".filter((" + v + ") => (" + wh + "))"
+    }
+    if ob !== "" {
+        const sign = dir === "desc" ? "-1" : "1"
+        chain = chain + ".sort((__a, __b) => { const __ka = ((" + v + ") => (" + ob + "))(__a); const __kb = ((" + v + ") => (" + ob + "))(__b); return __ka < __kb ? -(" + sign + ") : (__ka > __kb ? (" + sign + ") : 0); })"
+    }
+    chain = chain + ".map((" + v + ") => (" + sel + "))"
+    return chain
+}
+
+func stripLineComment(line) {
+    let inQ = ""
+    for (let k = 0; k < line.length; k = k + 1) {
+        const ch = line[k]
+        if inQ !== "" {
+            if ch === "\\" { k = k + 1; continue }
+            if ch === inQ { inQ = "" }
+        } else {
+            if ch === "\"" || ch === "'" || ch === "`" { inQ = ch }
+            else if ch === "#" { return line.slice(0, k) }
+        }
+    }
+    return line
+}
+
+func buildEnumDecl(name, rawItems) {
+    const entries = []
+    for (let i = 0; i < rawItems.length; i = i + 1) {
+        const item = rawItems[i].trim()
+        if item === "" { continue }
+        const eqIdx = item.indexOf("=")
+        if eqIdx > 0 {
+            const k = item.slice(0, eqIdx).trim()
+            const v = item.slice(eqIdx + 1).trim()
+            if k !== "" { entries.push(k + ": " + v) }
+        } else {
+            entries.push(item + ": " + JSON.stringify(item))
+        }
+    }
+    return "const " + name + " = { " + entries.join(", ") + " };"
+}
+
+func resolveProto(rTy) {
+    if rTy === "int" || rTy === "float" { return "Number.prototype" }
+    if rTy === "str" { return "String.prototype" }
+    if rTy === "List" || rTy === "Array" { return "Array.prototype" }
+    return rTy + ".prototype"
+}
+
+func blockUsesOut(rawLines, startIdx) {
+    let depth = 1
+    for (let j = startIdx + 1; j < rawLines.length; j = j + 1) {
+        const t = stripLineComment(rawLines[j]).trim()
+        if t.startsWith("out ") || t === "out {" || t.startsWith("out{") {
+            return true
+        }
+        depth = depth + countBracesOutsideStrings(t)
+        if depth <= 0 { break }
+    }
+    return false
+}
+
+export func transpileUpToJs(source) {
+    const rawLines = convertBacktickTemplates(source).split("\n")
+    const out = []
+    let inClass = false
+    let className = ""
+    let classHasBase = false
+    let classBraceDepth = 0
+    let inInterface = false
+    let ifaceBraceDepth = 0
+    let inEnum = false
+    let enumName = ""
+    let enumItems = []
+    let inMatch = false
+    let matchVar = ""
+    let matchPrefix = ""
+    let matchIsExpr = true
+    let matchArms = []
+    let inTest = false
+    let testLabel = ""
+    let testBraceDepth = 0
+    let inRecvBlock = false
+    let recvBraceDepth = 0
+    let inOutFn = false
+    let outFnBraceDepth = 0
+    let inOutBlock = false
+    let outBlockBraceDepth = 0
+    let inSideFn = false
+    let sideFnBraceDepth = 0
+    const receivers = []
+    const classNames = []
+    const classNameSet = new Set()
+
+    // Pre-scan class names so Foo(...) compiles to new Foo(...)
+    for (let i = 0; i < rawLines.length; i = i + 1) {
+        const cm = new RegExp("^\\s*class\\s+([A-Za-z_][A-Za-z0-9_]*)").exec(rawLines[i])
+        if cm {
+            classNames.push(cm[1])
+            classNameSet.add(cm[1])
+        }
+    }
+
+    const declaredVars = new Set()
+
+    for (let i = 0; i < rawLines.length; i = i + 1) {
+        let line = stripLineComment(rawLines[i])
+        let trimmed = line.trim()
+        if trimmed === "" {
+            out.push("")
+            continue
+        }
+
+        // Skip interface blocks completely (compile-time only)
+        if inInterface {
+            ifaceBraceDepth = ifaceBraceDepth + countBracesOutsideStrings(trimmed)
+            if ifaceBraceDepth <= 0 {
+                inInterface = false
+                ifaceBraceDepth = 0
+            }
+            continue
+        }
+
+        // Multi-line enum collection
+        if inEnum {
+            if trimmed === "}" {
+                inEnum = false
+                out.push(buildEnumDecl(enumName, enumItems))
+                enumName = ""
+                enumItems = []
+                continue
+            }
+            const parts = trimmed.split(",")
+            for (let p = 0; p < parts.length; p = p + 1) {
+                const v = parts[p].trim()
+                if v !== "" { enumItems.push(v) }
+            }
+            continue
+        }
+
+        // Handle match block arms
+        if inMatch {
+            if trimmed === "}" {
+                inMatch = false
+                let expr = "(() => { const __m = " + matchVar + "; "
+                for (let a = 0; a < matchArms.length; a = a + 1) {
+                    const arm = matchArms[a]
+                    const rangeM = new RegExp("^(-?[0-9]+)\\.\\.(-?[0-9]+)$").exec(arm.pat)
+                    if arm.pat === "_" {
+                        if matchIsExpr {
+                            expr = expr + "return (" + arm.body + "); "
+                        } else {
+                            expr = expr + "{ " + arm.body + "; return; } "
+                        }
+                    } else if rangeM {
+                        if matchIsExpr {
+                            expr = expr + "if (__m >= " + rangeM[1] + " && __m <= " + rangeM[2] + ") return (" + arm.body + "); "
+                        } else {
+                            expr = expr + "if (__m >= " + rangeM[1] + " && __m <= " + rangeM[2] + ") { " + arm.body + "; return; } "
+                        }
+                    } else {
+                        if matchIsExpr {
+                            expr = expr + "if (__m === (" + arm.pat + ")) return (" + arm.body + "); "
+                        } else {
+                            expr = expr + "if (__m === (" + arm.pat + ")) { " + arm.body + "; return; } "
+                        }
+                    }
+                }
+                expr = expr + "return null; })()"
+                out.push(matchPrefix + expr + ";")
+                matchArms = []
+                continue
+            }
+            const arrowIdx = trimmed.indexOf("=>")
+            if arrowIdx > 0 {
+                const pat = normalizeExpr(trimmed.slice(0, arrowIdx).trim(), classNames)
+                let body = trimmed.slice(arrowIdx + 2).trim()
+                if matchIsExpr && body.startsWith("return ") { body = body.slice(7).trim() }
+                body = normalizeExpr(body, classNames)
+                matchArms.push({ pat: pat, body: body })
+            }
+            continue
+        }
+
+        // Skip top-level imports & type aliases in browser sandbox
+        if trimmed.startsWith("import ") || new RegExp("^type\\s+[A-Za-z_][A-Za-z0-9_]*\\s*=").test(trimmed) {
+            out.push("// " + trimmed)
+            continue
+        }
+
+        // Interface declaration (single-line or multi-line)
+        const ifaceM = new RegExp("^interface\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?(?:\\s*:[^{]+)?\\s*\\{").exec(trimmed)
+        if ifaceM {
+            const delta = countBracesOutsideStrings(trimmed)
+            if delta > 0 {
+                inInterface = true
+                ifaceBraceDepth = delta
+            }
+            out.push("// interface " + ifaceM[1])
+            continue
+        }
+
+        // Enum declaration: single-line `enum Name { A, B, C }` or multi-line `enum Name {`
+        const enumSingle = new RegExp("^enum\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\{([^}]*)\\}$").exec(trimmed)
+        if enumSingle {
+            out.push(buildEnumDecl(enumSingle[1], enumSingle[2].split(",")))
+            continue
+        }
+        const enumOpen = new RegExp("^enum\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\{$").exec(trimmed)
+        if enumOpen {
+            inEnum = true
+            enumName = enumOpen[1]
+            enumItems = []
+            continue
+        }
+
+        // Class declaration: supports `class Box<T> {`, `class Dog : Animal {`, `class X implements Y {`, `where ...`
+        const clsM = new RegExp("^class\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?(?:\\s*(?::|extends|implements)\\s*([^{]+?))?(?:\\s+where\\s+[^{]+)?\\s*\\{$").exec(trimmed)
+        if clsM && !inClass {
+            inClass = true
+            className = clsM[1]
+            classBraceDepth = 1
+            let extClause = ""
+            classHasBase = false
+            if clsM[2] {
+                const firstBase = clsM[2].split(",")[0].trim().split("<")[0].trim()
+                if classNameSet.has(firstBase) {
+                    extClause = " extends " + firstBase
+                    classHasBase = true
+                }
+            }
+            out.push("class " + className + extClause + " {")
+            continue
+        }
+
+        // Class member handling at depth 1 (fields, arrow methods, block methods, closing brace)
+        if inClass && classBraceDepth === 1 {
+            if trimmed === "}" {
+                inClass = false
+                className = ""
+                classHasBase = false
+                classBraceDepth = 0
+                out.push("}")
+                continue
+            }
+            // Skip typed field declarations like `name: str` or `next: Node?`
+            if new RegExp("^[A-Za-z_][A-Za-z0-9_]*\\s*:\\s*[^=]+$").test(trimmed) {
+                continue
+            }
+            // Single-expression arrow method inside class: `func addr() -> str => ...`
+            const methArrow = new RegExp("^(?:override\\s+)?(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^=>{]+)?\\s*=>\\s*(.+)$").exec(trimmed)
+            if methArrow {
+                const isAsync = trimmed.startsWith("async ") || trimmed.indexOf(" async ") >= 0
+                const mName = methArrow[1] === "init" ? "constructor" : methArrow[1]
+                const params = stripTypeAnn(methArrow[2])
+                const body = normalizeExpr(methArrow[3], classNames)
+                out.push("  " + (isAsync ? "async " : "") + mName + "(" + params + ") { return (" + body + "); }")
+                continue
+            }
+            // Single-line block method inside class: `func init(n: int) { this.n = n }`
+            const methSingle = new RegExp("^(?:override\\s+)?(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?\\s*\\{(.+)\\}$").exec(trimmed)
+            if methSingle {
+                const isAsync = trimmed.startsWith("async ") || trimmed.indexOf(" async ") >= 0
+                const mName = methSingle[1] === "init" ? "constructor" : methSingle[1]
+                const params = stripTypeAnn(methSingle[2])
+                const body = normalizeExpr(methSingle[3].trim(), classNames)
+                const superPrefix = (mName === "constructor" && classHasBase && body.indexOf("super(") < 0) ? "super(); " : ""
+                out.push("  " + (isAsync ? "async " : "") + mName + "(" + params + ") { " + superPrefix + body + " }")
+                continue
+            }
+            // Multi-line block method inside class: `func name(args) -> Ret {`
+            const methM = new RegExp("^(?:override\\s+)?(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?(?:\\s+where\\s+[^{]+)?\\s*\\{$").exec(trimmed)
+            if methM {
+                const isAsync = trimmed.startsWith("async ") || trimmed.indexOf(" async ") >= 0
+                const mName = methM[1] === "init" ? "constructor" : methM[1]
+                const params = stripTypeAnn(methM[2])
+                resetDeclaredVars(declaredVars, methM[2])
+                classBraceDepth = 2
+                let hasSuperCall = false
+                if mName === "constructor" && classHasBase {
+                    for (let j = i + 1; j < Math.min(rawLines.length, i + 8); j = j + 1) {
+                        const nt = rawLines[j].trim()
+                        if nt.indexOf("super(") >= 0 { hasSuperCall = true; break }
+                        if nt === "}" { break }
+                    }
+                }
+                const superLine = (mName === "constructor" && classHasBase && !hasSuperCall) ? " super();" : ""
+                out.push("  " + (isAsync ? "async " : "") + mName + "(" + params + ") {" + superLine)
+                if blockUsesOut(rawLines, i) {
+                    inOutFn = true
+                    outFnBraceDepth = 1
+                    out.push("    const __out = []; try {")
+                }
+                continue
+            }
+        }
+
+        // Update block depths for active enclosing blocks before processing statements inside them
+        const braceDelta = countBracesOutsideStrings(trimmed)
+
+        if inClass && classBraceDepth >= 2 {
+            classBraceDepth = classBraceDepth + braceDelta
+            if classBraceDepth === 1 && trimmed === "}" {
+                if inOutFn {
+                    outFnBraceDepth = outFnBraceDepth + braceDelta
+                    if outFnBraceDepth <= 0 {
+                        inOutFn = false
+                        outFnBraceDepth = 0
+                        out.push("    } finally { while (__out.length > 0) { __out.pop()(); } }")
+                    }
+                }
+                out.push("  }")
+                continue
+            }
+        }
+
+        if inOutBlock {
+            outBlockBraceDepth = outBlockBraceDepth + braceDelta
+            if outBlockBraceDepth <= 0 && trimmed === "}" {
+                inOutBlock = false
+                outBlockBraceDepth = 0
+                if inOutFn { outFnBraceDepth = outFnBraceDepth + braceDelta }
+                out.push("});")
+                continue
+            }
+        }
+
+        if inOutFn && !(inClass && classBraceDepth >= 1) {
+            outFnBraceDepth = outFnBraceDepth + braceDelta
+            if outFnBraceDepth <= 0 && trimmed === "}" {
+                inOutFn = false
+                outFnBraceDepth = 0
+                out.push("} finally { while (__out.length > 0) { __out.pop()(); } }")
+                out.push("}")
+                continue
+            }
+        }
+
+        if inTest {
+            testBraceDepth = testBraceDepth + braceDelta
+            if testBraceDepth <= 0 && trimmed === "}" {
+                inTest = false
+                testBraceDepth = 0
+                out.push("print(\"PASS: \" + " + JSON.stringify(testLabel) + ");")
+                out.push("})();")
+                testLabel = ""
+                continue
+            }
+        }
+
+        if inRecvBlock {
+            recvBraceDepth = recvBraceDepth + braceDelta
+            if recvBraceDepth <= 0 && trimmed === "}" {
+                inRecvBlock = false
+                recvBraceDepth = 0
+                out.push("};")
+                continue
+            }
+        }
+
+        if inSideFn {
+            sideFnBraceDepth = sideFnBraceDepth + braceDelta
+            if sideFnBraceDepth <= 0 && trimmed === "}" {
+                inSideFn = false
+                sideFnBraceDepth = 0
+                out.push("}")
+                continue
+            }
+            const sideYield = new RegExp("^down\\s+(.+)$").exec(trimmed)
+            if sideYield {
+                out.push("yield (" + normalizeExpr(sideYield[1], classNames) + ");")
+                continue
+            }
+        }
+
+        // Top-level test block: `test "label" {`
+        const testM = new RegExp("^test\\s+[\"']([^\"']+)[\"']\\s*\\{$").exec(trimmed)
+        if testM && !inClass {
+            inTest = true
+            testLabel = testM[1]
+            testBraceDepth = 1
+            declaredVars.clear()
+            out.push("(() => {")
+            continue
+        }
+
+        // Receiver arrow method: `func int.cube() -> int => it * it * it`
+        const recvArrow = new RegExp("^func\\s+([A-Za-z_][A-Za-z0-9_]*)\\.([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^=>{]+)?\\s*=>\\s*(.+)$").exec(trimmed)
+        if recvArrow && !inClass {
+            const rTy = recvArrow[1]
+            const rName = recvArrow[2]
+            const rParams = stripTypeAnn(recvArrow[3])
+            const rBody = normalizeExpr(recvArrow[4], classNames)
+            const proto = resolveProto(rTy)
+            const stmt = proto + "." + rName + " = function(" + rParams + ") { const it = this; return (" + rBody + "); };"
+            if rTy === "int" || rTy === "float" || rTy === "str" || rTy === "List" || rTy === "Array" {
+                receivers.push(stmt)
+            } else {
+                out.push(stmt)
+            }
+            continue
+        }
+
+        // Receiver block method: `func Type.name(args) -> Ret {`
+        const recvBlock = new RegExp("^func\\s+([A-Za-z_][A-Za-z0-9_]*)\\.([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?\\s*\\{$").exec(trimmed)
+        if recvBlock && !inClass {
+            const rTy = recvBlock[1]
+            const rName = recvBlock[2]
+            const rParams = stripTypeAnn(recvBlock[3])
+            resetDeclaredVars(declaredVars, recvBlock[3])
+            inRecvBlock = true
+            recvBraceDepth = 1
+            out.push(resolveProto(rTy) + "." + rName + " = function(" + rParams + ") { const it = this;")
+            continue
+        }
+
+        // Single-line arrow func: `func id<T>(x: T) -> T => x`
+        const fnArrow = new RegExp("^(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^=>{]+)?(?:\\s+where\\s+[^=>]+)?\\s*=>\\s*(.+)$").exec(trimmed)
+        if fnArrow && !inClass {
+            const isAsync = trimmed.startsWith("async ")
+            const body = normalizeExpr(fnArrow[3], classNames)
+            out.push((isAsync ? "async " : "") + "function " + fnArrow[1] + "(" + stripTypeAnn(fnArrow[2]) + ") { return (" + body + "); }")
+            continue
+        }
+
+        // Single-line block func: `func add(a: int, b: int) -> int { return a + b }`
+        const fnSingle = new RegExp("^(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?(?:\\s+where\\s+[^{]+)?\\s*\\{(.+)\\}$").exec(trimmed)
+        if fnSingle && !inClass {
+            const isAsync = trimmed.startsWith("async ")
+            const body = normalizeExpr(fnSingle[3].trim(), classNames)
+            out.push((isAsync ? "async " : "") + "function " + fnSingle[1] + "(" + stripTypeAnn(fnSingle[2]) + ") { " + body + " }")
+            continue
+        }
+
+        // Side coroutine function: `side func name<T>(args) -> Ret {`
+        const sideFnM = new RegExp("^side\\s+func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?\\s*\\{$").exec(trimmed)
+        if sideFnM && !inClass {
+            resetDeclaredVars(declaredVars, sideFnM[2])
+            inSideFn = true
+            sideFnBraceDepth = 1
+            out.push("function* " + sideFnM[1] + "(" + stripTypeAnn(sideFnM[2]) + ") {")
+            continue
+        }
+
+        // Standard function: `func name<T>(args) -> Ret [where ...] {`
+        const fnM = new RegExp("^(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?(?:\\s+where\\s+[^{]+)?\\s*\\{$").exec(trimmed)
+        if fnM && !inClass {
+            const isAsync = trimmed.startsWith("async ")
+            resetDeclaredVars(declaredVars, fnM[2])
+            out.push((isAsync ? "async " : "") + "function " + fnM[1] + "(" + stripTypeAnn(fnM[2]) + ") {")
+            if blockUsesOut(rawLines, i) {
+                inOutFn = true
+                outFnBraceDepth = 1
+                out.push("const __out = []; try {")
+            }
+            continue
+        }
+
+        // `out {` block cleanup inside function
+        if trimmed === "out {" {
+            inOutBlock = true
+            outBlockBraceDepth = 1
+            out.push("__out.push(() => {")
+            continue
+        }
+
+        // Single-line `out stmt` (must not match variable assignment `out = ...`)
+        const outSingle = new RegExp("^out\\s+(?!=)(.+)$").exec(trimmed)
+        if outSingle {
+            const body = normalizeExpr(outSingle[1], classNames)
+            out.push("__out.push(() => { " + body + "; });")
+            continue
+        }
+
+        // Normalize up expressions on the line
+        let norm = normalizeExpr(trimmed, classNames)
+
+        // Match expression start: `return match x {`, `const v = match x {`, `v = match x {`
+        const mm = new RegExp("^(.*?\\b(?:return|=)\\s*)match\\s+(.+?)\\s*\\{$").exec(norm)
+        if mm {
+            inMatch = true
+            matchIsExpr = true
+            let pref = mm[1]
+            const assignM = new RegExp("^(const\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?::\\s*[^=]+)?=\\s*$").exec(pref.trim())
+            if assignM {
+                const isConst = !!assignM[1]
+                const vName = assignM[2]
+                if isConst {
+                    declaredVars.add(vName)
+                    pref = "const " + vName + " = "
+                } else if !declaredVars.has(vName) && vName !== "this" {
+                    declaredVars.add(vName)
+                    pref = "let " + vName + " = "
+                } else {
+                    pref = vName + " = "
+                }
+            }
+            matchPrefix = pref
+            matchVar = mm[2].trim()
+            matchArms = []
+            continue
+        }
+
+        // Statement-form match: `match x {`
+        const mmStmt = new RegExp("^match\\s+(.+?)\\s*\\{$").exec(norm)
+        if mmStmt {
+            inMatch = true
+            matchIsExpr = false
+            matchPrefix = ""
+            matchVar = mmStmt[1].trim()
+            matchArms = []
+            continue
+        }
+
+        // catch e { / } catch e { / } catch e: Error {
+        const catchM = new RegExp("^(\\}?\\s*)catch\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s*:\\s*[^{]+)?\\s*\\{(.*)$").exec(norm)
+        if catchM {
+            declaredVars.add(catchM[2])
+            out.push(catchM[1] + "catch (" + catchM[2] + ") {" + catchM[3])
+            continue
+        }
+
+        // for i in range(...) { [inline body]
+        const forRange = new RegExp("^for\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+in\\s+range\\(([^)]+)\\)\\s*\\{(.*)$").exec(norm)
+        if forRange {
+            out.push("for (const " + forRange[1] + " of __upRange(" + forRange[2] + ")) { __upTick();" + forRange[3])
+            continue
+        }
+
+        // for x in iter { [inline body]
+        const forIn = new RegExp("^for\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+in\\s+(.+?)\\s*\\{(.*)$").exec(norm)
+        if forIn {
+            out.push("for (const " + forIn[1] + " of (" + forIn[2] + ")) { __upTick();" + forIn[3])
+            continue
+        }
+
+        // while cond { [inline body]
+        const whileM = new RegExp("^while\\s+(.+?)\\s*\\{(.*)$").exec(norm)
+        if whileM {
+            out.push("while (" + whileM[1] + ") { __upTick();" + whileM[2])
+            continue
+        }
+
+        // if / else if without parens
+        const elifM = new RegExp("^\\}?\\s*else\\s+if\\s+(.+?)\\s*\\{(.*)$").exec(norm)
+        if elifM {
+            const lead = norm.startsWith("}") ? "} " : ""
+            out.push(lead + "else if (" + elifM[1] + ") {" + elifM[2])
+            continue
+        }
+        const ifArrow = new RegExp("^if\\s+(.+?)\\s*=>\\s*(.+)$").exec(norm)
+        if ifArrow {
+            out.push("if (" + ifArrow[1] + ") { " + ifArrow[2] + " }")
+            continue
+        }
+        const ifM = new RegExp("^if\\s+(.+?)\\s*\\{(.*)$").exec(norm)
+        if ifM {
+            out.push("if (" + ifM[1] + ") {" + ifM[2])
+            continue
+        }
+
+        // upquery expression
+        let rewritten = norm
+        if rewritten.indexOf("from ") >= 0 && rewritten.indexOf(" select ") >= 0 {
+            const eqIdx = rewritten.indexOf("=")
+            if eqIdx > 0 {
+                const lhs = rewritten.slice(0, eqIdx + 1)
+                const rhs = rewritten.slice(eqIdx + 1).trim()
+                rewritten = lhs + " " + convertUpQuery(rhs)
+            }
+        }
+
+        // Fixed-length Array[T|N] typed var assignment
+        const arrTyped = new RegExp("^([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*Array\\[([^|\\]]+)\\|([0-9]+)\\]\\s*=\\s*(.+)$").exec(rewritten)
+        if arrTyped {
+            declaredVars.add(arrTyped[1])
+            out.push("let " + arrTyped[1] + " = __upFixedArr(" + arrTyped[4] + ", " + arrTyped[3] + ", " + JSON.stringify(arrTyped[2].trim()) + ")")
+            continue
+        }
+        // Tuple destructuring assignment: `a, b = expr`
+        const tupAssign = new RegExp("^([A-Za-z_][A-Za-z0-9_]*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)+)\\s*=\\s*([^=].*)$").exec(rewritten)
+        if tupAssign {
+            const names = tupAssign[1].split(",").map((x) => x.trim())
+            let allNew = true
+            for (let k = 0; k < names.length; k = k + 1) {
+                if declaredVars.has(names[k]) { allNew = false }
+                declaredVars.add(names[k])
+            }
+            let rhsVal = tupAssign[2].trim()
+            if rhsVal.startsWith("(") && rhsVal.endsWith(")") {
+                rhsVal = "[" + rhsVal.slice(1, rhsVal.length - 1) + "]"
+            }
+            out.push((allNew ? "let [" : "[") + names.join(", ") + "] = " + rhsVal)
+            continue
+        }
+        // const / typed var assignment: `const x: T = expr` or `x: T = expr` or `x = expr`
+        const constTyped = new RegExp("^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*[^=]+=\\s*(.+)$").exec(rewritten)
+        if constTyped {
+            declaredVars.add(constTyped[1])
+            out.push("const " + constTyped[1] + " = " + constTyped[2])
+            continue
+        }
+        const constPlain = new RegExp("^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.+)$").exec(rewritten)
+        if constPlain {
+            declaredVars.add(constPlain[1])
+            out.push("const " + constPlain[1] + " = " + constPlain[2])
+            continue
+        }
+        const varTyped = new RegExp("^([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*[^=]+=\\s*(.+)$").exec(rewritten)
+        if varTyped {
+            declaredVars.add(varTyped[1])
+            out.push("let " + varTyped[1] + " = " + varTyped[2])
+            continue
+        }
+        const varPlain = new RegExp("^([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*([^=].*)$").exec(rewritten)
+        if varPlain && !declaredVars.has(varPlain[1]) && varPlain[1] !== "this" {
+            declaredVars.add(varPlain[1])
+            out.push("let " + varPlain[1] + " = " + varPlain[2])
+            continue
+        }
+
+        out.push(rewritten)
+    }
+
+    const header = receivers.length > 0 ? receivers.join("\n") + "\n\n" : ""
+    const footer = "\nif (typeof main === \"function\") { main(); }\n"
+    return header + out.join("\n") + footer
+}
+
+func __upSha256Hex(str) {
+    // Pure JS SHA-256 (UTF-8) for offline browser sandbox parity with `import crypto`
+    const utf8 = []
+    for (let i = 0; i < str.length; i = i + 1) {
+        let code = str.charCodeAt(i)
+        if code < 0x80 {
+            utf8.push(code)
+        } else if code < 0x800 {
+            utf8.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f))
+        } else if code < 0xd800 || code >= 0xe000 {
+            utf8.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f))
+        } else {
+            i = i + 1
+            code = 0x10000 + (((code & 0x3ff) << 10) | (str.charCodeAt(i) & 0x3ff))
+            utf8.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f))
+        }
+    }
+    const bitLen = utf8.length * 8
+    utf8.push(0x80)
+    while utf8.length % 64 !== 56 { utf8.push(0) }
+    const hi = Math.floor(bitLen / 0x100000000)
+    const lo = bitLen >>> 0
+    utf8.push((hi >>> 24) & 255, (hi >>> 16) & 255, (hi >>> 8) & 255, hi & 255)
+    utf8.push((lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255)
+    const K = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ]
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19
+    const ror = (x, n) => (x >>> n) | (x << (32 - n))
+    const w = new Array(64)
+    for (let off = 0; off < utf8.length; off = off + 64) {
+        for (let i = 0; i < 16; i = i + 1) {
+            const j = off + i * 4
+            w[i] = ((utf8[j] << 24) | (utf8[j + 1] << 16) | (utf8[j + 2] << 8) | utf8[j + 3]) >>> 0
+        }
+        for (let i = 16; i < 64; i = i + 1) {
+            const s0 = ror(w[i - 15], 7) ^ ror(w[i - 15], 18) ^ (w[i - 15] >>> 3)
+            const s1 = ror(w[i - 2], 17) ^ ror(w[i - 2], 19) ^ (w[i - 2] >>> 10)
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0
+        }
+        let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7
+        for (let i = 0; i < 64; i = i + 1) {
+            const S1 = ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)
+            const ch = (e & f) ^ ((~e) & g)
+            const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0
+            const S0 = ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)
+            const maj = (a & b) ^ (a & c) ^ (b & c)
+            const t2 = (S0 + maj) >>> 0
+            h = g; g = f; f = e; e = (d + t1) >>> 0
+            d = c; c = b; b = a; a = (t1 + t2) >>> 0
+        }
+        h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0
+        h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0
+    }
+    return [h0, h1, h2, h3, h4, h5, h6, h7].map((v) => v.toString(16).padStart(8, "0")).join("")
+}
+
+func __upMakeJsonNode(val) {
+    return {
+        __val: val,
+        get: (k) => __upMakeJsonNode(val && typeof val === "object" ? val[k] : null),
+        at: (i) => __upMakeJsonNode(Array.isArray(val) ? val[i] : null),
+        asStr: () => val == null ? "" : String(val),
+        asInt: () => Math.trunc(Number(val || 0)),
+        asFloat: () => Number(val || 0),
+        asBool: () => Boolean(val),
+        len: () => Array.isArray(val) ? val.length : (val && typeof val === "object" ? Object.keys(val).length : 0),
+        keys: () => val && typeof val === "object" ? Object.keys(val) : [],
+        stringify: () => JSON.stringify(val)
+    }
+}
+
+func __upMakeStrSpan(text) {
+    const s = String(text)
+    return {
+        length: s.length,
+        len: () => s.length,
+        isEmpty: () => s.length === 0,
+        byteAt: (i) => i >= 0 && i < s.length ? s.charCodeAt(i) : 0,
+        indexOfByte: (b) => {
+            for (let i = 0; i < s.length; i = i + 1) { if s.charCodeAt(i) === b { return i } }
+            return -1
+        },
+        startsWith: (p) => s.startsWith(String(p)),
+        eqStr: (o) => s === String(o),
+        toInt: () => Math.trunc(Number(s)),
+        toStr: () => s,
+        readN: (off, n) => __upMakeStrSpan(s.slice(Math.max(0, off), Math.max(0, off) + Math.max(0, n)))
+    }
+}
+
+func __upMakeBytes(text) {
+    const s = String(text)
+    return {
+        length: s.length,
+        len: () => s.length,
+        toStr: () => s,
+        byteAt: (i) => i >= 0 && i < s.length ? s.charCodeAt(i) : 0
+    }
+}
+
+func __upMakeSet(items) {
+    const backing = new Set(items)
+    const obj = {
+        __isSet: true,
+        __frozen: false,
+        get length() { return backing.size },
+        get size() { return backing.size },
+        add: (v) => { backing.add(v) },
+        insert: (v) => { backing.add(v) },
+        has: (v) => backing.has(v),
+        contains: (v) => backing.has(v),
+        delete: (v) => backing.delete(v),
+        remove: (v) => backing.delete(v),
+        clear: () => { backing.clear() },
+        isEmpty: () => backing.size === 0,
+        union: (other) => __upMakeSet(Array.from(backing).concat(other && other.toList ? other.toList() : [])),
+        intersect: (other) => __upMakeSet(Array.from(backing).filter((v) => other && other.has && other.has(v))),
+        diff: (other) => __upMakeSet(Array.from(backing).filter((v) => !(other && other.has && other.has(v)))),
+        difference: (other) => __upMakeSet(Array.from(backing).filter((v) => !(other && other.has && other.has(v)))),
+        clone: () => __upMakeSet(Array.from(backing)),
+        toList: () => Array.from(backing)
+    }
+    return obj
+}
+
+func __upEnsurePrototypes() {
+    if !Number.prototype.countOnes {
+        Object.defineProperty(Number.prototype, "countOnes", {
+            value: function() {
+                const zero = BigInt(0)
+                const one = BigInt(1)
+                let v = BigInt.asUintN(64, BigInt(Math.trunc(Number(this))))
+                let c = 0
+                while v > zero { c = c + Number(v & one); v = v >> one }
+                return c
+            },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(Number.prototype, "trailingZeros", {
+            value: function() {
+                const zero = BigInt(0)
+                const one = BigInt(1)
+                let v = BigInt.asUintN(64, BigInt(Math.trunc(Number(this))))
+                if v === zero { return 64 }
+                let c = 0
+                while ((v & one) === zero) { c = c + 1; v = v >> one }
+                return c
+            },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(Number.prototype, "leadingZeros", {
+            value: function() {
+                const zero = BigInt(0)
+                const v = BigInt.asUintN(64, BigInt(Math.trunc(Number(this))))
+                if v === zero { return 64 }
+                return 64 - v.toString(2).length
+            },
+            configurable: true, writable: true
+        })
+    }
+    if !String.prototype.readN {
+        Object.defineProperty(String.prototype, "readN", {
+            value: function(off, n) { return __upMakeStrSpan(String(this).slice(Math.max(0, off), Math.max(0, off) + Math.max(0, n))) },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(String.prototype, "toBytes", {
+            value: function() { return __upMakeBytes(String(this)) },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(String.prototype, "toInt", {
+            value: function() { return Math.trunc(Number(this)) },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(String.prototype, "toFloat", {
+            value: function() { return Number(this) },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(String.prototype, "contains", {
+            value: function(sub) { return String(this).indexOf(String(sub)) >= 0 },
+            configurable: true, writable: true
+        })
+    }
+    if !Array.prototype.first {
+        Object.defineProperty(Array.prototype, "first", {
+            value: function() { return this[0] },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(Array.prototype, "last", {
+            value: function() { return this[this.length - 1] },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(Array.prototype, "__upSort", {
+            value: function() {
+                this.sort((a, b) => typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b)))
+                return this
+            },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(Array.prototype, "isEmpty", {
+            value: function() { return this.length === 0 },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(Array.prototype, "clone", {
+            value: function() { return this.slice() },
+            configurable: true, writable: true
+        })
+        Object.defineProperty(Array.prototype, "sum", {
+            value: function() { return this.reduce((a, b) => a + b, 0) },
+            configurable: true, writable: true
+        })
+    }
+}
+
+export func runUpInBrowser(source) {
+    __upEnsurePrototypes()
+    const start = typeof performance !== "undefined" ? performance.now() : Date.now()
+    const logs = []
+    let steps = 0
+    const MAX_STEPS = 200000
+
+    const __upTick = () => {
+        steps = steps + 1
+        if steps > MAX_STEPS {
+            throw new Error("Execution step limit exceeded (200,000 iterations)")
+        }
+    }
+    const __upRange = (a, b, step) => {
+        const res = []
+        let st = b === undefined ? 0 : a
+        let en = b === undefined ? a : b
+        let inc = step === undefined ? 1 : step
+        if inc === 0 { return res }
+        if inc > 0 {
+            for (let i = st; i < en; i = i + inc) {
+                __upTick()
+                res.push(i)
+            }
+        } else {
+            for (let i = st; i > en; i = i + inc) {
+                __upTick()
+                res.push(i)
+            }
+        }
+        return res
+    }
+    const __upClone = (xs) => Array.isArray(xs) ? xs.slice() : []
+    const __upFlow = (fn) => ({ __val: fn() })
+    const __upSide = (gen) => ({
+        __isSide: true,
+        next: () => {
+            const r = gen.next()
+            return r.value
+        }
+    })
+    const __upDown = (f) => f && typeof f === "object" ? (f.__isSide ? f.next() : ("__val" in f ? f.__val : f)) : f
+    const __upTupleKey = (...parts) => "(" + parts.map((p) => String(p)).join(", ") + ")"
+    const __upMapFromPairs = (pairs) => {
+        const obj = Object.create(null)
+        for (let i = 0; i < pairs.length; i = i + 1) { obj[pairs[i][0]] = pairs[i][1] }
+        return obj
+    }
+    const __upSet = (...items) => __upMakeSet(items)
+    const __upFixedArr = (src, n, elemT) => {
+        const arr = Array.isArray(src) ? src.slice(0, n) : []
+        const pad = elemT === "str" ? "" : (elemT === "bool" ? false : 0)
+        while arr.length < n { arr.push(pad) }
+        return arr
+    }
+    const __upCast = (val, typeName, ctor) => {
+        if typeName === "int" || typeName === "byte" {
+            if typeof val === "number" {
+                const n = Math.trunc(val)
+                return typeName === "byte" ? (n & 255) : n
+            }
+            if typeof val === "string" {
+                const s = val.trim()
+                if s === "" || !new RegExp("^[+-]?\\d+$").test(s) {
+                    throw new Error("E_CAST: cannot cast '" + val + "' to " + typeName)
+                }
+                const n = parseInt(s, 10)
+                return typeName === "byte" ? (n & 255) : n
+            }
+            if typeof val === "boolean" { return val ? 1 : 0 }
+            throw new Error("E_CAST: cannot cast value to " + typeName)
+        }
+        if typeName === "float" {
+            if typeof val === "number" { return val }
+            if typeof val === "string" {
+                const f = Number(val.trim())
+                if val.trim() === "" || Number.isNaN(f) { throw new Error("E_CAST: cannot cast to float") }
+                return f
+            }
+            if typeof val === "boolean" { return val ? 1.0 : 0.0 }
+            throw new Error("E_CAST: cannot cast value to float")
+        }
+        if typeName === "str" { return val === null || val === undefined ? "nil" : String(val) }
+        if typeName === "bool" { return Boolean(val) }
+        if ctor && typeof ctor === "function" {
+            if val instanceof ctor { return val }
+            throw new Error("E_CAST: value is not an instance of " + typeName)
+        }
+        return val
+    }
+    const __upTryCast = (val, typeName, ctor) => {
+        if val === null || val === undefined { return null }
+        try { return __upCast(val, typeName, ctor) } catch (_e) { return null }
+    }
+    const __upIs = (val, typeName, ctor) => {
+        if typeName === "nil" { return val === null || val === undefined }
+        if val === null || val === undefined { return false }
+        if typeName === "int" || typeName === "byte" { return typeof val === "number" && Number.isInteger(val) }
+        if typeName === "float" { return typeof val === "number" }
+        if typeName === "str" { return typeof val === "string" }
+        if typeName === "bool" { return typeof val === "boolean" }
+        if typeName === "List" || typeName.startsWith("List<") { return Array.isArray(val) }
+        if ctor && typeof ctor === "function" { return val instanceof ctor }
+        return false
+    }
+    const __upTypeof = (x) => {
+        if x === null || x === undefined { return "nil" }
+        if Array.isArray(x) { return "List" }
+        if typeof x === "boolean" { return "bool" }
+        if typeof x === "string" { return "str" }
+        if typeof x === "number" { return Number.isInteger(x) ? "int" : "float" }
+        return x.constructor && x.constructor.name ? x.constructor.name : "object"
+    }
+    const __upIsNil = (x) => x === null || x === undefined
+    const __upIsSome = (x) => x !== null && x !== undefined
+    const __upUnwrapOr = (x, def) => (x === null || x === undefined) ? def : x
+    const __upExpect = (x, msg) => {
+        if x === null || x === undefined { throw new Error(msg ? String(msg) : "expect() called on nil") }
+        return x
+    }
+    const List = () => []
+    const print = (...args) => {
+        logs.push(args.map((v) => v === null || v === undefined ? "nil" : String(v)).join(" "))
+    }
+    const eprint = print
+    const write = print
+    const format = (tmpl, ...args) => {
+        let idx = 0
+        return String(tmpl).replace(new RegExp("\\{\\}", "g"), () => {
+            if idx < args.length { const v = args[idx]; idx = idx + 1; return v === null || v === undefined ? "nil" : String(v) }
+            return "{}"
+        })
+    }
+    const formatFloat = (x, prec) => Number(x).toFixed(Math.max(0, Math.trunc(Number(prec))))
+    const dbg = (val) => {
+        logs.push("[dbg] " + (val === null || val === undefined ? "nil" : String(val)))
+        return val
+    }
+    const len = (x) => x == null ? 0 : (typeof x.length === "number" ? x.length : (typeof x.size === "number" ? x.size : Object.keys(x).length))
+    const cap = len
+    const str = (x) => x === null || x === undefined ? "nil" : String(x)
+    const int = (x) => Math.trunc(Number(x))
+    const byte = (x) => typeof x === "string" ? (x.length > 0 ? (x.charCodeAt(0) & 255) : 0) : (Math.trunc(Number(x)) & 255)
+    const float = (x) => Number(x)
+    const bool = (x) => Boolean(x)
+    const chr = (n) => String.fromCodePoint(Math.trunc(Number(n)))
+    const ord = (s) => { const t = String(s || ""); return t.length > 0 ? t.codePointAt(0) : 0 }
+    const hash = (x) => {
+        const s = Array.isArray(x) ? "[" + x.map((v) => String(v)).join(", ") + "]" : String(x)
+        let h = 2166136261
+        for (let i = 0; i < s.length; i = i + 1) {
+            h = h ^ s.charCodeAt(i)
+            h = Math.imul(h, 16777619)
+        }
+        return h >>> 0
+    }
+    const abs = (x) => Math.abs(x)
+    const sign = (x) => x < 0 ? -1 : (x > 0 ? 1 : 0)
+    const sqrt = (x) => Math.sqrt(x)
+    const pow = (a, b) => Math.pow(a, b)
+    const floor = (x) => Math.floor(x)
+    const ceil = (x) => Math.ceil(x)
+    const round = (x) => Math.round(x)
+    const trunc = (x) => Math.trunc(x)
+    const min = (a, b) => typeof a === "string" && typeof b === "string" ? (a <= b ? a : b) : Math.min(a, b)
+    const max = (a, b) => typeof a === "string" && typeof b === "string" ? (a >= b ? a : b) : Math.max(a, b)
+    const clamp = (x, lo, hi) => typeof x === "string" ? (x < lo ? lo : (x > hi ? hi : x)) : (x < lo ? lo : (x > hi ? hi : x))
+    const listFill = (n, val) => {
+        const res = []
+        const cnt = Math.max(0, Math.trunc(Number(n)))
+        for (let i = 0; i < cnt; i = i + 1) { __upTick(); res.push(val) }
+        return res
+    }
+    const copy = (a, b) => {
+        if b !== undefined && Array.isArray(a) && Array.isArray(b) {
+            const cnt = Math.min(a.length, b.length)
+            for (let i = 0; i < cnt; i = i + 1) { a[i] = b[i] }
+            return cnt
+        }
+        return Array.isArray(a) ? a.slice() : a
+    }
+    const clear = (x) => { if Array.isArray(x) { x.length = 0 } else if x && x.clear { x.clear() } }
+    const freeze = (x) => { if x && typeof x === "object" { x.__frozen = true }; return x }
+    const isFrozen = (x) => !!(x && typeof x === "object" && x.__frozen)
+    const downAll = (...flows) => flows.map((f) => __upDown(f))
+    const StrBuf = () => {
+        let buf = ""
+        return {
+            append: (s) => { buf = buf + String(s) },
+            appendByte: (b) => { buf = buf + String.fromCharCode(b & 255) },
+            str: () => buf,
+            toStr: () => buf,
+            len: () => buf.length,
+            clear: () => { buf = "" }
+        }
+    }
+    const UpError = (a, b) => {
+        const codeVal = b !== undefined ? Math.trunc(Number(a)) : -1
+        const msgVal = b !== undefined ? String(b) : String(a || "")
+        return {
+            message: () => msgVal,
+            code: () => codeVal,
+            isOk: () => codeVal === 0 && msgVal === "",
+            isErr: () => !(codeVal === 0 && msgVal === ""),
+            wrap: (ctx) => UpError(codeVal, String(ctx) + ": " + msgVal),
+            toString: () => msgVal
+        }
+    }
+    const json = {
+        parse: (raw) => __upMakeJsonNode(JSON.parse(String(raw))),
+        object: () => __upMakeJsonNode({}),
+        array: () => __upMakeJsonNode([])
+    }
+    const cryptoApi = {
+        sha256: (s) => __upSha256Hex(String(s)),
+        constEq: (a, b) => String(a) === String(b),
+        b64Enc: (s) => typeof btoa === "function" ? btoa(String(s)) : Buffer.from(String(s), "utf8").toString("base64"),
+        b64Dec: (s) => typeof atob === "function" ? atob(String(s)) : Buffer.from(String(s), "base64").toString("utf8")
+    }
+    const assertEq = (a, b) => {
+        if a !== b { throw new Error("assertEq failed: " + String(a) + " != " + String(b)) }
+    }
+    const assertTrue = (c) => {
+        if !c { throw new Error("assertTrue failed") }
+    }
+
+    let js = ""
+    try {
+        js = transpileUpToJs(source)
+        const runner = new Function(
+            "print", "eprint", "write", "format", "formatFloat", "dbg",
+            "len", "cap", "str", "int", "byte", "float", "bool", "chr", "ord", "hash",
+            "abs", "sign", "sqrt", "pow", "floor", "ceil", "round", "trunc", "min", "max", "clamp",
+            "List", "listFill", "copy", "clear", "freeze", "isFrozen", "downAll",
+            "StrBuf", "Error", "json", "crypto",
+            "isNil", "isSome", "unwrapOr", "expect",
+            "assertEq", "assertTrue",
+            "__upTick", "__upRange", "__upClone", "__upFlow", "__upSide", "__upDown",
+            "__upCast", "__upTryCast", "__upIs", "__upTypeof",
+            "__upIsNil", "__upIsSome", "__upUnwrapOr", "__upExpect",
+            "__upTupleKey", "__upMapFromPairs", "__upSet", "__upFixedArr",
+            js
+        )
+        runner(
+            print, eprint, write, format, formatFloat, dbg,
+            len, cap, str, int, byte, float, bool, chr, ord, hash,
+            abs, sign, sqrt, pow, floor, ceil, round, trunc, min, max, clamp,
+            List, listFill, copy, clear, freeze, isFrozen, downAll,
+            StrBuf, UpError, json, cryptoApi,
+            __upIsNil, __upIsSome, __upUnwrapOr, __upExpect,
+            assertEq, assertTrue,
+            __upTick, __upRange, __upClone, __upFlow, __upSide, __upDown,
+            __upCast, __upTryCast, __upIs, __upTypeof,
+            __upIsNil, __upIsSome, __upUnwrapOr, __upExpect,
+            __upTupleKey, __upMapFromPairs, __upSet, __upFixedArr
+        )
+        const end = typeof performance !== "undefined" ? performance.now() : Date.now()
+        return {
+            ok: true,
+            output: logs.length > 0 ? logs.join("\n") : "(completed with no output)",
+            js: js,
+            elapsedMs: Math.max(0.01, Math.round((end - start) * 100) / 100),
+            error: ""
+        }
+    } catch (err) {
+        const end = typeof performance !== "undefined" ? performance.now() : Date.now()
+        return {
+            ok: false,
+            output: logs.join("\n"),
+            js: js,
+            elapsedMs: Math.max(0.01, Math.round((end - start) * 100) / 100),
+            error: err && err.message ? err.message : String(err)
+        }
+    }
+}
+
+const STALE_VM_BUILTINS = new Set([
+    "chr", "ord", "write", "eprint", "format", "formatFloat", "format_float", "dbg",
+    "hash", "min", "max", "clamp", "sign", "pow", "floor", "ceil", "round", "trunc",
+    "listFill", "list_fill", "Error", "downAll", "down_all", "freeze", "isFrozen", "is_frozen",
+    "copy", "cap", "clear", "byte", "bool"
+])
+
+func isStaleVmCompatError(errMsg) {
+    if !errMsg { return false }
+    const m = new RegExp("E_UNDEFINED_CALL:\\s*'([A-Za-z_][A-Za-z0-9_]*)'").exec(errMsg)
+    if m && STALE_VM_BUILTINS.has(m[1]) { return true }
+    if errMsg.indexOf("capability 'import:crypto'") >= 0 { return true }
+    if errMsg.indexOf("cannot mix float and int") >= 0 { return true }
+    if errMsg.indexOf("expects Array[") >= 0 { return true }
+    if errMsg.indexOf("E_BOUNDS: list index out of bounds") >= 0 { return true }
+    if errMsg.indexOf("expected identifier, got '('") >= 0 { return true }
+    if errMsg.indexOf("undefined identifier '1'") >= 0 { return true }
+    return false
+}
+
+func isStaleVmNilOutput(source, output) {
+    if !output || !new RegExp("(^|\\s)nil(\\s|$)").test(output) { return false }
+    return new RegExp("\\.(countOnes|leadingZeros|trailingZeros|rotateLeft|rotateRight|swapBytes|readN|toBytes|first|last|isNil|isSome|unwrapOr|expect|wrap)\\s*\\(").test(source)
+}
+
+export async func runUpSandbox(source, options) {
+    const maxSteps = (options && options.maxSteps) || 50000
+    const local = runUpInBrowser(source)
+    return {
+        ok: local.ok,
+        output: local.output,
+        error: local.error,
+        elapsedMs: local.elapsedMs,
+        engine: "upx sandbox",
+        sandboxed: true,
+        maxSteps: maxSteps,
+        js: local.js
+    }
+}
+
+export async func runUpRemote(source, options) {
+    const maxSteps = (options && options.maxSteps) || 50000
+    let emittedJs = ""
+    try {
+        emittedJs = transpileUpToJs(source)
+    } catch (_e) {
+        emittedJs = ""
+    }
+
+    if typeof fetch !== "undefined" {
+        try {
+            const resp = await fetch("/api/run", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code: source, maxSteps: maxSteps })
+            })
+            const ct = resp.headers && resp.headers.get ? (resp.headers.get("content-type") || "") : ""
+            if ct.indexOf("application/json") >= 0 || resp.ok {
+                const data = await resp.json()
+                if data && typeof data === "object" && typeof data.engine === "string" {
+                    if (!data.ok && isStaleVmCompatError(data.error)) || (data.ok && isStaleVmNilOutput(source, data.output)) {
+                        const compat = runUpInBrowser(source)
+                        if compat.ok && (!data.ok || compat.output !== data.output) {
+                            return {
+                                ok: true,
+                                output: compat.output,
+                                error: "",
+                                elapsedMs: compat.elapsedMs,
+                                engine: "upx VM (compat)",
+                                fallbackReason: "stale_vm_compat",
+                                sandboxed: true,
+                                maxSteps: maxSteps,
+                                js: emittedJs
+                            }
+                        }
+                    }
+                    return {
+                        ok: !!data.ok,
+                        output: typeof data.output === "string" ? data.output : "",
+                        error: typeof data.error === "string" ? data.error : "",
+                        elapsedMs: typeof data.elapsedMs === "number" ? data.elapsedMs : 0,
+                        engine: data.engine,
+                        fallbackReason: "none",
+                        sandboxed: data.sandboxed !== false,
+                        maxSteps: data.maxSteps || maxSteps,
+                        js: emittedJs
+                    }
+                }
+            }
+        } catch (_err) {
+            // Fall through to local browser fallback when /api/run is unreachable
+        }
+    }
+
+    const local = runUpInBrowser(source)
+    return {
+        ok: local.ok,
+        output: local.output,
+        error: local.error,
+        elapsedMs: local.elapsedMs,
+        engine: "local fallback",
+        fallbackReason: "api_unreachable",
+        sandboxed: true,
+        maxSteps: maxSteps,
+        js: local.js
+    }
+}

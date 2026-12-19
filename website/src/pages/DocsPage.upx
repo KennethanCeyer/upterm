@@ -242,6 +242,8 @@ export func DocsPage({ slug, navigate, theme }) {
                     title={sec.codeTitle}
                     lang={sec.codeLang || "bash"}
                     code={sec.code}
+                    runnable={sec.codeRunnable}
+                    output={sec.codeOutput}
                 />}
 
                 {(sec.demo || sec.demos) && <DocDemoGallery demo={sec.demo} demos={sec.demos} theme={theme} />}
