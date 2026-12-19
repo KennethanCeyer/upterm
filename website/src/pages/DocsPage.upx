@@ -314,7 +314,7 @@ export func DocsPage({ slug, navigate, theme }) {
                     {chapter.simulator.hints.map((h) => <code key={h} className="inline-code">{h}</code>)}
                 </div>}
                 <div className="docs-sim-embed">
-                    <TerminalSimulator compact={true} siteTheme={theme} showControls={true} />
+                    <TerminalSimulator compact={true} siteTheme={theme} showControls={true} surface="docs_simulator" />
                 </div>
             </section>}
 

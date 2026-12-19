@@ -239,6 +239,25 @@ function verifyDistAssets() {
     fail("No built HTML files found in dist/");
   }
 
+  const rootHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
+  if (!rootHtml.includes('gtag("config", "G-QQ2JG815GE", { send_page_view: false })')) {
+    fail('dist/index.html must configure gtag with { send_page_view: false } for SPA page_view tracking');
+  }
+  const pgHtmlPath = path.join(distDir, "playground", "index.html");
+  if (fs.existsSync(pgHtmlPath)) {
+    const pgHtml = fs.readFileSync(pgHtmlPath, "utf8");
+    if (!pgHtml.includes('data-ga-event="code_run"') || !pgHtml.includes('data-ga-site="upterm"')) {
+      fail('dist/playground/index.html missing data-ga-event="code_run" or data-ga-site="upterm"');
+    }
+  }
+  const extDocHtmlPath = path.join(distDir, "docs", "plugins-and-extensions", "index.html");
+  if (fs.existsSync(extDocHtmlPath)) {
+    const extDocHtml = fs.readFileSync(extDocHtmlPath, "utf8");
+    if (!extDocHtml.includes('data-ga-event="code_run"') || !extDocHtml.includes('data-ga-site="upterm"') || !extDocHtml.includes('data-ga-surface="code_block"')) {
+      fail('dist/docs/plugins-and-extensions/index.html missing CodeBlock data-ga-* attributes');
+    }
+  }
+
   const assetRe = /\b(?:src|href)="(\/(?!\/)[^"#?]+)(?:[?#][^"]*)?"/g;
   for (const htmlFile of htmlFiles) {
     const html = fs.readFileSync(htmlFile, "utf8");
@@ -479,6 +498,90 @@ async function verifyPrerenderRoutesAndSnippets() {
         fail(
           `Browser upRunner output mismatch for ${item.source}:\n  expected: ${JSON.stringify(item.expectedOutput.trim())}\n  actual:   ${JSON.stringify(res.output.trim())}`
         );
+      }
+    }
+  }
+
+  // Verify compiled analytics.js zero-PII redaction & GA4 event payload compliance
+  const analyticsModPath = path.join(ssrDir, "lib", "analytics.js");
+  if (!fs.existsSync(analyticsModPath)) {
+    fail(".ssr/lib/analytics.js missing. Check website/src/lib/analytics.upx");
+  } else {
+    const analytics = await import(pathToFileURL(analyticsModPath).href);
+    const sigEmail = analytics.sanitizeErrorSignature(
+      "Error for alice@secret.org at https://priv.example.com/tok?k=1 10.20.30.40:8080 /Users/alice/secret.up Bearer eyJhbGciOiJIUzI1NiJ9 sk_live_1234567890abcdef 'my secret'"
+    );
+    for (const forbidden of ["alice@secret.org", "priv.example.com", "10.20.30.40", "/Users/alice", "eyJhbGciOiJIUzI1NiJ9", "sk_live_1234567890abcdef", "my secret"]) {
+      if (sigEmail.includes(forbidden)) {
+        fail(`analytics.sanitizeErrorSignature leaked sensitive value: ${forbidden} -> ${sigEmail}`);
+      }
+    }
+    if (sigEmail.length > 96) {
+      fail(`analytics.sanitizeErrorSignature exceeded 96 chars (${sigEmail.length})`);
+    }
+    const sigAssert = analytics.sanitizeErrorSignature("assertEq failed: secretVal != otherVal");
+    if (sigAssert !== "assertEq failed") {
+      fail(`analytics.sanitizeErrorSignature did not strip assert operands: ${sigAssert}`);
+    }
+    const sigRef = analytics.sanitizeErrorSignature("ReferenceError: myPrivateVar is not defined");
+    if (sigRef.includes("myPrivateVar")) {
+      fail(`analytics.sanitizeErrorSignature leaked identifier in ReferenceError: ${sigRef}`);
+    }
+    const clsUnknown = analytics.classifyRunError("E_UNKNOWN_COMMAND: command not found", "");
+    if (clsUnknown.code !== "E_UNKNOWN_COMMAND" || clsUnknown.category !== "undefined_symbol") {
+      fail(`analytics.classifyRunError unexpected unknown command classification: ${JSON.stringify(clsUnknown)}`);
+    }
+    const clsGuard = analytics.classifyRunError("E_SANDBOX: guardrail blocked destructive command", "");
+    if (clsGuard.code !== "E_SANDBOX" || clsGuard.category !== "sandbox_blocked") {
+      fail(`analytics.classifyRunError unexpected guardrail classification: ${JSON.stringify(clsGuard)}`);
+    }
+    // Simulate window.gtag on production origin and verify emitted events
+    const sent = [];
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    globalThis.window = {
+      location: { hostname: "upterm.uplang.dev", pathname: "/playground", origin: "https://upterm.uplang.dev" },
+      gtag: (...args) => sent.push(args),
+    };
+    globalThis.document = { title: "Interactive Preview | upterm" };
+    try {
+      analytics.trackPageView("/playground", { title: "Interactive Preview | upterm" });
+      analytics.trackCodeRun({
+        site: "upterm",
+        surface: "playground",
+        preset: "sysinfo",
+        modified: false,
+        codeLines: 1,
+        ok: true,
+        engine: "terminal_simulator",
+        elapsedMs: 1.2,
+      });
+      analytics.trackCodeRun({
+        site: "upterm",
+        surface: "playground",
+        preset: "custom",
+        modified: true,
+        codeLines: 1,
+        ok: false,
+        engine: "terminal_simulator",
+        elapsedMs: 0.4,
+        error: "E_UNKNOWN_COMMAND: command not found",
+      });
+    } finally {
+      globalThis.window = prevWin;
+      globalThis.document = prevDoc;
+    }
+    if (sent.length !== 4) {
+      fail(`Expected 4 GA4 events (page_view + code_run ok + code_run err + code_run_error), got ${sent.length}`);
+    } else {
+      if (sent[0][1] !== "page_view" || sent[0][2].run_site !== "upterm" || sent[0][2].page_location !== "https://upterm.uplang.dev/playground") {
+        fail(`Unexpected page_view payload: ${JSON.stringify(sent[0])}`);
+      }
+      if (sent[1][1] !== "code_run" || sent[1][2].run_status !== "ok" || sent[1][2].run_preset !== "sysinfo") {
+        fail(`Unexpected code_run ok payload: ${JSON.stringify(sent[1])}`);
+      }
+      if (sent[2][1] !== "code_run" || sent[3][1] !== "code_run_error" || sent[3][2].error_code !== "E_UNKNOWN_COMMAND") {
+        fail(`Unexpected code_run_error payload: ${JSON.stringify(sent[3])}`);
       }
     }
   }

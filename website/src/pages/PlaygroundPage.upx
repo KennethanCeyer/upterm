@@ -14,7 +14,7 @@ export func PlaygroundPage({ navigate, theme }) {
                 Click inside the terminal to type commands or @ shortcuts, toggle splits, open the Settings drawer, or press Ctrl+Shift+F for fuzzy history.
             </p>
 
-            <TerminalSimulator compact={false} siteTheme={theme} showControls={true} />
+            <TerminalSimulator compact={false} siteTheme={theme} showControls={true} surface="playground" />
 
             <div className="btn-row" style={{ marginTop: "32px" }}>
                 <a href="/install" className="btn-primary" onClick={(e) => go(e, "/install")}>

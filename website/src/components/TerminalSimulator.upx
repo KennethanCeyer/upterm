@@ -1,4 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
+import { trackCodeRun } from '../lib/analytics.upx'
+
+const ALLOWED_CMD_PRESETS = new Set([
+    "clear", "bell", "help", "ls", "pwd", "whoami", "echo", "git", "up",
+    "upterm", "tail", "unicode", "sysinfo", "theme", "split", "attach",
+    "calc", "explain", "agent", "agent_prompt", "guardrail", "custom"
+])
+
+func safeCommandPreset(slug) {
+    return ALLOWED_CMD_PRESETS.has(slug) ? slug : "custom"
+}
 
 const SHELL_PROFILES = [
     { id: "zsh", name: "Zsh", icon: "ri-terminal-box-line", promptPath: "~", promptSym: ">", path: "/bin/zsh" },
@@ -164,8 +175,9 @@ const SECONDARY_PANE_LOG = [
     }
 ]
 
-export func TerminalSimulator({ compact, siteTheme, showControls }) {
+export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
     const isHero = !!compact
+    const gaSurface = surface || (isHero ? "docs_simulator" : "playground")
     const [tabs, setTabs] = useState([
         { id: "tab-1", name: "Zsh", shellId: "zsh" },
         { id: "tab-2", name: "Bash", shellId: "bash" }
@@ -440,9 +452,26 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         setTermTheme(activeThemeObj.mode === "dark" ? "mono-light" : "mono-dark")
     }
 
-    const runCommand = (raw) => {
+    const emitTerminalRun = (presetSlug, ok, errMsg, modified, startMs) => {
+        const endMs = typeof performance !== "undefined" ? performance.now() : Date.now()
+        trackCodeRun({
+            site: "upterm",
+            surface: gaSurface,
+            preset: safeCommandPreset(presetSlug),
+            modified: !!modified,
+            codeLines: 1,
+            ok: !!ok,
+            engine: "terminal_simulator",
+            elapsedMs: Math.max(0, endMs - startMs),
+            error: ok ? "" : (errMsg || "E_RUNTIME: terminal command failed")
+        })
+    }
+
+    const runCommand = (raw, fromPreset) => {
         const trimmed = raw.trim()
         if trimmed === "" { return }
+        const startMs = typeof performance !== "undefined" ? performance.now() : Date.now()
+        const isModified = !fromPreset
 
         setActivePane(0)
         setHistIdx(-1)
@@ -462,6 +491,52 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
             setAgentHud(null)
             setInputVal("")
             announce("Terminal output cleared")
+            emitTerminalRun("clear", true, "", isModified, startMs)
+            return
+        }
+
+        if lower === "help" || lower === "@help" {
+            setEntries((prev) => prev.concat([{
+                id: id, path: path, sym: sym, cmd: trimmed,
+                lines: [
+                    { text: "Built-in preview commands: help, ls, pwd, whoami, echo, git, up, upterm, tail, bell, clear", tone: "normal" },
+                    { text: "Inline @ commands: @sysinfo, @theme <name>, @split, @calc <expr>, @attach <img.png>, @explain <cmd>, @agent config", tone: "muted" }
+                ]
+            }]))
+            setInputVal("")
+            emitTerminalRun("help", true, "", isModified, startMs)
+            return
+        }
+
+        if lower === "ls" || lower.startsWith("ls ") {
+            setEntries((prev) => prev.concat([{
+                id: id, path: path, sym: sym, cmd: trimmed,
+                lines: [
+                    { text: "README.md  docs/  extensions/  src/  tests/  themes/  upkg.toml  website/", tone: "normal" }
+                ]
+            }]))
+            setInputVal("")
+            emitTerminalRun("ls", true, "", isModified, startMs)
+            return
+        }
+
+        if lower === "pwd" {
+            setEntries((prev) => prev.concat([{
+                id: id, path: path, sym: sym, cmd: trimmed,
+                lines: [{ text: "/home/user/upterm", tone: "normal" }]
+            }]))
+            setInputVal("")
+            emitTerminalRun("pwd", true, "", isModified, startMs)
+            return
+        }
+
+        if lower === "whoami" {
+            setEntries((prev) => prev.concat([{
+                id: id, path: path, sym: sym, cmd: trimmed,
+                lines: [{ text: "upterm", tone: "normal" }]
+            }]))
+            setInputVal("")
+            emitTerminalRun("whoami", true, "", isModified, startMs)
             return
         }
 
@@ -472,6 +547,18 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 lines: [{ text: "BEL (\\x07) dispatched -> visual bell mode: " + bellMode, tone: "green" }]
             }]))
             setInputVal("")
+            emitTerminalRun("bell", true, "", isModified, startMs)
+            return
+        }
+
+        if lower === "echo" || lower.startsWith("echo ") {
+            const msg = trimmed.length > 5 ? trimmed.slice(5) : ""
+            setEntries((prev) => prev.concat([{
+                id: id, path: path, sym: sym, cmd: trimmed,
+                lines: [{ text: msg, tone: "normal" }]
+            }]))
+            setInputVal("")
+            emitTerminalRun("echo", true, "", isModified, startMs)
             return
         }
 
@@ -487,13 +574,16 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                     id: id, path: path, sym: sym, cmd: trimmed,
                     lines: [{ text: "theme switched to " + found.name + " (88 built-in palettes)", tone: "green" }]
                 }]))
+                setInputVal("")
+                emitTerminalRun("theme", true, "", isModified, startMs)
             } else {
                 setEntries((prev) => prev.concat([{
                     id: id, path: path, sym: sym, cmd: trimmed,
-                    lines: [{ text: "try: mono-dark, mono-light, nord, tokyo-night, dracula, gruvbox-dark, rose-pine", tone: "muted" }]
+                    lines: [{ prefix: "error", prefixTone: "red", text: " unknown theme — try: mono-dark, mono-light, nord, tokyo-night, dracula, gruvbox-dark, rose-pine", tone: "muted" }]
                 }]))
+                setInputVal("")
+                emitTerminalRun("theme", false, "E_UNKNOWN_THEME: unknown color theme", isModified, startMs)
             }
-            setInputVal("")
             return
         }
 
@@ -506,6 +596,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 lines: [{ text: "workspace split layout -> " + next + " (live PTY handles preserved)", tone: "muted" }]
             }]))
             setInputVal("")
+            emitTerminalRun("split", true, "", isModified, startMs)
             return
         }
 
@@ -529,6 +620,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 lines: [{ prefix: "BLOCKED", prefixTone: "red", text: " risk=high destructive force/recursive command", tone: "muted" }]
             }]))
             setInputVal("")
+            emitTerminalRun("guardrail", false, "E_SANDBOX: guardrail blocked destructive command", isModified, startMs)
             return
         }
 
@@ -544,29 +636,51 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 file: file
             }]))
             setInputVal("")
+            emitTerminalRun("attach", true, "", isModified, startMs)
             return
         }
 
-        if lower.startsWith("@calc") {
+        if lower === "@calc" || lower.startsWith("@calc ") {
             const expr = trimmed.slice(5).trim()
-            let resultText = "60"
-            if expr && new RegExp("^[0-9\\s+\\-*/().]+$").test(expr) {
+            if expr === "" {
+                setEntries((prev) => prev.concat([{
+                    id: id, path: path, sym: sym, cmd: trimmed,
+                    lines: [{ prefix: "plugin", prefixTone: "magenta", text: " sysinfo-command -> 60 (0.04 ms, upx sandbox)", tone: "normal" }]
+                }]))
+                setInputVal("")
+                emitTerminalRun("calc", true, "", isModified, startMs)
+                return
+            }
+            let calcOk = false
+            let resultText = ""
+            if new RegExp("^[0-9\\s+\\-*/().]+$").test(expr) {
                 try {
                     const computed = Function("\"use strict\"; return (" + expr + ")")()
                     if typeof computed === "number" && isFinite(computed) {
                         resultText = String(computed)
+                        calcOk = true
                     }
                 } catch (e) {}
             }
-            setEntries((prev) => prev.concat([{
-                id: id, path: path, sym: sym, cmd: trimmed,
-                lines: [{ prefix: "plugin", prefixTone: "magenta", text: " sysinfo-command -> " + resultText + " (0.04 ms, upx sandbox)", tone: "normal" }]
-            }]))
-            setInputVal("")
+            if calcOk {
+                setEntries((prev) => prev.concat([{
+                    id: id, path: path, sym: sym, cmd: trimmed,
+                    lines: [{ prefix: "plugin", prefixTone: "magenta", text: " sysinfo-command -> " + resultText + " (0.04 ms, upx sandbox)", tone: "normal" }]
+                }]))
+                setInputVal("")
+                emitTerminalRun("calc", true, "", isModified, startMs)
+            } else {
+                setEntries((prev) => prev.concat([{
+                    id: id, path: path, sym: sym, cmd: trimmed,
+                    lines: [{ prefix: "error", prefixTone: "red", text: " invalid arithmetic expression for @calc", tone: "muted" }]
+                }]))
+                setInputVal("")
+                emitTerminalRun("calc", false, "E_SYNTAX: invalid calc expression", isModified, startMs)
+            }
             return
         }
 
-        if lower === "@sysinfo" {
+        if lower === "@sysinfo" || lower === "sysinfo" {
             setEntries((prev) => prev.concat([{
                 id: id, path: path, sym: sym, cmd: trimmed,
                 lines: [
@@ -575,10 +689,11 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 ]
             }]))
             setInputVal("")
+            emitTerminalRun("sysinfo", true, "", isModified, startMs)
             return
         }
 
-        if lower === "@agent config" {
+        if lower === "@agent config" || lower === "@agent" || lower.startsWith("@agent ") {
             setAgentHud({
                 model: "gemma3:1b",
                 status: "Guardrail Policy",
@@ -594,10 +709,12 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 lines: [{ text: "opened local agent guardrail policy in floating HUD", tone: "muted" }]
             }]))
             setInputVal("")
+            emitTerminalRun("agent", true, "", isModified, startMs)
             return
         }
 
         if lower.startsWith("@") {
+            const atSlug = lower.startsWith("@explain") ? "explain" : "agent_prompt"
             setSettingsOpen(false)
             setFzfOpen(false)
             setLightbox(null)
@@ -621,10 +738,11 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 ]
             }]))
             setInputVal("")
+            emitTerminalRun(atSlug, true, "", isModified, startMs)
             return
         }
 
-        if lower === "upterm --themes" {
+        if lower === "upterm" || lower.startsWith("upterm ") {
             setEntries((prev) => prev.concat([{
                 id: id, path: path, sym: sym, cmd: trimmed,
                 lines: [
@@ -632,6 +750,44 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 ]
             }]))
             setInputVal("")
+            emitTerminalRun("upterm", true, "", isModified, startMs)
+            return
+        }
+
+        if lower === "up" || lower.startsWith("up ") {
+            setEntries((prev) => prev.concat([{
+                id: id, path: path, sym: sym, cmd: trimmed,
+                lines: [
+                    { prefix: "PASS", prefixTone: "green", text: " up 0.4.2 | 58 passed, 0 failed (memLive: 0 B)", tone: "muted" }
+                ]
+            }]))
+            setInputVal("")
+            emitTerminalRun("up", true, "", isModified, startMs)
+            return
+        }
+
+        if lower === "git" || lower.startsWith("git ") {
+            setEntries((prev) => prev.concat([{
+                id: id, path: path, sym: sym, cmd: trimmed,
+                lines: [
+                    { text: "On branch main (working tree clean)", tone: "normal" },
+                    { text: "a9f4c12  vt: inline image bounds & hover preview", tone: "muted" }
+                ]
+            }]))
+            setInputVal("")
+            emitTerminalRun("git", true, "", isModified, startMs)
+            return
+        }
+
+        if lower === "tail" || lower.startsWith("tail ") {
+            setEntries((prev) => prev.concat([{
+                id: id, path: path, sym: sym, cmd: trimmed,
+                lines: [
+                    { prefix: "ALLOW", prefixTone: "green", text: " safe -f log stream permitted by guardrail", tone: "muted" }
+                ]
+            }]))
+            setInputVal("")
+            emitTerminalRun("tail", true, "", isModified, startMs)
             return
         }
 
@@ -641,14 +797,16 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 lines: [{ text: "UTF-8 IME preedit composed inline at active cursor", tone: "green" }]
             }]))
             setInputVal("")
+            emitTerminalRun("unicode", true, "", isModified, startMs)
             return
         }
 
         setEntries((prev) => prev.concat([{
             id: id, path: path, sym: sym, cmd: trimmed,
-            lines: [{ text: "[" + activeShell.name + "] " + trimmed + " (exit 0)", tone: "muted" }]
+            lines: [{ prefix: "error", prefixTone: "red", text: " [" + activeShell.name + "] command not found (exit 127) — type 'help' for built-in commands", tone: "muted" }]
         }]))
         setInputVal("")
+        emitTerminalRun("custom", false, "E_UNKNOWN_COMMAND: command not found", isModified, startMs)
     }
 
     const showAtPopup = inputVal.trim().startsWith("@")
@@ -756,7 +914,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         }
         if e.key === "Enter" {
             e.preventDefault()
-            runCommand(inputVal)
+            runCommand(inputVal, false)
         }
     }
 
@@ -783,11 +941,11 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
         } else if mode === "settings" {
             setSettingsOpen(true)
         } else if mode === "agent" {
-            runCommand("@explain git log")
+            runCommand("@explain git log", true)
         } else if mode === "guardrail" {
-            runCommand("@rm -rf /tmp/prod")
+            runCommand("@rm -rf /tmp/prod", true)
         } else if mode === "media" {
-            runCommand("@attach ./metrics.png")
+            runCommand("@attach ./metrics.png", true)
         } else if mode === "fzf" {
             setFzfOpen(true)
         }
@@ -996,7 +1154,10 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                                         key={item.cmd}
                                         type="button"
                                         className={idx === atIdx ? "ut-at-row is-active" : "ut-at-row"}
-                                        onClick={(e) => { e.stopPropagation(); runCommand(item.cmd) }}
+                                        onClick={(e) => { e.stopPropagation(); runCommand(item.cmd, true) }}
+                                        data-ga-event="code_run"
+                                        data-ga-site="upterm"
+                                        data-ga-surface={gaSurface}
                                     >
                                         <span className="ut-at-cmd">{item.cmd}</span>
                                         <span className="ut-at-desc">{item.desc}</span>
@@ -1019,6 +1180,9 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                                         onKeyDown={onPromptKeyDown}
                                         placeholder="type command, bell, or @..."
                                         aria-label="Terminal prompt input"
+                                        data-ga-event="code_run"
+                                        data-ga-site="upterm"
+                                        data-ga-surface={gaSurface}
                                         spellCheck={false}
                                         autoComplete="off"
                                     />
@@ -1047,7 +1211,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                             }} aria-label="Previous command">↑</button>
                             <button type="button" className="ut-mkey" onClick={(e) => { e.stopPropagation(); triggerBell() }}>Bell</button>
                             <button type="button" className="ut-mkey" onClick={(e) => { e.stopPropagation(); setFindOpen((o) => !o) }}>Find</button>
-                            <button type="button" className="ut-mkey ut-mkey-run" onClick={(e) => { e.stopPropagation(); runCommand(inputVal || "@sysinfo") }}>Run</button>
+                            <button type="button" className="ut-mkey ut-mkey-run" onClick={(e) => { e.stopPropagation(); runCommand(inputVal || "@sysinfo", !inputVal.trim()) }} data-ga-event="code_run" data-ga-site="upterm" data-ga-surface={gaSurface}>Run</button>
                         </div>
                     </div>
                 </div>
@@ -1150,7 +1314,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                             <span>Agent ({agentHud.model})  {agentHud.status}</span>
                         </span>
                         <span className="ut-agent-hud-acts">
-                            <button type="button" onClick={() => runCommand("@agent config")}>Config</button>
+                            <button type="button" onClick={() => runCommand("@agent config", true)} data-ga-event="code_run" data-ga-site="upterm" data-ga-surface={gaSurface}>Config</button>
                             <button type="button" onClick={() => { setAgentHud(null); setActiveAction((cur) => (cur === "agent" || cur === "guardrail") ? null : cur) }} aria-label="Close agent HUD">
                                 <i className="ri-close-line" aria-hidden="true" />
                             </button>
@@ -1173,7 +1337,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                             onKeyDown={(e) => {
                                 if e.key === "Enter" && fzfMatches.length > 0 {
                                     e.preventDefault()
-                                    runCommand(fzfMatches[0])
+                                    runCommand(fzfMatches[0], true)
                                     setFzfOpen(false)
                                     setFzfQuery("")
                                     setActiveAction((cur) => cur === "fzf" ? null : cur)
@@ -1192,8 +1356,11 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                             key={cmd}
                             type="button"
                             className={idx === 0 ? "ut-fzf-row is-active" : "ut-fzf-row"}
+                            data-ga-event="code_run"
+                            data-ga-site="upterm"
+                            data-ga-surface={gaSurface}
                             onClick={() => {
-                                runCommand(cmd)
+                                runCommand(cmd, true)
                                 setFzfOpen(false)
                                 setFzfQuery("")
                                 setActiveAction((cur) => cur === "fzf" ? null : cur)
@@ -1270,15 +1437,15 @@ export func TerminalSimulator({ compact, siteTheme, showControls }) {
                 <i className="ri-palette-line" aria-hidden="true" />
                 <span>Settings</span>
             </button>
-            <button type="button" aria-pressed={activeAction === "agent"} className={activeAction === "agent" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("agent")}>
+            <button type="button" aria-pressed={activeAction === "agent"} className={activeAction === "agent" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("agent")} data-ga-event="code_run" data-ga-site="upterm" data-ga-surface={gaSurface}>
                 <i className="ri-sparkling-line" aria-hidden="true" />
                 <span>@agent</span>
             </button>
-            <button type="button" aria-pressed={activeAction === "guardrail"} className={activeAction === "guardrail" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("guardrail")}>
+            <button type="button" aria-pressed={activeAction === "guardrail"} className={activeAction === "guardrail" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("guardrail")} data-ga-event="code_run" data-ga-site="upterm" data-ga-surface={gaSurface}>
                 <i className="ri-shield-check-line" aria-hidden="true" />
                 <span>Guardrail</span>
             </button>
-            <button type="button" aria-pressed={activeAction === "media"} className={activeAction === "media" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("media")}>
+            <button type="button" aria-pressed={activeAction === "media"} className={activeAction === "media" ? "ut-pill is-active" : "ut-pill"} onClick={() => toggleAction("media")} data-ga-event="code_run" data-ga-site="upterm" data-ga-surface={gaSurface}>
                 <i className="ri-image-line" aria-hidden="true" />
                 <span>Inline Media</span>
             </button>
