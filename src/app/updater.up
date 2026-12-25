@@ -269,7 +269,7 @@ class UpdateChecker {
         cmd = buildUpdatePopupCommand(curOs, msgBody)
         if this.dryRunPopup { return "shown-dry-run" }
         if curOs == "linux" {
-            if (os.env("DISPLAY") == "" && os.env("WAYLAND_DISPLAY") == "") || process.exec("command -v zenity >/dev/null 2>&1") != 0 {
+            if (os.env("DISPLAY") == "" && os.env("WAYLAND_DISPLAY") == "") || os.lookPath("zenity") == "" {
                 return "unavailable"
             }
             if process.exec(cmd) == 0 {

@@ -123,7 +123,7 @@ func resolveUpxBinary() -> str {
     if !isWin {
         if file.exists("/usr/local/bin/upx") { return "/usr/local/bin/upx" }
         if file.exists("/usr/bin/upx") { return "/usr/bin/upx" }
-        found = process.capture("command -v upx 2>/dev/null").trim()
+        found = os.lookPath("upx")
         if found != "" && file.exists(found) { return found }
     } else {
         localApp = os.env("LOCALAPPDATA")
@@ -131,11 +131,8 @@ func resolveUpxBinary() -> str {
             upBin = path.join(path.join(path.join(localApp, "up"), "bin"), binName)
             if file.exists(upBin) { return upBin }
         }
-        found = process.capture("where upx.exe 2>nul").trim()
-        if found != "" {
-            lines = found.split("\n")
-            if len(lines) > 0 && lines[0].trim() != "" { return lines[0].trim() }
-        }
+        found = os.lookPath("upx.exe")
+        if found != "" { return found }
     }
     return ""
 }

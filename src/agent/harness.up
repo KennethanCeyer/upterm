@@ -197,20 +197,18 @@ class AgentHarness {
             if this.dryRun {
                 return HarnessToolResult("run", target, true, true, 0, "[dry-run] " + target, dec.flagContext, max(0, time.nowMs() - t0))
             }
-            marker = "__UPTERM_RC__:"
-            shellCmd = "cd " + harnessShellEscapeSingle(workDir) + " && (" + target + ") 2>&1; printf '\\n" + marker + "%d' $?"
+            shellArgv = ["sh", "-c", target]
             if platformCurrentOs() == "windows" {
-                shellCmd = "cd /d \"" + workDir + "\" && (" + target + ") 2>&1 & echo " + marker + "%ERRORLEVEL%"
+                shellArgv = ["cmd", "/c", target]
             }
-            rawOut = process.capture(shellCmd)
-            exitCode = 0
-            cleanOut = rawOut
-            mIdx = rawOut.lastIndexOf(marker)
-            if mIdx >= 0 {
-                rcStr = rawOut.slice(mIdx + len(marker), len(rawOut)).trim()
-                exitCode = rcStr.toInt()
-                cleanOut = rawOut.slice(0, mIdx).trim()
+            pr = process.run(shellArgv, workDir)
+            exitCode = pr.code()
+            combined = pr.stdout()
+            if pr.stderr() != "" {
+                if combined != "" && !combined.endsWith("\n") { combined = combined + "\n" }
+                combined = combined + pr.stderr()
             }
+            cleanOut = combined.trim()
             trunc = harnessTruncate(cleanOut, this.maxOutputBytes)
             return HarnessToolResult("run", target, exitCode == 0, true, exitCode, trunc, dec.flagContext, max(0, time.nowMs() - t0))
         }

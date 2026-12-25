@@ -166,7 +166,7 @@ func sendOsDesktopNotification(title: str, subtitle: str, body: str, dryRun: boo
     curOs = platformCurrentOs()
     cmd = buildDesktopNotifyCommand(curOs, title, subtitle, body)
     if dryRun { return cmd != "" }
-    if curOs == "linux" && process.exec("command -v notify-send >/dev/null 2>&1") != 0 {
+    if curOs == "linux" && os.lookPath("notify-send") == "" {
         return false
     }
     return process.exec(cmd) == 0
@@ -183,7 +183,7 @@ func playNotificationSound(soundName: str, dryRun: bool) -> bool {
         }
     }
     if curOs == "linux" {
-        if process.exec("command -v paplay >/dev/null 2>&1") != 0 && process.exec("command -v canberra-gtk-play >/dev/null 2>&1") != 0 {
+        if os.lookPath("paplay") == "" && os.lookPath("canberra-gtk-play") == "" {
             return true
         }
     }
