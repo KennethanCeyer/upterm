@@ -439,7 +439,7 @@ class UptermApp {
                 sigs = sess.vt.drainMediaSignals()
                 for si in range(len(sigs)) { this.media.attachFromOsc(pid, sigs[si]) }
                 if this.settings.enableJsExtensions {
-                    payload = json.object().setStr("paneId", pid).setStr("text", chunk).stringify()
+                    payload = "{\"paneId\":" + json.quote(pid) + ",\"text\":" + json.quote(chunk) + "}"
                     blocks = this.extensions.dispatchHook("onOutput", payload)
                     this.processExtensionBlocks(pid, sess.vt.scrollbackCount() + sess.vt.cursorRow, blocks)
                 }
@@ -484,7 +484,7 @@ class UptermApp {
             }
             if this.sessions.has(pid) { this.sessions[pid].sendPaste(this.host, payload.textData) }
             if this.settings.enableJsExtensions {
-                extPay = json.object().setStr("paneId", pid).setStr("text", payload.textData).stringify()
+                extPay = "{\"paneId\":" + json.quote(pid) + ",\"text\":" + json.quote(payload.textData) + "}"
                 blocks = this.extensions.dispatchHook("onPaste", extPay)
                 this.processExtensionBlocks(pid, lineIdx, blocks)
             }

@@ -104,13 +104,13 @@ class PluginManager {
         if !file.exists(this.pluginsRoot) { file.mkdirAll(this.pluginsRoot) }
         dstDir = path.join(this.pluginsRoot, pid)
         if !file.exists(dstDir) { file.mkdirAll(dstDir) }
-        file.writeAll(path.join(dstDir, "manifest.json"), file.readAll(mPath))
+        _ = file.copy(mPath, path.join(dstDir, "manifest.json"))
         srcEntry = path.join(srcDir, entry)
         if !file.exists(srcEntry) {
             this.lastError = "entry file missing: " + srcEntry
             return false
         }
-        file.writeAll(path.join(dstDir, entry), file.readAll(srcEntry))
+        _ = file.copy(srcEntry, path.join(dstDir, entry))
         return this.registerPluginFromDir(dstDir, extHost, atCmds)
     }
 
@@ -138,7 +138,7 @@ class PluginManager {
     func invokePluginCommand(cmdName: str, args: str, extHost: ExtensionHost) -> str {
         key = cmdName.trim().toLower()
         if !this.cmdToPlugin.has(key) { return "" }
-        argJson = json.object().setStr("args", args).stringify()
+        argJson = "{\"args\":" + json.quote(args) + "}"
         return extHost.invokeCommand(this.cmdToPlugin[key], key, argJson)
     }
 

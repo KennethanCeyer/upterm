@@ -1,5 +1,6 @@
 # upterm/src/vt/vt_parser.up - VT100/XTerm/OSC/DCS/APC state machine enum, CSI subparameter parser, Base64 decoder (OSC 52), and Sixel/Kitty Graphics payload parsers
 
+import encoding
 import GraphicsCommand from vt.vt_screen
 
 enum VtParseState {
@@ -32,39 +33,13 @@ func vtParseCsiNums(raw: str) -> List<int> {
     return out
 }
 
-func vtBase64Value(b: int) -> int {
-    if b >= 65 && b <= 90 { return b - 65 }
-    if b >= 97 && b <= 122 { return b - 71 }
-    if b >= 48 && b <= 57 { return b + 4 }
-    if b == 43 || b == 45 { return 62 }
-    if b == 47 || b == 95 { return 63 }
-    return -1
-}
-
 func vtDecodeBase64(raw: str) -> str {
-    n = len(raw)
-    if n == 0 { return "" }
-    sb = StrBuf()
-    acc = 0
-    bits = 0
-    for i in range(n) {
-        b = raw.byteAt(i)
-        if b == 61 { break }
-        if b == 32 || b == 10 || b == 13 || b == 9 { continue }
-        v = vtBase64Value(b)
-        if v < 0 { continue }
-        acc = (acc * 64) + v
-        bits += 6
-        if bits >= 8 {
-            bits -= 8
-            shift = 1
-            for s in range(bits) { shift *= 2 }
-            byteVal = (acc // shift) % 256
-            sb.append(chr(byteVal))
-            acc = acc % shift
-        }
+    if raw == "" { return "" }
+    try {
+        return encoding.base64DecodeBytes(raw).toStr()
+    } catch {
+        return ""
     }
-    return sb.str()
 }
 
 func vtSanitizeClipboardText(text: str) -> str {

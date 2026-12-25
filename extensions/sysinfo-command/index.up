@@ -1,25 +1,13 @@
 # upterm built-in extension: System & Calc @Commands (sandboxed .up via upx)
 
+import json
+
 func charAt(s: str, i: int) -> str {
     return s.slice(i, i + 1)
 }
 
 func subStr(s: str, a: int, b: int) -> str {
     return s.slice(a, b)
-}
-
-func jsonEscape(s: str) -> str {
-    out = ""
-    for i in range(len(s)) {
-        ch = charAt(s, i)
-        if ch == "\\" { out += "\\\\" }
-        else if ch == "\"" { out += "\\\"" }
-        else if ch == "\n" { out += "\\n" }
-        else if ch == "\r" { out += "\\r" }
-        else if ch == "\t" { out += "\\t" }
-        else { out += ch }
-    }
-    return out
 }
 
 func extractJsonStr(raw: str, key: str) -> str {
@@ -188,9 +176,9 @@ func onCommand(cmdId: str, argJson: str) -> str {
         if p.err != "" || p.pos < len(expr) {
             msg = p.err
             if msg == "" { msg = "invalid arithmetic expression" }
-            return "{\"ok\":false,\"error\":\"" + jsonEscape(msg) + "\"}"
+            return "{\"ok\":false,\"error\":" + json.quote(msg) + "}"
         }
-        return "{\"ok\":true,\"expr\":\"" + jsonEscape(expr) + "\",\"value\":" + formatCalcNum(val) + "}"
+        return "{\"ok\":true,\"expr\":" + json.quote(expr) + ",\"value\":" + formatCalcNum(val) + "}"
     }
     return "{\"ok\":false,\"error\":\"command not found\"}"
 }

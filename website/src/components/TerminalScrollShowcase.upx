@@ -1074,7 +1074,8 @@ func MorphWindowStage({
             canvas.dataset.running = "false"
         }
 
-        const step = (ts) => {
+        let step = null
+        step = (ts) => {
             rafId = 0
             if !stageInView || !docVisible || reducedRef.current || width < 10 {
                 canvas.dataset.running = "false"
@@ -1430,7 +1431,8 @@ export func TerminalScrollShowcase({ theme, navigate }) {
 
         let rafId = 0
         let lastTs = 0
-        const tick = (ts) => {
+        let tick = null
+        tick = (ts) => {
             rafId = 0
             if lastTs === 0 { lastTs = ts }
             const dt = (ts - lastTs) * 0.001

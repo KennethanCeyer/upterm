@@ -35,14 +35,6 @@ const MIME_UP_CODE: str = "application/vnd.up.code+json"
 ## Standard MIME type for controllable interactive widgets.
 const MIME_UP_WIDGET: str = "application/vnd.up.widget+json"
 
-## Escape a string for safe JSON serialization.
-##
-## @param s Raw string.
-## @return JSON-escaped inner string.
-func richEscapeJson(s: str) -> str {
-    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-}
-
 ## Escape HTML special characters for safe web-grade surface rendering.
 ##
 ## @param s Raw text.
@@ -147,7 +139,7 @@ class RichInteractionEvent {
     ##
     ## @return Framed OSC 7772 escape string terminated by BEL and newline.
     func toPtyFrame() -> str {
-        body = "{\"type\":\"" + richEscapeJson(this.eventType) + "\",\"targetId\":\"" + richEscapeJson(this.targetId) + "\",\"value\":\"" + richEscapeJson(this.value) + "\",\"cellId\":\"" + richEscapeJson(this.cellId) + "\"}"
+        body = "{\"type\":" + json.quote(this.eventType) + ",\"targetId\":" + json.quote(this.targetId) + ",\"value\":" + json.quote(this.value) + ",\"cellId\":" + json.quote(this.cellId) + "}"
         return chr(27) + "]" + OSC_RICH_EVENT + ";" + body + chr(7) + "\n"
     }
 }

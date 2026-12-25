@@ -259,10 +259,10 @@ test "official UpLight standard themes: built-in presets, bundled .colortheme fi
     assertTrue(app.themes.has("uplight-paper"))
 
     ids = app.themes.listIds()
-    seen = Map<str, bool>()
+    seen = Set<str>()
     for i in range(len(ids)) {
         assertFalse(seen.has(ids[i]))
-        seen[ids[i]] = true
+        seen.add(ids[i])
     }
 
     # 2. Verify exact official UpLight palette tokens

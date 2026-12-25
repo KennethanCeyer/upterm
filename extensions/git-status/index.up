@@ -1,5 +1,7 @@
 # upterm built-in extension: Git Branch Indicator (sandboxed .up via upx)
 
+import json
+
 func charAt(s: str, i: int) -> str {
     return s.slice(i, i + 1)
 }
@@ -10,20 +12,6 @@ func isBranchChar(ch: str) -> bool {
     if ch >= "A" && ch <= "Z" { return true }
     if ch >= "0" && ch <= "9" { return true }
     return ch == "." || ch == "_" || ch == "/" || ch == "-"
-}
-
-func jsonEscape(s: str) -> str {
-    out = ""
-    for i in range(len(s)) {
-        ch = charAt(s, i)
-        if ch == "\\" { out += "\\\\" }
-        else if ch == "\"" { out += "\\\"" }
-        else if ch == "\n" { out += "\\n" }
-        else if ch == "\r" { out += "\\r" }
-        else if ch == "\t" { out += "\\t" }
-        else { out += ch }
-    }
-    return out
 }
 
 func onOutput(text: str) -> str {
@@ -43,5 +31,5 @@ func onOutput(text: str) -> str {
     if text.contains("Changes not staged") || text.contains("Untracked files") {
         sub = "modified"
     }
-    return "[{\"kind\":\"badge\",\"title\":\"git:" + jsonEscape(branch) + "\",\"subtitle\":\"" + sub + "\"}]"
+    return "[{\"kind\":\"badge\",\"title\":" + json.quote("git:" + branch) + ",\"subtitle\":" + json.quote(sub) + "}]"
 }

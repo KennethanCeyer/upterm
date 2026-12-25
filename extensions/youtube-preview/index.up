@@ -1,25 +1,13 @@
 # upterm built-in extension: YouTube Inline Preview (sandboxed .up via upx)
 
+import json
+
 func charAt(s: str, i: int) -> str {
     return s.slice(i, i + 1)
 }
 
 func subStr(s: str, a: int, b: int) -> str {
     return s.slice(a, b)
-}
-
-func jsonEscape(s: str) -> str {
-    out = ""
-    for i in range(len(s)) {
-        ch = charAt(s, i)
-        if ch == "\\" { out += "\\\\" }
-        else if ch == "\"" { out += "\\\"" }
-        else if ch == "\n" { out += "\\n" }
-        else if ch == "\r" { out += "\\r" }
-        else if ch == "\t" { out += "\\t" }
-        else { out += ch }
-    }
-    return out
 }
 
 func extractJsonStr(raw: str, key: str) -> str {
@@ -124,7 +112,7 @@ func extractYouTubeBlocks(text: str) -> str {
     if text == "" { return "[]" }
     n = len(text)
     pos = 0
-    seen = Map<str, bool>()
+    seen = Set<str>()
     items = List<str>()
 
     while pos < n {
@@ -181,7 +169,7 @@ func extractYouTubeBlocks(text: str) -> str {
         }
 
         if videoId == "" || seen.has(videoId) { continue }
-        seen[videoId] = true
+        seen.add(videoId)
 
         tRaw = queryParamValue(fullUrl, "t")
         if tRaw == "" { tRaw = queryParamValue(fullUrl, "start") }
@@ -200,7 +188,7 @@ func extractYouTubeBlocks(text: str) -> str {
             "\"kind\":\"youtube\"," +
             "\"title\":\"YouTube Video (" + videoId + ")\"," +
             "\"subtitle\":\"" + subtitle + "\"," +
-            "\"url\":\"" + jsonEscape(fullUrl) + "\"," +
+            "\"url\":" + json.quote(fullUrl) + "," +
             "\"videoId\":\"" + videoId + "\"," +
             "\"startSec\":" + str(startSec) + "," +
             "\"embedUrl\":\"" + embedUrl + "\"," +

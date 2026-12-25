@@ -1,25 +1,13 @@
 # upterm built-in extension: JSON Line Inspector (sandboxed .up via upx)
 
+import json
+
 func charAt(s: str, i: int) -> str {
     return s.slice(i, i + 1)
 }
 
 func subStr(s: str, a: int, b: int) -> str {
     return s.slice(a, b)
-}
-
-func jsonEscape(s: str) -> str {
-    out = ""
-    for i in range(len(s)) {
-        ch = charAt(s, i)
-        if ch == "\\" { out += "\\\\" }
-        else if ch == "\"" { out += "\\\"" }
-        else if ch == "\n" { out += "\\n" }
-        else if ch == "\r" { out += "\\r" }
-        else if ch == "\t" { out += "\\t" }
-        else { out += ch }
-    }
-    return out
 }
 
 func isWs(ch: str) -> bool {
@@ -138,5 +126,5 @@ func onOutput(text: str) -> str {
     }
     title = "JSON Object (" + str(len(keys)) + " keys)"
     sub = preview.join(", ")
-    return "[{\"kind\":\"json\",\"title\":\"" + jsonEscape(title) + "\",\"subtitle\":\"" + jsonEscape(sub) + "\"}]"
+    return "[{\"kind\":\"json\",\"title\":" + json.quote(title) + ",\"subtitle\":" + json.quote(sub) + "}]"
 }

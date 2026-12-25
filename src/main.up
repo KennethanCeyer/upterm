@@ -539,7 +539,7 @@ func main() {
         }
         if cmd == "--eval-ext" && len(args) >= 3 {
             url = args[2]
-            pay = json.object().setStr("text", url).stringify()
+            pay = "{\"text\":" + json.quote(url) + "}"
             blocks = app.extensions.dispatchHook("onOutput", pay)
             print("Extension Engine:", app.extensions.engineName(), "| Blocks:", len(blocks))
             for i in range(len(blocks)) {

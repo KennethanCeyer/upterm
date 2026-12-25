@@ -12,7 +12,7 @@ const SITE_URL = "https://upterm.uplang.dev";
 const UPX_RELEASE_URL =
   process.env.UPTRANS_DOWNLOAD_URL ||
   process.env.UPX_DOWNLOAD_URL ||
-  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.0/uptrans-linux-x86_64";
+  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.1/uptrans-linux-x86_64";
 
 function isExecutable(filePath) {
   try {
@@ -264,13 +264,12 @@ async function main() {
       "index.html",
       "--public-dir",
       "public",
-      "--no-check",
     ],
     { cwd: rootDir, stdio: "inherit" }
   );
 
   console.log(`[build] emitting SSR modules via ${bundlerBin} emit-js`);
-  execFileSync(bundlerBin, ["emit-js", "src", "-o", ".ssr", "--no-check"], {
+  execFileSync(bundlerBin, ["emit-js", "src", "-o", ".ssr"], {
     cwd: rootDir,
     stdio: "inherit",
   });

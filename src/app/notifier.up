@@ -299,7 +299,7 @@ class TrackedChildProc {
 
 func parsePsGrandchildren(psOutput: str, rootPid: int) -> Map<str, str> {
     # Parses `ps -eo pid=,ppid=,comm=` output to find active commands spawned under rootPid's shells
-    shells = Map<str, bool>()
+    shells = Set<str>()
     pids = List<int>()
     ppids = List<int>()
     comms = List<str>()
@@ -334,7 +334,7 @@ func parsePsGrandchildren(psOutput: str, rootPid: int) -> Map<str, str> {
         ppids.push(pp)
         comms.push(cm)
         if pp == rootPid {
-            shells[str(p)] = true
+            shells.add(str(p))
         }
     }
 
