@@ -1,13 +1,9 @@
 # upterm/src/agent/providers.up - Multi-provider LLM model catalog, codecs (Ollama/OpenAI/Anthropic/Gemini/Harness), and HTTP/HTTPS transport
 
 import os
-import file
-import path
+import http
 import json
-import net
 import time
-import process
-import platformCurrentOs, platformTempDir from upkit.platform.platform
 
 enum AgentProviderKind {
     Ollama = "ollama"
@@ -348,121 +344,19 @@ func decodeChunkedBody(raw: str) -> str {
     return sb.str()
 }
 
-func httpRequestPlainTcp(method: str, url: ParsedUrl, headers: Map<str, str>, body: str, timeoutMs: int) -> HttpCallResult {
-    fd = net.connect(url.host, url.port)
-    if fd < 0 {
-        return HttpCallResult(false, 0, "", "connection failed to " + url.host + ":" + str(url.port), "tcp")
-    }
-    tmo = clamp(timeoutMs, 500, 60000)
-    net.setTimeout(fd, tmo, tmo)
-
-    req = StrBuf()
-    req.append(method + " " + url.reqPath + " HTTP/1.1\r\n")
-    req.append("Host: " + url.host + ":" + str(url.port) + "\r\n")
-    req.append("Connection: close\r\n")
-    if body != "" || method == "POST" {
-        req.append("Content-Length: " + str(len(body)) + "\r\n")
-    }
-    hKeys = headers.keys()
-    for i in range(len(hKeys)) {
-        k = hKeys[i]
-        req.append(k + ": " + headers[k] + "\r\n")
-    }
-    req.append("\r\n")
-    if body != "" { req.append(body) }
-
-    net.writeAllFd(fd, req.str())
-
-    rawBuf = StrBuf()
-    for iter in range(256) {
-        chunk = net.readFd(fd, 8192)
-        if chunk == "" { break }
-        rawBuf.append(chunk)
-        if rawBuf.len() > 2097152 { break }
-    }
-    net.closeFd(fd)
-
-    raw = rawBuf.str()
-    if raw == "" {
-        return HttpCallResult(false, 0, "", "empty HTTP response from " + url.host + ":" + str(url.port), "tcp")
-    }
-    sep = raw.indexOf("\r\n\r\n")
-    sepLen = 4
-    if sep < 0 {
-        sep = raw.indexOf("\n\n")
-        sepLen = 2
-    }
-    if sep < 0 {
-        return HttpCallResult(false, 0, raw, "malformed HTTP response", "tcp")
-    }
-    headPart = raw.slice(0, sep)
-    respBody = raw.slice(sep + sepLen, len(raw))
-
-    firstEol = headPart.indexOf("\n")
-    statusLine = headPart
-    if firstEol >= 0 { statusLine = headPart.slice(0, firstEol).trim() }
-    parts = statusLine.split(" ")
-    status = 0
-    if len(parts) >= 2 { status = parts[1].trim().toInt() }
-    if headPart.toLower().contains("transfer-encoding: chunked") {
-        respBody = decodeChunkedBody(respBody)
-    }
-    return HttpCallResult(status >= 200 && status < 300, status, respBody, "", "tcp")
-}
-
-func escapeCurlConfigVal(s: str) -> str {
-    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "").replace("\n", "")
-}
-
-func httpRequestViaCurl(method: str, fullUrl: str, headers: Map<str, str>, body: str, timeoutSec: int) -> HttpCallResult {
-    tmpDir = platformTempDir()
-    uniq = str(os.pid()) + "_" + str(time.nowUs())
-    cfgPath = path.join(tmpDir, "upterm_curl_cfg_" + uniq + ".txt")
-    bodyPath = path.join(tmpDir, "upterm_curl_body_" + uniq + ".json")
-    outPath = path.join(tmpDir, "upterm_curl_out_" + uniq + ".txt")
-
-    cfg = StrBuf()
-    cfgHead = """silent
-show-error
-location
-connect-timeout = 5
-max-time = """ + str(clamp(timeoutSec, 2, 120)) + "\n" + "request = \"" + escapeCurlConfigVal(method) + "\"\n" + "url = \"" + escapeCurlConfigVal(fullUrl) + "\"\n" + "output = \"" + escapeCurlConfigVal(outPath) + "\"\n" + "write-out = \"%{http_code}\"\n"
-    cfg.append(cfgHead)
-    hKeys = headers.keys()
-    for i in range(len(hKeys)) {
-        k = hKeys[i]
-        cfg.append("header = \"" + escapeCurlConfigVal(k + ": " + headers[k]) + "\"\n")
-    }
-    if method == "POST" || body != "" {
-        file.writeAll(bodyPath, body)
-        cfg.append("data-binary = \"@" + escapeCurlConfigVal(bodyPath) + "\"\n")
-    }
-    file.writeAll(cfgPath, cfg.str())
-
-    cmd = "curl -K '" + cfgPath.replace("'", "'\\''") + "' 2>/dev/null"
-    if platformCurrentOs() == "windows" {
-        cmd = "curl.exe -K \"" + cfgPath + "\" 2>nul"
-    }
-    codeStr = process.capture(cmd).trim()
-    respBody = ""
-    if file.exists(outPath) {
-        respBody = file.readAll(outPath)
-        try { file.remove(outPath) } catch { pass }
-    }
-    try { file.remove(cfgPath) } catch { pass }
-    if file.exists(bodyPath) {
-        try { file.remove(bodyPath) } catch { pass }
-    }
-
-    status = codeStr.toInt()
+func httpRequestNative(method: str, fullUrl: str, headers: Map<str, str>, body: str, timeoutSec: int) -> HttpCallResult {
+    tmoMs = clamp(timeoutSec, 1, 120) * 1000
+    res = http.request(method, fullUrl, headers, body, tmoMs)
+    status = res.status()
+    respBody = res.body()
     if status <= 0 {
-        return HttpCallResult(false, 0, respBody, "HTTPS request failed (status=" + codeStr + ")", "curl")
+        return HttpCallResult(false, 0, respBody, "HTTP/HTTPS request failed (status=" + str(status) + ")", "http")
     }
     errMsg = ""
     if status < 200 || status >= 300 {
         errMsg = "HTTP " + str(status)
     }
-    return HttpCallResult(status >= 200 && status < 300, status, respBody, errMsg, "curl")
+    return HttpCallResult(status >= 200 && status < 300, status, respBody, errMsg, "http")
 }
 
 func httpSendRequest(method: str, fullUrl: str, headers: Map<str, str>, body: str, timeoutSec: int) -> HttpCallResult {
@@ -470,10 +364,7 @@ func httpSendRequest(method: str, fullUrl: str, headers: Map<str, str>, body: st
     if !parsed.valid {
         return HttpCallResult(false, 0, "", "invalid URL: " + fullUrl, "none")
     }
-    if parsed.scheme == "http" {
-        return httpRequestPlainTcp(method, parsed, headers, body, timeoutSec * 1000)
-    }
-    return httpRequestViaCurl(method, fullUrl, headers, body, timeoutSec)
+    return httpRequestNative(method, fullUrl, headers, body, timeoutSec)
 }
 
 func extractJsonObject(rawText: str) -> str {

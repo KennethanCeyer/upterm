@@ -8,7 +8,7 @@ import net
 import time
 import platformCurrentOs from upkit.platform.platform
 import ThemeRegistry from upkit.theme.tokens
-import AgentProviderKind, ProviderEndpointConfig, agentAllModels, defaultModelForProvider, resolveProviderForModel, stripProviderPrefix, isRecognizedModelId, parseHttpUrl, decodeChunkedBody, extractJsonObject, escapeCurlConfigVal, httpRequestViaCurl, httpSendRequest, listLiveOllamaModels, invokeModelCompletion, buildOllamaChatBody, buildOllamaGenerateBody, parseOllamaResponseText, buildOpenAiChatBody, parseOpenAiResponseText, buildAnthropicMessagesBody, parseAnthropicResponseText, buildGeminiGenerateBody, parseGeminiResponseText from src.agent.providers
+import AgentProviderKind, ProviderEndpointConfig, agentAllModels, defaultModelForProvider, resolveProviderForModel, stripProviderPrefix, isRecognizedModelId, parseHttpUrl, decodeChunkedBody, extractJsonObject, httpRequestNative, httpSendRequest, listLiveOllamaModels, invokeModelCompletion, buildOllamaChatBody, buildOllamaGenerateBody, parseOllamaResponseText, buildOpenAiChatBody, parseOpenAiResponseText, buildAnthropicMessagesBody, parseAnthropicResponseText, buildGeminiGenerateBody, parseGeminiResponseText from src.agent.providers
 import AgentHarness, harnessIsSensitivePath, harnessTruncate, parseModelToolAction, verifyAgentHarnessSelfCheck from src.agent.harness
 import LocalLlmAgent, AgentConsentStatus from src.agent.llm_agent
 import uptermCurrentVersion, compareSemver, parseReleaseJson, pickPlatformAssetUrlForOs, buildOpenUrlCommand, buildUpdatePopupCommand, UpdateChecker, UpdateInfo from src.app.updater
@@ -535,7 +535,7 @@ test "unfocused window task completion notifications, sound playback, OSC 133/9/
     app.shutdown()
 }
 
-test "deep coverage: cross-OS command builders, curl transport, fallback/budget paths, and TerminalSession OSC 133/9/777 completions" {
+test "deep coverage: cross-OS command builders, native HTTP transport, fallback/budget paths, and TerminalSession OSC 133/9/777 completions" {
     # Cross-OS updater asset picker & native popup/open command builders
     relDoc = json.parse("{\"assets\":[{\"name\":\"upterm-macos-arm64.dmg\",\"browser_download_url\":\"https://x/mac.dmg\"},{\"name\":\"upterm-linux-x64.tar.gz\",\"browser_download_url\":\"https://x/lin.tar.gz\"},{\"name\":\"upterm-windows-x64.zip\",\"browser_download_url\":\"https://x/win.zip\"}]}")
     assertEq(pickPlatformAssetUrlForOs(relDoc, "macos", "fb"), "https://x/mac.dmg")
@@ -610,8 +610,7 @@ test "deep coverage: cross-OS command builders, curl transport, fallback/budget 
     assertEq(evs[1].source, "osc-notify")
     assertTrue(evs[1].forceNotify)
 
-    # Providers edge paths: escapeCurlConfigVal, invalid URL, harness provider, fallback generate/response parsers
-    assertEq(escapeCurlConfigVal("a\"b\\c\n"), "a\\\"b\\\\c")
+    # Providers edge paths: invalid URL, harness provider, fallback generate/response parsers
     badUrlRes = httpSendRequest("GET", "not-a-url", Map<str, str>(), "", 2)
     assertFalse(badUrlRes.ok)
     assertTrue(parseOpenAiResponseText("{\"output_text\":\"hi\"}") == "hi")
@@ -698,12 +697,12 @@ test "deep coverage: cross-OS command builders, curl transport, fallback/budget 
         assertTrue(rCap.ok)
         assertEq(rCap.completedSteps, 1)
 
-        # 5) Exercise httpRequestViaCurl directly against loopback HTTP
+        # 5) Exercise native http.request transport directly against loopback HTTP
         cHdrs = Map<str, str>()
         cHdrs["Accept"] = "application/json"
-        cRes = httpRequestViaCurl("POST", base + "/ping", cHdrs, "{\"x\":1}", 3)
+        cRes = httpRequestNative("POST", base + "/ping", cHdrs, "{\"x\":1}", 3)
         assertTrue(cRes.ok)
-        assertEq(cRes.transport, "curl")
+        assertEq(cRes.transport, "http")
 
         _ = down srv
         net.closeFd(lfd)

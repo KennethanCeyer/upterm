@@ -1,7 +1,6 @@
 # upterm/src/agent/llm_agent.up - Multi-provider terminal agent controller (Ollama, OpenAI, Anthropic, Gemini, and Standalone Harness)
 
 import http
-import net
 import json
 import process
 import platformCurrentOs from upkit.platform.platform
@@ -310,8 +309,6 @@ class LocalLlmAgent {
     func planFromQuestionWithContext(question: str, sessionContext: str, useLiveModel: bool) -> List<AgentStep> {
         steps = List<AgentStep>()
         if useLiveModel {
-            # Retain net_async.ll @recv declaration when http.post pulls systems_io_net.ll
-            net.closeFd(-1)
             fullPrompt = question
             if sessionContext != "" {
                 fullPrompt = "Recent in-memory terminal session timeline (5s time hints):\n" + sessionContext + "\nUser request: " + question

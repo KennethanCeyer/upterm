@@ -40,17 +40,8 @@ func parseSemverParts(raw: str) -> List<int> {
 }
 
 func compareAsciiStr(a: str, b: str) -> int {
-    na = len(a)
-    nb = len(b)
-    n = min(na, nb)
-    for i in range(n) {
-        ba = a.byteAt(i)
-        bb = b.byteAt(i)
-        if ba > bb { return 1 }
-        if ba < bb { return -1 }
-    }
-    if na > nb { return 1 }
-    if na < nb { return -1 }
+    if a > b { return 1 }
+    if a < b { return -1 }
     return 0
 }
 

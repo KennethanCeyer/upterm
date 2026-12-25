@@ -268,7 +268,7 @@ globalThis.upterm = {
             }
             this.upSources[m.id] = source
         } else if this.js.useInProcessJsc {
-            wrapped = "(function(upterm, __extId) {\n" + source + "\n})(globalThis.upterm, " + json.object().setStr("v", m.id).get("v").stringify() + "); 'loaded';"
+            wrapped = "(function(upterm, __extId) {\n" + source + "\n})(globalThis.upterm, " + json.quote(m.id) + "); 'loaded';"
             res = this.js.eval(wrapped)
             if !res.ok {
                 this.lastError = res.error
@@ -369,16 +369,16 @@ globalThis.upterm = {
                 parseBlocksJson(m.id, m.name, outJson, blocks)
             } else {
                 callCode = "(function(){" +
-                    "const ext = globalThis.__uptermExts[" + json.object().setStr("v", m.id).get("v").stringify() + "];" +
-                    "if (!ext || typeof ext[" + json.object().setStr("v", hookName).get("v").stringify() + "] !== 'function') return '[]';" +
-                    "const out = ext[" + json.object().setStr("v", hookName).get("v").stringify() + "](" + payloadJson + ");" +
+                    "const ext = globalThis.__uptermExts[" + json.quote(m.id) + "];" +
+                    "if (!ext || typeof ext[" + json.quote(hookName) + "] !== 'function') return '[]';" +
+                    "const out = ext[" + json.quote(hookName) + "](" + payloadJson + ");" +
                     "if (!out) return '[]';" +
                     "const arr = Array.isArray(out) ? out : [out];" +
                     "return JSON.stringify(arr);" +
                     "})();"
                 if !this.js.useInProcessJsc {
                     if !this.jsSources.has(m.id) { continue }
-                    wrapped = "(function(upterm, __extId) {\n" + this.jsSources[m.id] + "\n})(globalThis.upterm, " + json.object().setStr("v", m.id).get("v").stringify() + ");\n"
+                    wrapped = "(function(upterm, __extId) {\n" + this.jsSources[m.id] + "\n})(globalThis.upterm, " + json.quote(m.id) + ");\n"
                     callCode = this.jsPrelude() + "\n" + wrapped + callCode
                 }
                 res = this.js.eval(callCode)
@@ -403,13 +403,13 @@ globalThis.upterm = {
         }
         key = extId + ":" + cmdId
         code = "(function(){" +
-            "const c = globalThis.__uptermCommands[" + json.object().setStr("v", key).get("v").stringify() + "];" +
+            "const c = globalThis.__uptermCommands[" + json.quote(key) + "];" +
             "if (!c || typeof c.fn !== 'function') return JSON.stringify({ok:false,error:'command not found'});" +
             "const r = c.fn(" + argJson + ");" +
             "return typeof r === 'string' ? r : JSON.stringify(r ?? {ok:true});" +
             "})();"
         if !this.js.useInProcessJsc && this.jsSources.has(extId) {
-            wrapped = "(function(upterm, __extId) {\n" + this.jsSources[extId] + "\n})(globalThis.upterm, " + json.object().setStr("v", extId).get("v").stringify() + ");\n"
+            wrapped = "(function(upterm, __extId) {\n" + this.jsSources[extId] + "\n})(globalThis.upterm, " + json.quote(extId) + ");\n"
             code = this.jsPrelude() + "\n" + wrapped + code
         }
         res = this.js.eval(code)
