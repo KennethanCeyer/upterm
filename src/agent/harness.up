@@ -10,6 +10,17 @@ import platformCurrentOs from upkit.platform.platform
 import GuardrailDecision, guardrailEvaluate, guardrailSystemPrompt from agent.guardrail
 import AgentProviderKind, ProviderEndpointConfig, ProviderCallResult, resolveProviderForModel, stripProviderPrefix, extractJsonObject, invokeModelCompletion, buildOllamaChatBody, parseOllamaResponseText, buildOpenAiChatBody, parseOpenAiResponseText, buildAnthropicMessagesBody, parseAnthropicResponseText, buildGeminiGenerateBody, parseGeminiResponseText from agent.providers
 
+func harnessRunShell(target: str, workDir: str) -> ProcessResult {
+    if platformCurrentOs() == "windows" {
+        bat = path.join(file.tempDir(), "upterm_harness_" + str(os.pid()) + "_" + str(time.nowMs()) + ".cmd")
+        _ = file.writeAll(bat, "@echo off\r\n" + target + "\r\n")
+        pr = process.run(["cmd.exe", "/d", "/c", bat], workDir, "", 30000)
+        _ = file.remove(bat)
+        return pr
+    }
+    return process.run(["sh", "-c", target], workDir, "", 30000)
+}
+
 class HarnessToolAction {
     action: str
     target: str
@@ -197,11 +208,7 @@ class AgentHarness {
             if this.dryRun {
                 return HarnessToolResult("run", target, true, true, 0, "[dry-run] " + target, dec.flagContext, max(0, time.nowMs() - t0))
             }
-            shellArgv = ["sh", "-c", target]
-            if platformCurrentOs() == "windows" {
-                shellArgv = ["cmd", "/c", target]
-            }
-            pr = process.run(shellArgv, workDir)
+            pr = harnessRunShell(target, workDir)
             exitCode = pr.code()
             combined = pr.stdout()
             if pr.stderr() != "" {
