@@ -179,7 +179,7 @@ func playNotificationSound(soundName: str, dryRun: bool) -> bool {
     if curOs == "macos" {
         snd = sanitizeMacSoundName(soundName)
         if !file.exists("/System/Library/Sounds/" + snd + ".aiff") && !file.exists("/System/Library/Sounds/Glass.aiff") {
-            return process.exec("osascript -e 'beep' >/dev/null 2>&1 &") == 0
+            return process.run(["osascript", "-e", "beep"]).code() == 0
         }
     }
     if curOs == "linux" {

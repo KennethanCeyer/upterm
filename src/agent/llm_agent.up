@@ -188,9 +188,7 @@ class LocalLlmAgent {
             this.consentStatus = AgentConsentStatus.Ready
             return true
         }
-        cmd = "ollama list 2>/dev/null"
-        if platformCurrentOs() == "windows" { cmd = "ollama list 2>nul" }
-        out = process.capture(cmd)
+        out = process.run(["ollama", "list"]).stdout()
         wire = stripProviderPrefix(this.selectedModelId)
         if out != "" && out.contains(wire) {
             this.consentStatus = AgentConsentStatus.Ready
@@ -230,11 +228,7 @@ class LocalLlmAgent {
         this.consentStatus = AgentConsentStatus.Installing
         if !dryRun {
             wire = stripProviderPrefix(this.selectedModelId)
-            pullCmd = "ollama pull " + wire + " >/dev/null 2>&1"
-            if platformCurrentOs() == "windows" {
-                pullCmd = "ollama pull " + wire + " >nul 2>&1"
-            }
-            rc = process.exec(pullCmd)
+            rc = process.run(["ollama", "pull", wire]).code()
             if rc != 0 {
                 this.consentStatus = AgentConsentStatus.NotInstalled
                 msg = "Ollama is not installed or model pull failed. Install Ollama and retry."

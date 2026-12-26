@@ -651,7 +651,10 @@ class UptermPaneModule {
                 return UptermModuleResponse(false, mid, command, "", "blocked by upterm safety guardrail (" + dec.riskLevel + "): " + dec.reason, max(1, time.nowUs() - t0))
             }
             tab = this.ensureDefaultTab()
-            out = process.capture(cmd + " 2>&1").trimEnd()
+            shellArgv = ["sh", "-c", cmd]
+            if os.platform() == "windows" { shellArgv = ["cmd", "/c", cmd] }
+            pr = process.run(shellArgv)
+            out = (pr.stdout() + pr.stderr()).trimEnd()
             tab.session.vt.feed("$ " + cmd + "\r\n")
             if out != "" {
                 tab.session.vt.feed(out.replace("\n", "\r\n") + "\r\n")

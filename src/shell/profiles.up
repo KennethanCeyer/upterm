@@ -52,7 +52,7 @@ func shellDiscoverWslDistros() -> List<str> {
     if platformCurrentOs() == "windows" { return out }
     wslBin = shellFirstExisting(["/mnt/c/Windows/System32/wsl.exe", "C:/Windows/System32/wsl.exe"])
     if wslBin == "" { return out }
-    raw = process.capture("'" + wslBin + "' -l -q 2>/dev/null | tr -d '\\000\\r'")
+    raw = process.run([wslBin, "-l", "-q"]).stdout()
     if raw == "" { return out }
     lines = raw.split("\n")
     for i in range(len(lines)) {

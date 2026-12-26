@@ -240,11 +240,14 @@ class AgentHarness {
             if !file.exists(dirPath) {
                 return HarnessToolResult("list_files", target, false, true, 1, "", "directory not found: " + dirPath, max(0, time.nowMs() - t0))
             }
-            cmd = "ls -1A " + harnessShellEscapeSingle(dirPath) + " 2>/dev/null | head -n 60"
-            if platformCurrentOs() == "windows" {
-                cmd = "dir /b \"" + dirPath + "\" 2>nul"
+            entries = file.listDir(dirPath)
+            entries.sort()
+            capped = List<str>()
+            limit = min(60, len(entries))
+            for i in range(limit) {
+                capped.push(entries[i])
             }
-            listing = process.capture(cmd).trim()
+            listing = capped.join("\n").trim()
             this.auditLog.push("ALLOWED|list_files|" + dirPath)
             return HarnessToolResult("list_files", target, true, true, 0, harnessTruncate(listing, this.maxOutputBytes), "read-only", max(0, time.nowMs() - t0))
         }

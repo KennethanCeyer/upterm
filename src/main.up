@@ -190,7 +190,7 @@ func runUnfocusedChildWatcher(parentPid: int, enabled: bool, soundOn: bool, soun
     while !file.exists(stopFilePath) {
         time.sleepMs(500)
         if file.exists(stopFilePath) { break }
-        psOut = process.capture("ps -eo pid=,ppid=,comm= 2>/dev/null")
+        psOut = process.run(["ps", "-eo", "pid=,ppid=,comm="]).stdout()
         active = parsePsGrandchildren(psOut, parentPid)
         now = time.nowMs()
         doneEvs = tracker.update(active, now)

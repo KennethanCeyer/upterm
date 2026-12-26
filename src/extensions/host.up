@@ -326,11 +326,8 @@ globalThis.upterm = {
         runner = this.upSources[extId] + "\n\nfunc main() {\n    __extRes = " + callExpr + "\n    print(\"__UPTERM_UPX_RES__:\" + __extRes)\n}\n"
         file.writeAll(tmpPath, runner)
 
-        cmd = "'" + this.upxBin + "' run --sandbox --max-steps " + str(this.maxSteps) + " '" + tmpPath + "' 2>&1"
-        if platformCurrentOs() == "windows" {
-            cmd = "\"\"" + this.upxBin + "\" run --sandbox --max-steps " + str(this.maxSteps) + " \"" + tmpPath + "\" 2>&1\""
-        }
-        raw = process.capture(cmd)
+        pr = process.run([this.upxBin, "run", "--sandbox", "--max-steps", str(this.maxSteps), tmpPath])
+        raw = pr.stdout() + pr.stderr()
         try { file.remove(tmpPath) } catch { pass }
 
         marker = "__UPTERM_UPX_RES__:"
