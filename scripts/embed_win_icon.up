@@ -13,35 +13,28 @@ const LIB_KERNEL32 = "kernel32.dll"
 const LIB_SHELL32 = "shell32.dll"
 const LIB_USER32 = "user32.dll"
 
-@c.extern(lib = LIB_KERNEL32, sym = "CreateFileW")
-func wCreateFileW(name: Ptr, access: uint32, share: uint32, sec: Ptr, disp: uint32, flags: uint32, tmpl: Ptr) -> Ptr
-
-@c.extern(lib = LIB_KERNEL32, sym = "ReadFile")
-func wReadFile(h: Ptr, buf: Ptr, toRead: uint32, didRead: Ptr, ov: Ptr) -> int32
-
-@c.extern(lib = LIB_KERNEL32, sym = "WriteFile")
-func wWriteFile(h: Ptr, buf: Ptr, toWrite: uint32, didWrite: Ptr, ov: Ptr) -> int32
-
-@c.extern(lib = LIB_KERNEL32, sym = "GetFileSizeEx")
-func wGetFileSizeEx(h: Ptr, outSz: Ptr) -> int32
-
-@c.extern(lib = LIB_KERNEL32, sym = "SetFilePointerEx")
-func wSetFilePointerEx(h: Ptr, dist: int64, newPos: Ptr, method: uint32) -> int32
-
-@c.extern(lib = LIB_KERNEL32, sym = "CloseHandle")
-func wCloseHandle(h: Ptr) -> int32
-
-@c.extern(lib = LIB_KERNEL32, sym = "GetLastError")
-func wGetLastError() -> uint32
-
-@c.extern(lib = LIB_KERNEL32, sym = "BeginUpdateResourceW")
-func wBeginUpdateResourceW(fileName: Ptr, deleteExisting: int32) -> Ptr
-
-@c.extern(lib = LIB_KERNEL32, sym = "UpdateResourceW")
-func wUpdateResourceW(hUpdate: Ptr, resType: Ptr, resName: Ptr, lang: uint16, data: Ptr, cb: uint32) -> int32
-
-@c.extern(lib = LIB_KERNEL32, sym = "EndUpdateResourceW")
-func wEndUpdateResourceW(hUpdate: Ptr, discard: int32) -> int32
+@c.extern(lib = LIB_KERNEL32) {
+    @c.extern(sym = "CreateFileW")
+    func wCreateFileW(name: Ptr, access: uint32, share: uint32, sec: Ptr, disp: uint32, flags: uint32, tmpl: Ptr) -> Ptr
+    @c.extern(sym = "ReadFile")
+    func wReadFile(h: Ptr, buf: Ptr, toRead: uint32, didRead: Ptr, ov: Ptr) -> int32
+    @c.extern(sym = "WriteFile")
+    func wWriteFile(h: Ptr, buf: Ptr, toWrite: uint32, didWrite: Ptr, ov: Ptr) -> int32
+    @c.extern(sym = "GetFileSizeEx")
+    func wGetFileSizeEx(h: Ptr, outSz: Ptr) -> int32
+    @c.extern(sym = "SetFilePointerEx")
+    func wSetFilePointerEx(h: Ptr, dist: int64, newPos: Ptr, method: uint32) -> int32
+    @c.extern(sym = "CloseHandle")
+    func wCloseHandle(h: Ptr) -> int32
+    @c.extern(sym = "GetLastError")
+    func wGetLastError() -> uint32
+    @c.extern(sym = "BeginUpdateResourceW")
+    func wBeginUpdateResourceW(fileName: Ptr, deleteExisting: int32) -> Ptr
+    @c.extern(sym = "UpdateResourceW")
+    func wUpdateResourceW(hUpdate: Ptr, resType: Ptr, resName: Ptr, lang: uint16, data: Ptr, cb: uint32) -> int32
+    @c.extern(sym = "EndUpdateResourceW")
+    func wEndUpdateResourceW(hUpdate: Ptr, discard: int32) -> int32
+}
 
 @c.extern(lib = LIB_SHELL32, sym = "ExtractIconExW")
 func wExtractIconExW(filePath: Ptr, iconIndex: int32, phLarge: Ptr, phSmall: Ptr, nIcons: uint32) -> uint32

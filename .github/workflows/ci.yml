@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  UP_VERSION: "0.5.2"
+  UP_VERSION: "0.5.3"
 
 jobs:
   test-and-lint:
@@ -42,11 +42,11 @@ jobs:
           ref: main
           path: upkit
 
-      - name: Checkout up compiler frontend (v0.5.2)
+      - name: Checkout up compiler frontend (v0.5.3)
         uses: actions/checkout@v6
         with:
           repository: KennethanCeyer/up
-          ref: v0.5.2
+          ref: v0.5.3
           path: _up_core
 
       - name: Checkout upx sandbox runtime
@@ -63,7 +63,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-0 libcairo2 libjavascriptcoregtk-4.1-0 zsh clang
 
-      - name: Install standalone up v0.5.2 (Unix)
+      - name: Install standalone up v0.5.3 (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -73,7 +73,7 @@ jobs:
           "$HOME/.local/bin/up" version --verbose
           "$HOME/.local/bin/up" version | grep -q "up ${UP_VERSION}"
 
-      - name: Install standalone up v0.5.2 (Windows)
+      - name: Install standalone up v0.5.3 (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -263,11 +263,11 @@ jobs:
           ref: main
           path: upkit
 
-      - name: Checkout up compiler frontend (v0.5.2)
+      - name: Checkout up compiler frontend (v0.5.3)
         uses: actions/checkout@v6
         with:
           repository: KennethanCeyer/up
-          ref: v0.5.2
+          ref: v0.5.3
           path: _up_core
 
       - name: Checkout upx sandbox runtime
@@ -288,7 +288,7 @@ jobs:
         working-directory: upterm/website
         run: npm ci
 
-      - name: Install standalone up v0.5.2 and build native upx runtime
+      - name: Install standalone up v0.5.3 and build native upx runtime
         shell: bash
         run: |
           set -euo pipefail
@@ -302,7 +302,7 @@ jobs:
       - name: Install uptrans compiler
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.2/uptrans-linux-x86_64" \
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.3/uptrans-linux-x86_64" \
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"

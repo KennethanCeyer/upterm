@@ -1,11 +1,11 @@
 # upterm/src/vt/vt_unicode.up - UTF-8 decoding, UAX #11 East Asian Width, UAX #29 Grapheme Cluster segmentation, and terminal display column mapping
 
+import encoding
+import strings
+
 func utf8SeqLen(leadByte: int) -> int {
-    if leadByte < 128 { return 1 }
-    if leadByte >= 240 && leadByte <= 244 { return 4 }
-    if leadByte >= 224 && leadByte <= 239 { return 3 }
-    if leadByte >= 194 && leadByte <= 223 { return 2 }
-    return 1
+    if leadByte == 192 || leadByte == 193 || leadByte > 244 { return 1 }
+    return strings.utf8ByteLen(leadByte)
 }
 
 func utf8ValidSeqLen(s: str, pos: int, n: int) -> int {
@@ -52,15 +52,8 @@ func utf8DecodeCodepoint(s: str, pos: int, n: int) -> int {
     if pos < 0 || pos >= n { return 0 }
     b0 = s.byteAt(pos)
     if b0 < 128 { return b0 }
-    seq = utf8ValidSeqLen(s, pos, n)
-    if seq == 2 {
-        return ((b0 - 192) * 64) + (s.byteAt(pos + 1) - 128)
-    }
-    if seq == 3 {
-        return ((b0 - 224) * 4096) + ((s.byteAt(pos + 1) - 128) * 64) + (s.byteAt(pos + 2) - 128)
-    }
-    if seq == 4 {
-        return ((b0 - 240) * 262144) + ((s.byteAt(pos + 1) - 128) * 4096) + ((s.byteAt(pos + 2) - 128) * 64) + (s.byteAt(pos + 3) - 128)
+    if utf8ValidSeqLen(s, pos, n) > 0 {
+        return s.codePointAt(pos)
     }
     return 65533
 }
@@ -293,9 +286,25 @@ func graphemeClusters(s: str) -> List<str> {
     return out
 }
 
+func isSimpleDisplayWidthStr(s: str) -> bool {
+    n = len(s)
+    hasNonAscii = false
+    for i in range(n) {
+        b = s.byteAt(i)
+        if b >= 32 && b < 127 { continue }
+        if b < 128 { return false }
+        hasNonAscii = true
+        if (b >= 128 && b <= 191) || (b >= 229 && b <= 233) || (b >= 235 && b <= 236) { continue }
+        return false
+    }
+    if hasNonAscii { return encoding.utf8Valid(s) }
+    return true
+}
+
 func utf8DisplayWidth(s: str) -> int {
     n = len(s)
     if n == 0 { return 0 }
+    if isSimpleDisplayWidthStr(s) { return strings.displayWidth(s) }
     if isAsciiOnly(s) { return n }
     total = 0
     pos = 0
@@ -309,15 +318,7 @@ func utf8DisplayWidth(s: str) -> int {
 }
 
 func utf8CharCount(s: str) -> int {
-    n = len(s)
-    count = 0
-    i = 0
-    while i < n {
-        step = utf8SeqLen(s.byteAt(i))
-        i += step
-        count += 1
-    }
-    return count
+    return encoding.utf8Len(s)
 }
 
 func utf8ByteOffsetForChar(s: str, charIdx: int) -> int {
@@ -326,7 +327,7 @@ func utf8ByteOffsetForChar(s: str, charIdx: int) -> int {
     i = 0
     c = 0
     while i < n && c < charIdx {
-        i += utf8SeqLen(s.byteAt(i))
+        i = strings.utf8Next(s, i)
         c += 1
     }
     if i > n { return n }
@@ -336,6 +337,7 @@ func utf8ByteOffsetForChar(s: str, charIdx: int) -> int {
 func utf8ByteOffsetForCol(s: str, targetCol: int) -> int {
     if targetCol <= 0 { return 0 }
     n = len(s)
+    if isSimpleDisplayWidthStr(s) { return len(strings.truncateWidth(s, targetCol)) }
     if isAsciiOnly(s) {
         if targetCol >= n { return n }
         return targetCol
