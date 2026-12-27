@@ -1,5 +1,6 @@
 # upterm/src/rich/protocol.up - Clean Architecture Domain Layer for generalized rich output and interactive widget protocols (OSC 7770 / 7771 / 7772)
 
+import encoding
 import json
 
 ## OSC code for rich MIME output envelopes (up.plot, up.data, up.num, up.audio, up.image, up.ml, HTML, SVG).
@@ -40,7 +41,7 @@ const MIME_UP_WIDGET: str = "application/vnd.up.widget+json"
 ## @param s Raw text.
 ## @return HTML-escaped string.
 func richEscapeHtml(s: str) -> str {
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    return encoding.htmlEscape(s)
 }
 
 ## Domain entity representing a parsed rich output frame anchored to a terminal pane and line.

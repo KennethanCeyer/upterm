@@ -5,6 +5,7 @@
 #   embed_win_icon.exe --check <target.exe>
 
 import c
+import file
 import os
 
 # === Win32 API bindings ===
@@ -14,18 +15,6 @@ const LIB_SHELL32 = "shell32.dll"
 const LIB_USER32 = "user32.dll"
 
 @c.extern(lib = LIB_KERNEL32) {
-    @c.extern(sym = "CreateFileW")
-    func wCreateFileW(name: Ptr, access: uint32, share: uint32, sec: Ptr, disp: uint32, flags: uint32, tmpl: Ptr) -> Ptr
-    @c.extern(sym = "ReadFile")
-    func wReadFile(h: Ptr, buf: Ptr, toRead: uint32, didRead: Ptr, ov: Ptr) -> int32
-    @c.extern(sym = "WriteFile")
-    func wWriteFile(h: Ptr, buf: Ptr, toWrite: uint32, didWrite: Ptr, ov: Ptr) -> int32
-    @c.extern(sym = "GetFileSizeEx")
-    func wGetFileSizeEx(h: Ptr, outSz: Ptr) -> int32
-    @c.extern(sym = "SetFilePointerEx")
-    func wSetFilePointerEx(h: Ptr, dist: int64, newPos: Ptr, method: uint32) -> int32
-    @c.extern(sym = "CloseHandle")
-    func wCloseHandle(h: Ptr) -> int32
     @c.extern(sym = "GetLastError")
     func wGetLastError() -> uint32
     @c.extern(sym = "BeginUpdateResourceW")
@@ -70,97 +59,35 @@ func writeU32Le(p: Ptr, off: int, val: int) -> nil {
     p.writeU8(off + 3, (val >> 24) & 255)
 }
 
-# === Win32 File Helpers ===
+# === Native File Helpers ===
 
-func readEntireFileWin(filePath: str, outSizeBox: Ptr) -> Ptr {
+func readEntireFileToPtr(filePath: str, outSizeBox: Ptr) -> Ptr {
     outSizeBox.writeI64(0, -1)
-    wp = c.utf16(filePath)
-    # GENERIC_READ = 0x80000000 (2147483648), FILE_SHARE_READ|WRITE = 3, OPEN_EXISTING = 3, FILE_ATTRIBUTE_NORMAL = 128
-    h = wCreateFileW(wp.ptr(), 2147483648, 3, c.null(), 3, 128, c.null())
-    if h.isNull() || h.addr() == -1 { return c.null() }
-    szBox = c.alloc(8)
-    if wGetFileSizeEx(h, szBox.ptr()) == 0 {
-        wCloseHandle(h)
-        return c.null()
-    }
-    fsz = szBox.readI64(0)
-    if fsz <= 0 || fsz > 67108864 {
-        wCloseHandle(h)
-        return c.null()
-    }
+    if !file.exists(filePath) { return c.null() }
+    bs = file.readBytes(filePath)
+    fsz = bs.len()
+    if fsz <= 0 || fsz > 67108864 { return c.null() }
     raw = c.calloc(1, fsz)
-    if raw.isNull() {
-        wCloseHandle(h)
-        return c.null()
-    }
-    rdBox = c.alloc(8)
-    total = 0
-    while total < fsz {
-        rdBox.writeU32(0, 0)
-        rem = fsz - total
-        if wReadFile(h, raw.offset(total), rem, rdBox.ptr(), c.null()) == 0 {
-            wCloseHandle(h)
-            c.free(raw)
-            return c.null()
-        }
-        got = rdBox.readU32(0)
-        if got <= 0 { break }
-        total += got
-    }
-    wCloseHandle(h)
-    if total != fsz {
-        c.free(raw)
-        return c.null()
+    if raw.isNull() { return c.null() }
+    for i in range(fsz) {
+        raw.writeU8(i, bs[i])
     }
     outSizeBox.writeI64(0, fsz)
     return raw
 }
 
 func patchPeGuiSubsystem(exePath: str) -> bool {
-    wp = c.utf16(exePath)
-    # GENERIC_READ | GENERIC_WRITE = 0xC0000000 (3221225472)
-    h = wCreateFileW(wp.ptr(), 3221225472, 3, c.null(), 3, 128, c.null())
-    if h.isNull() || h.addr() == -1 { return false }
-
-    dos = c.alloc(64)
-    rdBox = c.alloc(8)
-    if wReadFile(h, dos.ptr(), 64, rdBox.ptr(), c.null()) == 0 || rdBox.readU32(0) != 64 {
-        wCloseHandle(h)
-        return false
-    }
-    if dos.readU8(0) != 77 || dos.readU8(1) != 90 {
-        wCloseHandle(h)
-        return false
-    }
-    peOff = readU32Le(dos.ptr(), 60)
-
-    if wSetFilePointerEx(h, peOff, c.null(), 0) == 0 {
-        wCloseHandle(h)
-        return false
-    }
-    sig = c.alloc(4)
-    rdBox.writeU32(0, 0)
-    if wReadFile(h, sig.ptr(), 4, rdBox.ptr(), c.null()) == 0 || rdBox.readU32(0) != 4 {
-        wCloseHandle(h)
-        return false
-    }
-    if sig.readU8(0) != 80 || sig.readU8(1) != 69 || sig.readU8(2) != 0 || sig.readU8(3) != 0 {
-        wCloseHandle(h)
-        return false
-    }
-
+    if !file.exists(exePath) { return false }
+    bs = file.readBytes(exePath)
+    n = bs.len()
+    if n < 64 || bs[0] != 77 || bs[1] != 90 { return false }
+    peOff = bs.readU32Le(60)
+    if peOff < 0 || peOff + 24 + 70 > n { return false }
+    if bs[peOff] != 80 || bs[peOff + 1] != 69 || bs[peOff + 2] != 0 || bs[peOff + 3] != 0 { return false }
     # Optional header starts at peOff + 24; Subsystem (WORD) is at optional header offset 68.
     subOff = peOff + 24 + 68
-    if wSetFilePointerEx(h, subOff, c.null(), 0) == 0 {
-        wCloseHandle(h)
-        return false
-    }
-    subBuf = c.alloc(2)
-    writeU16Le(subBuf.ptr(), 0, 2) # IMAGE_SUBSYSTEM_WINDOWS_GUI
-    wrBox = c.alloc(8)
-    ok = wWriteFile(h, subBuf.ptr(), 2, wrBox.ptr(), c.null()) != 0 && wrBox.readU32(0) == 2
-    wCloseHandle(h)
-    return ok
+    bs.writeU16Le(subOff, 2) # IMAGE_SUBSYSTEM_WINDOWS_GUI
+    return file.writeBytes(exePath, bs) == n
 }
 
 func checkEmbeddedIcons(exePath: str) -> int {
@@ -202,7 +129,7 @@ func main() {
     if len(args) == 4 { manifestPath = args[3] }
 
     icoSizeBox = c.alloc(8)
-    buf = readEntireFileWin(icoPath, icoSizeBox.ptr())
+    buf = readEntireFileToPtr(icoPath, icoSizeBox.ptr())
     if buf.isNull() {
         print("cannot open ico: " + icoPath)
         os.exit(3)
@@ -294,7 +221,7 @@ func main() {
     embeddedManifest = false
     if manifestPath != "" {
         mSizeBox = c.alloc(8)
-        mbuf = readEntireFileWin(manifestPath, mSizeBox.ptr())
+        mbuf = readEntireFileToPtr(manifestPath, mSizeBox.ptr())
         if !mbuf.isNull() {
             msz = mSizeBox.readI64(0)
             if msz > 0 && msz < 65536 {

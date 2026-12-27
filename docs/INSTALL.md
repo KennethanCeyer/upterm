@@ -225,13 +225,13 @@ To uninstall cleanly:
 
 ---
 
-## 4. Building from Source (Standalone `up v0.5.4`)
+## 4. Building from Source (Standalone `up v0.5.7`)
 
-`upterm` pins `[toolchain] up = "0.5.4"` in [`upkg.toml`](../upkg.toml). Because standalone `up v0.5.4` embeds in-process LLVM 18 and LLD 18, building native `-O3` binaries on Linux, macOS, and Windows requires no external Zig or C compiler:
+`upterm` pins `[toolchain] up = "0.5.7"` in [`upkg.toml`](../upkg.toml). Because standalone `up v0.5.7` embeds in-process LLVM 18 and LLD 18, building native `-O3` binaries on Linux, macOS, and Windows requires no external Zig or C compiler:
 
 ```bash
-# 1. Install standalone up v0.5.4 (macOS / Linux)
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.4/install.sh | UP_VERSION=v0.5.4 sh
+# 1. Install standalone up v0.5.7 (macOS / Linux)
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.7/install.sh | UP_VERSION=v0.5.7 sh
 up version --verbose
 
 # 2. Clone upkit + upterm side by side and build native -O3 binary
@@ -249,8 +249,8 @@ UP_LEAK_STRICT=1 bash scripts/check_leaks.sh src/main.up tests/*_test.up
 On Windows PowerShell:
 
 ```powershell
-$env:UP_VERSION = "v0.5.4"
-irm https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.4/install.ps1 | iex
+$env:UP_VERSION = "v0.5.7"
+irm https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.7/install.ps1 | iex
 up version --verbose
 up build -O3 --no-cache -o upterm.exe src/main.up
 ```

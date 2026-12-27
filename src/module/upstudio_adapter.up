@@ -1,5 +1,6 @@
 # upterm/src/module/upstudio_adapter.up - Zero-overhead ModuleBus adapter mounting upterm PTY, VT100, multi-shell tabs, and inline media into upstudio (builtin.upterm-pane)
 
+import encoding
 import os
 import file
 import time
@@ -163,7 +164,7 @@ class DockShellTab {
 }
 
 func adapterEscapeHtml(raw: str) -> str {
-    return raw.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    return encoding.htmlEscape(raw)
 }
 
 func adapterParseSize(spec: str) -> List<int> {

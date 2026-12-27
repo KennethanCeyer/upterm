@@ -162,20 +162,56 @@ func isProcessWindowFocused(targetPid: int) -> bool {
     return true
 }
 
+func buildDesktopNotifyArgv(targetOs: str, title: str, subtitle: str, body: str) -> List<str> {
+    if targetOs == "macos" {
+        t = escapeAppleScriptString(title)
+        sub = escapeAppleScriptString(subtitle)
+        b = escapeAppleScriptString(body)
+        script = "display notification \"" + b + "\" with title \"" + t + "\""
+        if sub != "" { script = script + " subtitle \"" + sub + "\"" }
+        return ["osascript", "-e", script]
+    }
+    if targetOs == "windows" {
+        psTitle = title.replace("'", "''")
+        psBody = (subtitle + " " + body).trim().replace("'", "''")
+        ps = "Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(4000, '" + psTitle + "', '" + psBody + "', [System.Windows.Forms.ToolTipIcon]::Info)"
+        return ["powershell", "-NoProfile", "-Command", ps]
+    }
+    fullBody = body
+    if subtitle != "" { fullBody = subtitle + " — " + body }
+    return ["notify-send", "-a", "upterm", title, fullBody]
+}
+
+func buildNotificationSoundArgv(targetOs: str, soundName: str) -> List<str> {
+    if targetOs == "macos" {
+        snd = sanitizeMacSoundName(soundName)
+        aiff = "/System/Library/Sounds/" + snd + ".aiff"
+        if !file.exists(aiff) && file.exists("/System/Library/Sounds/Glass.aiff") { aiff = "/System/Library/Sounds/Glass.aiff" }
+        return ["afplay", aiff]
+    }
+    if targetOs == "windows" {
+        return ["powershell", "-NoProfile", "-Command", "[System.Media.SystemSounds]::Asterisk.Play()"]
+    }
+    if file.exists("/usr/share/sounds/freedesktop/stereo/complete.oga") {
+        return ["paplay", "/usr/share/sounds/freedesktop/stereo/complete.oga"]
+    }
+    return ["canberra-gtk-play", "-i", "complete"]
+}
+
 func sendOsDesktopNotification(title: str, subtitle: str, body: str, dryRun: bool) -> bool {
     curOs = platformCurrentOs()
-    cmd = buildDesktopNotifyCommand(curOs, title, subtitle, body)
-    if dryRun { return cmd != "" }
+    argv = buildDesktopNotifyArgv(curOs, title, subtitle, body)
+    if dryRun { return len(argv) > 0 }
     if curOs == "linux" && os.lookPath("notify-send") == "" {
         return false
     }
-    return process.exec(cmd) == 0
+    return process.run(argv).code() == 0
 }
 
 func playNotificationSound(soundName: str, dryRun: bool) -> bool {
     curOs = platformCurrentOs()
-    cmd = buildNotificationSoundCommand(curOs, soundName)
-    if dryRun { return cmd != "" }
+    argv = buildNotificationSoundArgv(curOs, soundName)
+    if dryRun { return len(argv) > 0 }
     if curOs == "macos" {
         snd = sanitizeMacSoundName(soundName)
         if !file.exists("/System/Library/Sounds/" + snd + ".aiff") && !file.exists("/System/Library/Sounds/Glass.aiff") {
@@ -187,7 +223,7 @@ func playNotificationSound(soundName: str, dryRun: bool) -> bool {
             return true
         }
     }
-    return process.exec(cmd) == 0
+    return process.run(argv).code() == 0
 }
 
 class NotificationDispatcher {

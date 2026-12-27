@@ -165,6 +165,31 @@ func buildUpdatePopupCommand(targetOs: str, msgBody: str) -> str {
     return "zenity --question --title='upterm Update Available' --text='" + msgBody.replace("'", "") + "' --ok-label='Update Now' --cancel-label='Later' 2>/dev/null"
 }
 
+func buildOpenUrlArgv(targetOs: str, url: str) -> List<str> {
+    u = url.trim()
+    if u == "" || (!u.startsWith("https://") && !u.startsWith("http://")) { return List<str>() }
+    if targetOs == "macos" {
+        return ["open", u]
+    }
+    if targetOs == "windows" {
+        return ["cmd", "/c", "start", "", u.replace("\"", "")]
+    }
+    return ["xdg-open", u]
+}
+
+func buildUpdatePopupArgv(targetOs: str, msgBody: str) -> List<str> {
+    if targetOs == "macos" {
+        script = "button returned of (display dialog \"" + escapeAppleScriptText(msgBody) + "\" with title \"upterm Update Available\" buttons {\"Skip Version\", \"Later\", \"Update Now\"} default button \"Update Now\" giving up after 60)"
+        return ["osascript", "-e", script]
+    }
+    if targetOs == "windows" {
+        psBody = msgBody.replace("'", "''").replace("\n", "`n")
+        ps = "Add-Type -AssemblyName PresentationFramework; $r = [System.Windows.MessageBox]::Show('" + psBody + "', 'upterm Update Available', 'YesNo', 'Information'); Write-Output $r"
+        return ["powershell", "-NoProfile", "-Command", ps]
+    }
+    return ["zenity", "--question", "--title=upterm Update Available", "--text=" + msgBody, "--ok-label=Update Now", "--cancel-label=Later"]
+}
+
 func parseReleaseJson(rawBody: str, currentVersion: str, skippedVersion: str, defaultReleaseUrl: str) -> UpdateInfo {
     info = UpdateInfo(currentVersion)
     info.checked = true
@@ -254,10 +279,10 @@ class UpdateChecker {
     }
 
     func openReleaseUrl(url: str) -> bool {
-        cmd = buildOpenUrlCommand(platformCurrentOs(), url)
-        if cmd == "" { return false }
+        argv = buildOpenUrlArgv(platformCurrentOs(), url)
+        if len(argv) == 0 { return false }
         if this.dryRunPopup { return true }
-        return process.exec(cmd) == 0
+        return process.run(argv).code() == 0
     }
 
     func presentNativeUpdatePopup(info: UpdateInfo) -> str {
@@ -266,19 +291,19 @@ class UpdateChecker {
         msgBody = "A new version of upterm is available: v" + info.latestVersion + " (current: v" + info.currentVersion + ")."
         if notes != "" { msgBody = msgBody + "\n\n" + notes }
         curOs = platformCurrentOs()
-        cmd = buildUpdatePopupCommand(curOs, msgBody)
+        argv = buildUpdatePopupArgv(curOs, msgBody)
         if this.dryRunPopup { return "shown-dry-run" }
         if curOs == "linux" {
             if (os.env("DISPLAY") == "" && os.env("WAYLAND_DISPLAY") == "") || os.lookPath("zenity") == "" {
                 return "unavailable"
             }
-            if process.exec(cmd) == 0 {
+            if process.run(argv).code() == 0 {
                 this.openReleaseUrl(info.releaseUrl)
                 return "update"
             }
             return "later"
         }
-        out = process.capture(cmd).trim()
+        out = process.run(argv).stdout().trim()
         if out == "Update Now" || out == "Yes" {
             this.openReleaseUrl(info.releaseUrl)
             return "update"

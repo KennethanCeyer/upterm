@@ -11,8 +11,8 @@ import ThemeRegistry from upkit.theme.tokens
 import AgentProviderKind, ProviderEndpointConfig, agentAllModels, defaultModelForProvider, resolveProviderForModel, stripProviderPrefix, isRecognizedModelId, parseHttpUrl, decodeChunkedBody, extractJsonObject, httpRequestNative, httpSendRequest, listLiveOllamaModels, invokeModelCompletion, buildOllamaChatBody, buildOllamaGenerateBody, parseOllamaResponseText, buildOpenAiChatBody, parseOpenAiResponseText, buildAnthropicMessagesBody, parseAnthropicResponseText, buildGeminiGenerateBody, parseGeminiResponseText from src.agent.providers
 import AgentHarness, harnessIsSensitivePath, harnessTruncate, parseModelToolAction, verifyAgentHarnessSelfCheck from src.agent.harness
 import LocalLlmAgent, AgentConsentStatus from src.agent.llm_agent
-import uptermCurrentVersion, compareSemver, parseReleaseJson, pickPlatformAssetUrlForOs, buildOpenUrlCommand, buildUpdatePopupCommand, UpdateChecker, UpdateInfo from src.app.updater
-import TaskCompletionEvent, NotificationDispatcher, ChildProcessCompletionTracker, parsePsGrandchildren, parseLsappinfoPid, sanitizeMacSoundName, escapeAppleScriptString, formatDurationHuman, buildFocusQueryCommand, buildDesktopNotifyCommand, buildNotificationSoundCommand, isProcessWindowFocused from src.app.notifier
+import uptermCurrentVersion, compareSemver, parseReleaseJson, pickPlatformAssetUrlForOs, buildOpenUrlCommand, buildOpenUrlArgv, buildUpdatePopupCommand, buildUpdatePopupArgv, UpdateChecker, UpdateInfo from src.app.updater
+import TaskCompletionEvent, NotificationDispatcher, ChildProcessCompletionTracker, parsePsGrandchildren, parseLsappinfoPid, sanitizeMacSoundName, escapeAppleScriptString, formatDurationHuman, buildFocusQueryCommand, buildDesktopNotifyCommand, buildDesktopNotifyArgv, buildNotificationSoundCommand, buildNotificationSoundArgv, isProcessWindowFocused from src.app.notifier
 import ShellProfile from src.shell.profiles
 import TerminalSession from src.pty.session
 import UptermSettings from src.config.settings
@@ -547,10 +547,17 @@ test "deep coverage: cross-OS command builders, native HTTP transport, fallback/
     assertTrue(buildOpenUrlCommand("linux", "https://example.com").startsWith("xdg-open "))
     assertTrue(buildOpenUrlCommand("windows", "https://example.com").startsWith("cmd /c start"))
     assertEq(buildOpenUrlCommand("macos", "javascript:alert(1)"), "")
+    assertEq(buildOpenUrlArgv("macos", "https://example.com")[0], "open")
+    assertEq(buildOpenUrlArgv("linux", "https://example.com")[0], "xdg-open")
+    assertEq(buildOpenUrlArgv("windows", "https://example.com")[0], "cmd")
+    assertEq(len(buildOpenUrlArgv("macos", "javascript:alert(1)")), 0)
 
     assertTrue(buildUpdatePopupCommand("macos", "v0.2.0").contains("osascript"))
     assertTrue(buildUpdatePopupCommand("linux", "v0.2.0").contains("zenity"))
     assertTrue(buildUpdatePopupCommand("windows", "v0.2.0").contains("MessageBox"))
+    assertEq(buildUpdatePopupArgv("macos", "v0.2.0")[0], "osascript")
+    assertEq(buildUpdatePopupArgv("linux", "v0.2.0")[0], "zenity")
+    assertEq(buildUpdatePopupArgv("windows", "v0.2.0")[0], "powershell")
 
     # Release JSON edge/error paths
     uBadJson = parseReleaseJson("{bad", "0.1.0", "", "")
@@ -576,9 +583,15 @@ test "deep coverage: cross-OS command builders, native HTTP transport, fallback/
     assertTrue(buildDesktopNotifyCommand("macos", "T", "S", "B").contains("display notification"))
     assertTrue(buildDesktopNotifyCommand("linux", "T", "S", "B").contains("notify-send"))
     assertTrue(buildDesktopNotifyCommand("windows", "T", "S", "B").contains("ShowBalloonTip"))
+    assertEq(buildDesktopNotifyArgv("macos", "T", "S", "B")[0], "osascript")
+    assertEq(buildDesktopNotifyArgv("linux", "T", "S", "B")[0], "notify-send")
+    assertEq(buildDesktopNotifyArgv("windows", "T", "S", "B")[0], "powershell")
     assertTrue(buildNotificationSoundCommand("macos", "Glass").contains("afplay"))
     assertTrue(buildNotificationSoundCommand("linux", "Glass").contains("complete"))
     assertTrue(buildNotificationSoundCommand("windows", "Glass").contains("SystemSounds"))
+    assertEq(buildNotificationSoundArgv("macos", "Glass")[0], "afplay")
+    assertTrue(len(buildNotificationSoundArgv("linux", "Glass")) >= 2)
+    assertEq(buildNotificationSoundArgv("windows", "Glass")[0], "powershell")
     assertFalse(isProcessWindowFocused(0))
     assertTrue(isProcessWindowFocused(os.pid()) || !isProcessWindowFocused(os.pid()))
 
