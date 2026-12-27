@@ -225,13 +225,13 @@ To uninstall cleanly:
 
 ---
 
-## 4. Building from Source (Standalone `up v0.5.8`)
+## 4. Building from Source (Standalone `up v0.5.10`)
 
-`upterm` pins `[toolchain] up = "0.5.8"` in [`upkg.toml`](../upkg.toml). Because standalone `up v0.5.8` embeds in-process LLVM 18 and LLD 18, building native `-O3` binaries on Linux, macOS, and Windows requires no external Zig or C compiler:
+`upterm` pins `[toolchain] up = "0.5.10"` in [`upkg.toml`](../upkg.toml). Because standalone `up v0.5.10` embeds in-process LLVM 18 and LLD 18, building native `-O3` binaries on Linux, macOS, and Windows requires no external Zig or C compiler:
 
 ```bash
-# 1. Install standalone up v0.5.8 (macOS / Linux)
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.8/install.sh | UP_VERSION=v0.5.8 sh
+# 1. Install standalone up v0.5.10 (macOS / Linux)
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.10/install.sh | UP_VERSION=v0.5.10 sh
 up version --verbose
 
 # 2. Clone upkit + upterm side by side and build native -O3 binary
@@ -250,7 +250,7 @@ On Windows PowerShell:
 
 ```powershell
 $env:UP_VERSION = "v0.5.8"
-irm https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.8/install.ps1 | iex
+irm https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.10/install.ps1 | iex
 up version --verbose
 up build -O3 --no-cache -o upterm.exe src/main.up
 ```

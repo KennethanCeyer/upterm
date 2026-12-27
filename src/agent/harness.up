@@ -213,7 +213,7 @@ class AgentHarness {
             combined = pr.stdout()
             if pr.stderr() != "" {
                 if combined != "" && !combined.endsWith("\n") { combined = combined + "\n" }
-                combined = combined + pr.stderr()
+                combined += pr.stderr()
             }
             cleanOut = combined.trim()
             trunc = harnessTruncate(cleanOut, this.maxOutputBytes)

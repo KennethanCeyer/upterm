@@ -634,7 +634,7 @@ func vtFindRegexHitsOnLine(lineIdx: int, ln: str, re: Regex, caseSensitive: bool
         mLen = len(matched)
         if mLen <= 0 { pos = pos + rel + 1; continue }
         hits.push(SearchHit(lineIdx, pos + rel, mLen))
-        pos = pos + rel + mLen
+        pos += rel + mLen
     }
 }
 

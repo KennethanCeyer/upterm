@@ -81,10 +81,10 @@ class CalcParser {
             op = this.peek()
             if op == "+" {
                 this.pos += 1
-                v = v + this.parseTerm()
+                v += this.parseTerm()
             } else if op == "-" {
                 this.pos += 1
-                v = v - this.parseTerm()
+                v -= this.parseTerm()
             } else {
                 break
             }

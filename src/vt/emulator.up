@@ -283,7 +283,7 @@ class VtEmulator {
         if nSpans > 0 {
             last = this.hyperlinkSpans[nSpans - 1]
             if last.isExplicit && last.lineIdx == absSeq && last.url == this.activeHyperlink && last.endCol == startCol {
-                last.text = last.text + run
+                last.text += run
                 last.endCol = endCol
                 return
             }
