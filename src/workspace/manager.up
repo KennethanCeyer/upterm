@@ -1,5 +1,6 @@
 # upterm/src/workspace/manager.up - Multi-tab and recursive split-view workspace manager
 
+import math
 import Rect, SplitAxis, SplitNode, ComputedBox, splitMakeBranch, layoutComputeSplit from upkit.core.layout
 
 class WorkspacePane {
@@ -236,7 +237,7 @@ func splitRemoveLeaf(node: SplitNode, targetPaneId: str) -> SplitNode? {
 }
 
 func splitUpdateRatio(node: SplitNode, branchId: str, newRatio: float) -> bool {
-    if node.isLeaf || branchId == "" || newRatio != newRatio { return false }
+    if node.isLeaf || branchId == "" || math.isNaN(newRatio) { return false }
     if node.id == branchId {
         node.ratio = clamp(newRatio, 0.1, 0.9)
         return true

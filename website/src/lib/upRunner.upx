@@ -254,7 +254,7 @@ func transformCodeSegments(line, fn) {
 
 func stripGenericCallsRaw(seg) {
     let cur = seg
-    const re = new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)<([A-Za-z0-9_,\\s\\?\\.\\[\\]]+)>\\s*\\(", "g")
+    const re = /\b([A-Za-z_][A-Za-z0-9_]*)<([A-Za-z0-9_,\s?\.\[\]]+)>\s*\(/g
     for (let pass = 0; pass < 6; pass += 1) {
         const next = cur.replace(re, "$1(")
         if next === cur { break }
@@ -265,16 +265,16 @@ func stripGenericCallsRaw(seg) {
 
 func isWordBoundaryChar(ch) {
     if !ch { return true }
-    return !new RegExp("[A-Za-z0-9_]").test(ch)
+    return !/[A-Za-z0-9_]/.test(ch)
 }
 
 func isIdentChar(ch) {
     if !ch { return false }
-    return new RegExp("[A-Za-z0-9_.]").test(ch)
+    return /[A-Za-z0-9_.]/.test(ch)
 }
 
 func replaceCastOps(line) {
-    if new RegExp("^\\s*import\\b").test(line) { return line }
+    if /^\s*import\b/.test(line) { return line }
     let cur = line
     let guard = 0
     while guard < 16 {
@@ -346,7 +346,7 @@ func replaceCastOps(line) {
             const rc = cur[rEnd]
             if rc === "<" { angleDepth += 1; rEnd += 1; continue }
             if rc === ">" && angleDepth > 0 { angleDepth = angleDepth - 1; rEnd += 1; continue }
-            if angleDepth > 0 || new RegExp("[A-Za-z0-9_?]").test(rc) {
+            if angleDepth > 0 || /[A-Za-z0-9_?]/.test(rc) {
                 rEnd += 1
             } else {
                 break
@@ -360,7 +360,7 @@ func replaceCastOps(line) {
             cur = cur.slice(0, lStart) + "(" + lhs + ")" + cur.slice(rEnd)
             continue
         }
-        const baseType = rhs.replace(new RegExp("\\?$"), "")
+        const baseType = rhs.replace(/\?$/, "")
         const isBuiltinType = baseType === "int" || baseType === "float" || baseType === "str" || baseType === "bool" || baseType === "byte" || baseType === "nil" || baseType === "List" || baseType === "Map" || baseType === "Set" || baseType.indexOf("<") >= 0
         const ctorArg = isBuiltinType ? "null" : ("(typeof " + baseType + " === \"function\" ? " + baseType + " : null)")
         const helper = opKind === "try" ? "__upTryCast" : (opKind === "is" ? "__upIs" : "__upCast")
@@ -373,17 +373,17 @@ func replaceTrailingBlocks(seg) {
     let s = seg
     // `.reduce(init) { acc, x => body }` -> `.reduce((acc, x) => (body), init)`
     s = s.replace(
-        new RegExp("\\.reduce\\(([^)]+)\\)\\s*\\{\\s*([A-Za-z_][A-Za-z0-9_]*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)*)\\s*=>\\s*([^}]+)\\}", "g"),
+        /\.reduce\(([^)]+)\)\s*\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*=>\s*([^}]+)\}/g,
         ".reduce(($2) => ($3), $1)"
     )
     // `.method { p1, p2 => body }`
     s = s.replace(
-        new RegExp("\\.([A-Za-z_][A-Za-z0-9_]*)\\s*\\{\\s*([A-Za-z_][A-Za-z0-9_]*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)*)\\s*=>\\s*([^}]+)\\}", "g"),
+        /\.([A-Za-z_][A-Za-z0-9_]*)\s*\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*=>\s*([^}]+)\}/g,
         ".$1(($2) => ($3))"
     )
     // `.method { exprUsingIt }`
     s = s.replace(
-        new RegExp("\\.([A-Za-z_][A-Za-z0-9_]*)\\s*\\{\\s*([^}]+?)\\s*\\}", "g"),
+        /\.([A-Za-z_][A-Za-z0-9_]*)\s*\{\s*([^}]+?)\s*\}/g,
         ".$1((it) => ($2))"
     )
     return s
@@ -393,11 +393,11 @@ func rewriteSetAndTupleLiterals(line) {
     let s = line
     // Map literal with tuple keys: `{(1, 2): 10, (3, 4): 20}`
     s = s.replace(
-        new RegExp("\\{\\s*\\(([^)]+)\\)\\s*:\\s*([^,}]+)(?:\\s*,\\s*\\(([^)]+)\\)\\s*:\\s*([^,}]+))*\\s*\\}", "g"),
+        /\{\s*\(([^)]+)\)\s*:\s*([^,}]+)(?:\s*,\s*\(([^)]+)\)\s*:\s*([^,}]+))*\s*\}/g,
         (m) => {
             const inner = m.slice(1, m.length - 1)
             const pairs = []
-            const rePair = new RegExp("\\(([^)]+)\\)\\s*:\\s*([^,]+)", "g")
+            const rePair = /\(([^)]+)\)\s*:\s*([^,]+)/g
             let pm = rePair.exec(inner)
             while pm {
                 pairs.push("[__upTupleKey(" + pm[1] + "), " + pm[2].trim() + "]")
@@ -408,11 +408,11 @@ func rewriteSetAndTupleLiterals(line) {
     )
     // Set literal with tuples: `{(1, 2), (3, 4)}`
     s = s.replace(
-        new RegExp("\\{\\s*\\(([^)]+)\\)(?:\\s*,\\s*\\(([^)]+)\\))*\\s*\\}", "g"),
+        /\{\s*\(([^)]+)\)(?:\s*,\s*\(([^)]+)\))*\s*\}/g,
         (m) => {
             const inner = m.slice(1, m.length - 1)
             const elems = []
-            const reTup = new RegExp("\\(([^)]+)\\)", "g")
+            const reTup = /\(([^)]+)\)/g
             let tm = reTup.exec(inner)
             while tm {
                 elems.push("__upTupleKey(" + tm[1] + ")")
@@ -423,22 +423,22 @@ func rewriteSetAndTupleLiterals(line) {
     )
     // Set literal with numbers/strings: `{1, 2, 3}`
     s = s.replace(
-        new RegExp("\\{\\s*(-?[0-9]+(?:\\.[0-9]+)?(?:\\s*,\\s*-?[0-9]+(?:\\.[0-9]+)?)+)\\s*\\}", "g"),
+        /\{\s*(-?[0-9]+(?:\.[0-9]+)?(?:\s*,\s*-?[0-9]+(?:\.[0-9]+)?)+)\s*\}/g,
         "__upSet($1)"
     )
     // Tuple index: `grid[(1, 2)]` -> `grid[__upTupleKey(1, 2)]`
-    s = s.replace(new RegExp("\\[\\(([^)]+,[^)]+)\\)\\]", "g"), "[__upTupleKey($1)]")
+    s = s.replace(/\[\(([^)]+,[^)]+)\)\]/g, "[__upTupleKey($1)]")
     // Tuple inside `hash((...))`
-    s = s.replace(new RegExp("\\bhash\\(\\(([^)]+,[^)]+)\\)\\)", "g"), "hash([$1])")
+    s = s.replace(/\bhash\(\(([^)]+,[^)]+)\)\)/g, "hash([$1])")
     return s
 }
 
 func rewriteOptionalMethods(line) {
     let s = line
-    s = s.replace(new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)\\.isNil\\(\\)", "g"), "__upIsNil($1)")
-    s = s.replace(new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)\\.isSome\\(\\)", "g"), "__upIsSome($1)")
-    s = s.replace(new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)\\.unwrapOr\\(([^)]+)\\)", "g"), "__upUnwrapOr($1, $2)")
-    s = s.replace(new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)\\.expect\\(([^)]+)\\)", "g"), "__upExpect($1, $2)")
+    s = s.replace(/\b([A-Za-z_][A-Za-z0-9_]*)\.isNil\(\)/g, "__upIsNil($1)")
+    s = s.replace(/\b([A-Za-z_][A-Za-z0-9_]*)\.isSome\(\)/g, "__upIsSome($1)")
+    s = s.replace(/\b([A-Za-z_][A-Za-z0-9_]*)\.unwrapOr\(([^)]+)\)/g, "__upUnwrapOr($1, $2)")
+    s = s.replace(/\b([A-Za-z_][A-Za-z0-9_]*)\.expect\(([^)]+)\)/g, "__upExpect($1, $2)")
     return s
 }
 
@@ -446,20 +446,20 @@ func normalizeExpr(line, classNames) {
     const withCasts = rewriteOptionalMethods(replaceCastOps(rewriteSetAndTupleLiterals(line)))
     return transformCodeSegments(withCasts, (seg) => {
         let s = replaceTrailingBlocks(seg)
-        s = s.replace(new RegExp("\\bnil\\b", "g"), "null")
-        s = s.replace(new RegExp("\\?:", "g"), "??")
-        s = s.replace(new RegExp("\\btypeof\\s*\\(", "g"), "__upTypeof(")
-        s = s.replace(new RegExp("\\.sort\\(\\)", "g"), ".__upSort()")
-        s = s.replace(new RegExp("\\.len\\(\\)", "g"), ".length")
-        s = s.replace(new RegExp("\\.toUpper\\(\\)", "g"), ".toUpperCase()")
-        s = s.replace(new RegExp("\\.toLower\\(\\)", "g"), ".toLowerCase()")
-        s = s.replace(new RegExp("([0-9A-Za-z_\\)\\]]+)\\s*//\\s*([0-9A-Za-z_\\(]+)", "g"), "Math.trunc(($1) / ($2))")
-        s = s.replace(new RegExp("\\bup\\s+([A-Za-z_][A-Za-z0-9_]*\\s*\\([^\\n]*\\))", "g"), "__upFlow(() => ($1))")
-        s = s.replace(new RegExp("\\bside\\s+([A-Za-z_][A-Za-z0-9_]*\\s*\\([^\\n]*\\))", "g"), "__upSide($1)")
-        s = s.replace(new RegExp("\\bdown\\s+([A-Za-z_][A-Za-z0-9_]*)", "g"), "__upDown($1)")
-        s = s.replace(new RegExp("\\.reduce\\(([^,]+),\\s*(\\([^)]*\\)\\s*=>[^\\n)]+)\\)", "g"), ".reduce($2, $1)")
+        s = s.replace(/\bnil\b/g, "null")
+        s = s.replace(/\?:/g, "??")
+        s = s.replace(/\btypeof\s*\(/g, "__upTypeof(")
+        s = s.replace(/\.sort\(\)/g, ".__upSort()")
+        s = s.replace(/\.len\(\)/g, ".length")
+        s = s.replace(/\.toUpper\(\)/g, ".toUpperCase()")
+        s = s.replace(/\.toLower\(\)/g, ".toLowerCase()")
+        s = s.replace(/([0-9A-Za-z_\)\]]+)\s*\/\/\s*([0-9A-Za-z_\(]+)/g, "Math.trunc(($1) / ($2))")
+        s = s.replace(/\bup\s+([A-Za-z_][A-Za-z0-9_]*\s*\([^\n]*\))/g, "__upFlow(() => ($1))")
+        s = s.replace(/\bside\s+([A-Za-z_][A-Za-z0-9_]*\s*\([^\n]*\))/g, "__upSide($1)")
+        s = s.replace(/\bdown\s+([A-Za-z_][A-Za-z0-9_]*)/g, "__upDown($1)")
+        s = s.replace(/\.reduce\(([^,]+),\s*(\([^)]*\)\s*=>[^\n)]+)\)/g, ".reduce($2, $1)")
         s = stripGenericCallsRaw(s)
-        s = s.replace(new RegExp("\\bthrow\\s+(?!new\\s)([A-Z][A-Za-z0-9_]*)\\(", "g"), "throw new $1(")
+        s = s.replace(/\bthrow\s+(?!new\s)([A-Z][A-Za-z0-9_]*)\(/g, "throw new $1(")
         for (let c = 0; c < classNames.length; c += 1) {
             const cn = classNames[c]
             s = s.replace(new RegExp("(?<!new\\s|class\\s|\\.)\\b" + cn + "\\(", "g"), "new " + cn + "(")
@@ -469,7 +469,7 @@ func normalizeExpr(line, classNames) {
 }
 
 func convertUpQuery(expr) {
-    const re = new RegExp("from\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+in\\s+(.+?)\\s+(?:where\\s+(.+?)\\s+)?(?:orderby\\s+(.+?)(?:\\s+(asc|desc))?\\s+)?select\\s+(.+)$")
+    const re = /from\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+(.+?)\s+(?:where\s+(.+?)\s+)?(?:orderby\s+(.+?)(?:\s+(asc|desc))?\s+)?select\s+(.+)$/
     const m = re.exec(expr)
     if !m { return expr }
     const v = m[1]
@@ -576,7 +576,7 @@ export func transpileUpToJs(source) {
 
     // Pre-scan class names so Foo(...) compiles to new Foo(...)
     for (let i = 0; i < rawLines.length; i += 1) {
-        const cm = new RegExp("^\\s*class\\s+([A-Za-z_][A-Za-z0-9_]*)").exec(rawLines[i])
+        const cm = /^\s*class\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(rawLines[i])
         if cm {
             classNames.push(cm[1])
             classNameSet.add(cm[1])
@@ -627,7 +627,7 @@ export func transpileUpToJs(source) {
                 let expr = "(() => { const __m = " + matchVar + "; "
                 for (let a = 0; a < matchArms.length; a += 1) {
                     const arm = matchArms[a]
-                    const rangeM = new RegExp("^(-?[0-9]+)\\.\\.(-?[0-9]+)$").exec(arm.pat)
+                    const rangeM = /^(-?[0-9]+)\.\.(-?[0-9]+)$/.exec(arm.pat)
                     if arm.pat === "_" {
                         if matchIsExpr {
                             expr = expr + "return (" + arm.body + "); "
@@ -665,13 +665,13 @@ export func transpileUpToJs(source) {
         }
 
         // Skip top-level imports & type aliases in browser sandbox
-        if trimmed.startsWith("import ") || new RegExp("^type\\s+[A-Za-z_][A-Za-z0-9_]*\\s*=").test(trimmed) {
+        if trimmed.startsWith("import ") || /^type\s+[A-Za-z_][A-Za-z0-9_]*\s*=/.test(trimmed) {
             out.push("// " + trimmed)
             continue
         }
 
         // Interface declaration (single-line or multi-line)
-        const ifaceM = new RegExp("^interface\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?(?:\\s*:[^{]+)?\\s*\\{").exec(trimmed)
+        const ifaceM = /^interface\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?(?:\s*:[^{]+)?\s*\{/.exec(trimmed)
         if ifaceM {
             const delta = countBracesOutsideStrings(trimmed)
             if delta > 0 {
@@ -683,12 +683,12 @@ export func transpileUpToJs(source) {
         }
 
         // Enum declaration: single-line `enum Name { A, B, C }` or multi-line `enum Name {`
-        const enumSingle = new RegExp("^enum\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\{([^}]*)\\}$").exec(trimmed)
+        const enumSingle = /^enum\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([^}]*)\}$/.exec(trimmed)
         if enumSingle {
             out.push(buildEnumDecl(enumSingle[1], enumSingle[2].split(",")))
             continue
         }
-        const enumOpen = new RegExp("^enum\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\{$").exec(trimmed)
+        const enumOpen = /^enum\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{$/.exec(trimmed)
         if enumOpen {
             inEnum = true
             enumName = enumOpen[1]
@@ -697,7 +697,7 @@ export func transpileUpToJs(source) {
         }
 
         // Class declaration: supports `class Box<T> {`, `class Dog : Animal {`, `class X implements Y {`, `where ...`
-        const clsM = new RegExp("^class\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?(?:\\s*(?::|extends|implements)\\s*([^{]+?))?(?:\\s+where\\s+[^{]+)?\\s*\\{$").exec(trimmed)
+        const clsM = /^class\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?(?:\s*(?::|extends|implements)\s*([^{]+?))?(?:\s+where\s+[^{]+)?\s*\{$/.exec(trimmed)
         if clsM && !inClass {
             inClass = true
             className = clsM[1]
@@ -726,11 +726,11 @@ export func transpileUpToJs(source) {
                 continue
             }
             // Skip typed field declarations like `name: str` or `next: Node?`
-            if new RegExp("^[A-Za-z_][A-Za-z0-9_]*\\s*:\\s*[^=]+$").test(trimmed) {
+            if /^[A-Za-z_][A-Za-z0-9_]*\s*:\s*[^=]+$/.test(trimmed) {
                 continue
             }
             // Single-expression arrow method inside class: `func addr() -> str => ...`
-            const methArrow = new RegExp("^(?:override\\s+)?(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^=>{]+)?\\s*=>\\s*(.+)$").exec(trimmed)
+            const methArrow = /^(?:override\s+)?(?:async\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\(([^)]*)\)(?:\s*->\s*[^=>{]+)?\s*=>\s*(.+)$/.exec(trimmed)
             if methArrow {
                 const isAsync = trimmed.startsWith("async ") || trimmed.indexOf(" async ") >= 0
                 const mName = methArrow[1] === "init" ? "constructor" : methArrow[1]
@@ -740,7 +740,7 @@ export func transpileUpToJs(source) {
                 continue
             }
             // Single-line block method inside class: `func init(n: int) { this.n = n }`
-            const methSingle = new RegExp("^(?:override\\s+)?(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?\\s*\\{(.+)\\}$").exec(trimmed)
+            const methSingle = /^(?:override\s+)?(?:async\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\(([^)]*)\)(?:\s*->\s*[^{=>]+)?\s*\{(.+)\}$/.exec(trimmed)
             if methSingle {
                 const isAsync = trimmed.startsWith("async ") || trimmed.indexOf(" async ") >= 0
                 const mName = methSingle[1] === "init" ? "constructor" : methSingle[1]
@@ -751,7 +751,7 @@ export func transpileUpToJs(source) {
                 continue
             }
             // Multi-line block method inside class: `func name(args) -> Ret {`
-            const methM = new RegExp("^(?:override\\s+)?(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?(?:\\s+where\\s+[^{]+)?\\s*\\{$").exec(trimmed)
+            const methM = /^(?:override\s+)?(?:async\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\(([^)]*)\)(?:\s*->\s*[^{=>]+)?(?:\s+where\s+[^{]+)?\s*\{$/.exec(trimmed)
             if methM {
                 const isAsync = trimmed.startsWith("async ") || trimmed.indexOf(" async ") >= 0
                 const mName = methM[1] === "init" ? "constructor" : methM[1]
@@ -848,7 +848,7 @@ export func transpileUpToJs(source) {
                 out.push("}")
                 continue
             }
-            const sideYield = new RegExp("^down\\s+(.+)$").exec(trimmed)
+            const sideYield = /^down\s+(.+)$/.exec(trimmed)
             if sideYield {
                 out.push("yield (" + normalizeExpr(sideYield[1], classNames) + ");")
                 continue
@@ -856,7 +856,7 @@ export func transpileUpToJs(source) {
         }
 
         // Top-level test block: `test "label" {`
-        const testM = new RegExp("^test\\s+[\"']([^\"']+)[\"']\\s*\\{$").exec(trimmed)
+        const testM = /^test\s+["']([^"']+)["']\s*\{$/.exec(trimmed)
         if testM && !inClass {
             inTest = true
             testLabel = testM[1]
@@ -867,7 +867,7 @@ export func transpileUpToJs(source) {
         }
 
         // Receiver arrow method: `func int.cube() -> int => it * it * it`
-        const recvArrow = new RegExp("^func\\s+([A-Za-z_][A-Za-z0-9_]*)\\.([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^=>{]+)?\\s*=>\\s*(.+)$").exec(trimmed)
+        const recvArrow = /^func\s+([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\(([^)]*)\)(?:\s*->\s*[^=>{]+)?\s*=>\s*(.+)$/.exec(trimmed)
         if recvArrow && !inClass {
             const rTy = recvArrow[1]
             const rName = recvArrow[2]
@@ -884,7 +884,7 @@ export func transpileUpToJs(source) {
         }
 
         // Receiver block method: `func Type.name(args) -> Ret {`
-        const recvBlock = new RegExp("^func\\s+([A-Za-z_][A-Za-z0-9_]*)\\.([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?\\s*\\{$").exec(trimmed)
+        const recvBlock = /^func\s+([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\(([^)]*)\)(?:\s*->\s*[^{=>]+)?\s*\{$/.exec(trimmed)
         if recvBlock && !inClass {
             const rTy = recvBlock[1]
             const rName = recvBlock[2]
@@ -897,7 +897,7 @@ export func transpileUpToJs(source) {
         }
 
         // Single-line arrow func: `func id<T>(x: T) -> T => x`
-        const fnArrow = new RegExp("^(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^=>{]+)?(?:\\s+where\\s+[^=>]+)?\\s*=>\\s*(.+)$").exec(trimmed)
+        const fnArrow = /^(?:async\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\(([^)]*)\)(?:\s*->\s*[^=>{]+)?(?:\s+where\s+[^=>]+)?\s*=>\s*(.+)$/.exec(trimmed)
         if fnArrow && !inClass {
             const isAsync = trimmed.startsWith("async ")
             const body = normalizeExpr(fnArrow[3], classNames)
@@ -906,7 +906,7 @@ export func transpileUpToJs(source) {
         }
 
         // Single-line block func: `func add(a: int, b: int) -> int { return a + b }`
-        const fnSingle = new RegExp("^(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?(?:\\s+where\\s+[^{]+)?\\s*\\{(.+)\\}$").exec(trimmed)
+        const fnSingle = /^(?:async\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\(([^)]*)\)(?:\s*->\s*[^{=>]+)?(?:\s+where\s+[^{]+)?\s*\{(.+)\}$/.exec(trimmed)
         if fnSingle && !inClass {
             const isAsync = trimmed.startsWith("async ")
             const body = normalizeExpr(fnSingle[3].trim(), classNames)
@@ -915,7 +915,7 @@ export func transpileUpToJs(source) {
         }
 
         // Side coroutine function: `side func name<T>(args) -> Ret {`
-        const sideFnM = new RegExp("^side\\s+func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?\\s*\\{$").exec(trimmed)
+        const sideFnM = /^side\s+func\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\(([^)]*)\)(?:\s*->\s*[^{=>]+)?\s*\{$/.exec(trimmed)
         if sideFnM && !inClass {
             resetDeclaredVars(declaredVars, sideFnM[2])
             inSideFn = true
@@ -925,7 +925,7 @@ export func transpileUpToJs(source) {
         }
 
         // Standard function: `func name<T>(args) -> Ret [where ...] {`
-        const fnM = new RegExp("^(?:async\\s+)?func\\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\\s*\\(([^)]*)\\)(?:\\s*->\\s*[^{=>]+)?(?:\\s+where\\s+[^{]+)?\\s*\\{$").exec(trimmed)
+        const fnM = /^(?:async\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\(([^)]*)\)(?:\s*->\s*[^{=>]+)?(?:\s+where\s+[^{]+)?\s*\{$/.exec(trimmed)
         if fnM && !inClass {
             const isAsync = trimmed.startsWith("async ")
             resetDeclaredVars(declaredVars, fnM[2])
@@ -947,7 +947,7 @@ export func transpileUpToJs(source) {
         }
 
         // Single-line `out stmt` (must not match variable assignment `out = ...`)
-        const outSingle = new RegExp("^out\\s+(?!=)(.+)$").exec(trimmed)
+        const outSingle = /^out\s+(?!=)(.+)$/.exec(trimmed)
         if outSingle {
             const body = normalizeExpr(outSingle[1], classNames)
             out.push("__out.push(() => { " + body + "; });")
@@ -958,12 +958,12 @@ export func transpileUpToJs(source) {
         let norm = normalizeExpr(trimmed, classNames)
 
         // Match expression start: `return match x {`, `const v = match x {`, `v = match x {`
-        const mm = new RegExp("^(.*?\\b(?:return|=)\\s*)match\\s+(.+?)\\s*\\{$").exec(norm)
+        const mm = /^(.*?\b(?:return|=)\s*)match\s+(.+?)\s*\{$/.exec(norm)
         if mm {
             inMatch = true
             matchIsExpr = true
             let pref = mm[1]
-            const assignM = new RegExp("^(const\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?::\\s*[^=]+)?=\\s*$").exec(pref.trim())
+            const assignM = /^(const\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=]+)?=\s*$/.exec(pref.trim())
             if assignM {
                 const isConst = !!assignM[1]
                 const vName = assignM[2]
@@ -984,7 +984,7 @@ export func transpileUpToJs(source) {
         }
 
         // Statement-form match: `match x {`
-        const mmStmt = new RegExp("^match\\s+(.+?)\\s*\\{$").exec(norm)
+        const mmStmt = /^match\s+(.+?)\s*\{$/.exec(norm)
         if mmStmt {
             inMatch = true
             matchIsExpr = false
@@ -995,7 +995,7 @@ export func transpileUpToJs(source) {
         }
 
         // catch e { / } catch e { / } catch e: Error {
-        const catchM = new RegExp("^(\\}?\\s*)catch\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s*:\\s*[^{]+)?\\s*\\{(.*)$").exec(norm)
+        const catchM = /^(\}?\s*)catch\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*[^{]+)?\s*\{(.*)$/.exec(norm)
         if catchM {
             declaredVars.add(catchM[2])
             out.push(catchM[1] + "catch (" + catchM[2] + ") {" + catchM[3])
@@ -1003,39 +1003,39 @@ export func transpileUpToJs(source) {
         }
 
         // for i in range(...) { [inline body]
-        const forRange = new RegExp("^for\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+in\\s+range\\(([^)]+)\\)\\s*\\{(.*)$").exec(norm)
+        const forRange = /^for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+range\(([^)]+)\)\s*\{(.*)$/.exec(norm)
         if forRange {
             out.push("for (const " + forRange[1] + " of __upRange(" + forRange[2] + ")) { __upTick();" + forRange[3])
             continue
         }
 
         // for x in iter { [inline body]
-        const forIn = new RegExp("^for\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+in\\s+(.+?)\\s*\\{(.*)$").exec(norm)
+        const forIn = /^for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+(.+?)\s*\{(.*)$/.exec(norm)
         if forIn {
             out.push("for (const " + forIn[1] + " of (" + forIn[2] + ")) { __upTick();" + forIn[3])
             continue
         }
 
         // while cond { [inline body]
-        const whileM = new RegExp("^while\\s+(.+?)\\s*\\{(.*)$").exec(norm)
+        const whileM = /^while\s+(.+?)\s*\{(.*)$/.exec(norm)
         if whileM {
             out.push("while (" + whileM[1] + ") { __upTick();" + whileM[2])
             continue
         }
 
         // if / else if without parens
-        const elifM = new RegExp("^\\}?\\s*else\\s+if\\s+(.+?)\\s*\\{(.*)$").exec(norm)
+        const elifM = /^\}?\s*else\s+if\s+(.+?)\s*\{(.*)$/.exec(norm)
         if elifM {
             const lead = norm.startsWith("}") ? "} " : ""
             out.push(lead + "else if (" + elifM[1] + ") {" + elifM[2])
             continue
         }
-        const ifArrow = new RegExp("^if\\s+(.+?)\\s*=>\\s*(.+)$").exec(norm)
+        const ifArrow = /^if\s+(.+?)\s*=>\s*(.+)$/.exec(norm)
         if ifArrow {
             out.push("if (" + ifArrow[1] + ") { " + ifArrow[2] + " }")
             continue
         }
-        const ifM = new RegExp("^if\\s+(.+?)\\s*\\{(.*)$").exec(norm)
+        const ifM = /^if\s+(.+?)\s*\{(.*)$/.exec(norm)
         if ifM {
             out.push("if (" + ifM[1] + ") {" + ifM[2])
             continue
@@ -1053,14 +1053,14 @@ export func transpileUpToJs(source) {
         }
 
         // Fixed-length Array[T|N] typed var assignment
-        const arrTyped = new RegExp("^([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*Array\\[([^|\\]]+)\\|([0-9]+)\\]\\s*=\\s*(.+)$").exec(rewritten)
+        const arrTyped = /^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*Array\[([^|\]]+)\|([0-9]+)\]\s*=\s*(.+)$/.exec(rewritten)
         if arrTyped {
             declaredVars.add(arrTyped[1])
             out.push("let " + arrTyped[1] + " = __upFixedArr(" + arrTyped[4] + ", " + arrTyped[3] + ", " + JSON.stringify(arrTyped[2].trim()) + ")")
             continue
         }
         // Tuple destructuring assignment: `a, b = expr`
-        const tupAssign = new RegExp("^([A-Za-z_][A-Za-z0-9_]*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)+)\\s*=\\s*([^=].*)$").exec(rewritten)
+        const tupAssign = /^([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)+)\s*=\s*([^=].*)$/.exec(rewritten)
         if tupAssign {
             const names = tupAssign[1].split(",").map((x) => x.trim())
             let allNew = true
@@ -1076,25 +1076,25 @@ export func transpileUpToJs(source) {
             continue
         }
         // const / typed var assignment: `const x: T = expr` or `x: T = expr` or `x = expr`
-        const constTyped = new RegExp("^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*[^=]+=\\s*(.+)$").exec(rewritten)
+        const constTyped = /^const\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+=\s*(.+)$/.exec(rewritten)
         if constTyped {
             declaredVars.add(constTyped[1])
             out.push("const " + constTyped[1] + " = " + constTyped[2])
             continue
         }
-        const constPlain = new RegExp("^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.+)$").exec(rewritten)
+        const constPlain = /^const\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(rewritten)
         if constPlain {
             declaredVars.add(constPlain[1])
             out.push("const " + constPlain[1] + " = " + constPlain[2])
             continue
         }
-        const varTyped = new RegExp("^([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*[^=]+=\\s*(.+)$").exec(rewritten)
+        const varTyped = /^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+=\s*(.+)$/.exec(rewritten)
         if varTyped {
             declaredVars.add(varTyped[1])
             out.push("let " + varTyped[1] + " = " + varTyped[2])
             continue
         }
-        const varPlain = new RegExp("^([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*([^=].*)$").exec(rewritten)
+        const varPlain = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^=].*)$/.exec(rewritten)
         if varPlain && !declaredVars.has(varPlain[1]) && varPlain[1] !== "this" {
             declaredVars.add(varPlain[1])
             out.push("let " + varPlain[1] + " = " + varPlain[2])
@@ -1412,7 +1412,7 @@ export func runUpInBrowser(source) {
             }
             if typeof val === "string" {
                 const s = val.trim()
-                if s === "" || !new RegExp("^[+-]?\\d+$").test(s) {
+                if s === "" || !/^[+-]?\d+$/.test(s) {
                     throw new Error("E_CAST: cannot cast '" + val + "' to " + typeName)
                 }
                 const n = parseInt(s, 10)
@@ -1479,7 +1479,7 @@ export func runUpInBrowser(source) {
     const format = function(tmpl) {
         const args = Array.from(arguments).slice(1)
         let idx = 0
-        return String(tmpl).replace(new RegExp("\\{\\}", "g"), () => {
+        return String(tmpl).replace(/\{\}/g, () => {
             if idx < args.length { const v = args[idx]; idx += 1; return v === null || v === undefined ? "nil" : String(v) }
             return "{}"
         })
@@ -1639,7 +1639,7 @@ const STALE_VM_BUILTINS = new Set([
 
 func isStaleVmCompatError(errMsg) {
     if !errMsg { return false }
-    const m = new RegExp("E_UNDEFINED_CALL:\\s*'([A-Za-z_][A-Za-z0-9_]*)'").exec(errMsg)
+    const m = /E_UNDEFINED_CALL:\s*'([A-Za-z_][A-Za-z0-9_]*)'/.exec(errMsg)
     if m && STALE_VM_BUILTINS.has(m[1]) { return true }
     if errMsg.indexOf("capability 'import:crypto'") >= 0 { return true }
     if errMsg.indexOf("cannot mix float and int") >= 0 { return true }
@@ -1651,8 +1651,8 @@ func isStaleVmCompatError(errMsg) {
 }
 
 func isStaleVmNilOutput(source, output) {
-    if !output || !new RegExp("(^|\\s)nil(\\s|$)").test(output) { return false }
-    return new RegExp("\\.(countOnes|leadingZeros|trailingZeros|rotateLeft|rotateRight|swapBytes|readN|toBytes|first|last|isNil|isSome|unwrapOr|expect|wrap)\\s*\\(").test(source)
+    if !output || !/(^|\s)nil(\s|$)/.test(output) { return false }
+    return /\.(countOnes|leadingZeros|trailingZeros|rotateLeft|rotateRight|swapBytes|readN|toBytes|first|last|isNil|isSome|unwrapOr|expect|wrap)\s*\(/.test(source)
 }
 
 export async func runUpSandbox(source, options) {

@@ -144,18 +144,18 @@ func buildOpenUrlCommand(targetOs: str, url: str) -> str {
     u = url.trim()
     if u == "" || (!u.startsWith("https://") && !u.startsWith("http://")) { return "" }
     if targetOs == "macos" {
-        return "open '" + u.replace("'", "'\\''") + "' >/dev/null 2>&1 &"
+        return "open " + process.shellQuote(u) + " >/dev/null 2>&1 &"
     }
     if targetOs == "windows" {
         return "cmd /c start \"\" \"" + u.replace("\"", "") + "\""
     }
-    return "xdg-open '" + u.replace("'", "'\\''") + "' >/dev/null 2>&1 &"
+    return "xdg-open " + process.shellQuote(u) + " >/dev/null 2>&1 &"
 }
 
 func buildUpdatePopupCommand(targetOs: str, msgBody: str) -> str {
     if targetOs == "macos" {
         script = "button returned of (display dialog \"" + escapeAppleScriptText(msgBody) + "\" with title \"upterm Update Available\" buttons {\"Skip Version\", \"Later\", \"Update Now\"} default button \"Update Now\" giving up after 60)"
-        return "osascript -e '" + script.replace("'", "'\\''") + "' 2>/dev/null"
+        return "osascript -e " + process.shellQuote(script) + " 2>/dev/null"
     }
     if targetOs == "windows" {
         psBody = msgBody.replace("'", "''").replace("\n", "`n")

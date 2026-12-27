@@ -90,12 +90,12 @@ func fuzzyMatch(query, candidate) {
 
 func isDestructiveCmd(raw) {
     const lower = raw.toLowerCase()
-    if new RegExp("(tail|docker\\s+logs|kubectl\\s+logs|journalctl|tar|docker\\s+compose)\\s+.*-[a-z]*f").test(lower) {
+    if /(tail|docker\s+logs|kubectl\s+logs|journalctl|tar|docker\s+compose)\s+.*-[a-z]*f/.test(lower) {
         return false
     }
-    if new RegExp("rm\\s+-[a-z]*[rf]|rm\\s+--force|rm\\s+--recursive").test(lower) { return true }
-    if new RegExp("git\\s+push\\s+(-f|--force)|git\\s+reset\\s+--hard").test(lower) { return true }
-    if new RegExp("remove-item\\s+.*-force|drop\\s+(table|database)").test(lower) { return true }
+    if /rm\s+-[a-z]*[rf]|rm\s+--force|rm\s+--recursive/.test(lower) { return true }
+    if /git\s+push\s+(-f|--force)|git\s+reset\s+--hard/.test(lower) { return true }
+    if /remove-item\s+.*-force|drop\s+(table|database)/.test(lower) { return true }
     return false
 }
 
@@ -653,7 +653,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
             }
             let calcOk = false
             let resultText = ""
-            if new RegExp("^[0-9\\s+\\-*/().]+$").test(expr) {
+            if /^[0-9\s+\-*\/().]+$/.test(expr) {
                 try {
                     const computed = Function("\"use strict\"; return (" + expr + ")")()
                     if typeof computed === "number" && isFinite(computed) {
@@ -758,7 +758,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
             setEntries((prev) => prev.concat([{
                 id: id, path: path, sym: sym, cmd: trimmed,
                 lines: [
-                    { prefix: "PASS", prefixTone: "green", text: " up 0.5.7 | 58 passed, 0 failed (memLive: 0 B)", tone: "muted" }
+                    { prefix: "PASS", prefixTone: "green", text: " up 0.5.8 | 58 passed, 0 failed (memLive: 0 B)", tone: "muted" }
                 ]
             }]))
             setInputVal("")

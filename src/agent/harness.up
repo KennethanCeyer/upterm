@@ -118,7 +118,7 @@ func harnessIsSensitivePath(rawPath: str) -> bool {
 }
 
 func harnessShellEscapeSingle(s: str) -> str {
-    return "'" + s.replace("'", "'\\''") + "'"
+    return process.shellQuote(s)
 }
 
 func harnessResolvePath(cwd: str, relOrAbs: str) -> str {
