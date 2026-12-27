@@ -18,7 +18,7 @@ func renderInline(text) {
             if end > i {
                 if buf !== "" { parts.push(buf); buf = "" }
                 parts.push(<code key={"c" + key} className="inline-code">{s.slice(i + 1, end)}</code>)
-                key = key + 1
+                key += 1
                 i = end + 1
                 continue
             }
@@ -28,13 +28,13 @@ func renderInline(text) {
             if end > i + 1 {
                 if buf !== "" { parts.push(buf); buf = "" }
                 parts.push(<strong key={"b" + key}>{s.slice(i + 2, end)}</strong>)
-                key = key + 1
+                key += 1
                 i = end + 2
                 continue
             }
         }
         buf = buf + s[i]
-        i = i + 1
+        i += 1
     }
     if buf !== "" { parts.push(buf) }
     return parts
@@ -104,7 +104,7 @@ export func DocsPage({ slug, navigate, theme }) {
         }
         const onScroll = () => {
             let current = tocItems[0].id
-            for (let i = 0; i < tocItems.length; i = i + 1) {
+            for (let i = 0; i < tocItems.length; i += 1) {
                 const el = document.getElementById(tocItems[i].id)
                 if el && el.getBoundingClientRect && el.getBoundingClientRect().top <= 140 {
                     current = tocItems[i].id
@@ -122,14 +122,14 @@ export func DocsPage({ slug, navigate, theme }) {
         if ch.title.toLowerCase().indexOf(q) >= 0 { return true }
         if ch.subtitle && ch.subtitle.toLowerCase().indexOf(q) >= 0 { return true }
         if ch.description.toLowerCase().indexOf(q) >= 0 { return true }
-        for (let i = 0; i < ch.sections.length; i = i + 1) {
+        for (let i = 0; i < ch.sections.length; i += 1) {
             if ch.sections[i].heading.toLowerCase().indexOf(q) >= 0 { return true }
         }
         return false
     })
 
     let curIdx = 0
-    for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
+    for (let i = 0; i < DOC_CHAPTERS.length; i += 1) {
         if DOC_CHAPTERS[i].slug === chapter.slug {
             curIdx = i
             break

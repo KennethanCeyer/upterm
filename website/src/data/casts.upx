@@ -23,7 +23,7 @@ func buildCast(title, width, height, entries, promptText) {
     const lines = [header]
     let t = 0.25
 
-    for (let i = 0; i < entries.length; i = i + 1) {
+    for (let i = 0; i < entries.length; i += 1) {
         const step = entries[i]
         if step.kind === "cmd" {
             lines.push(JSON.stringify([roundTime(t), "o", BOLD + prompt + RESET]))

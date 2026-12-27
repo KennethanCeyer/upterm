@@ -82,8 +82,8 @@ func fuzzyMatch(query, candidate) {
     if q === "" { return true }
     const s = candidate.toLowerCase()
     let qi = 0
-    for (let i = 0; i < s.length && qi < q.length; i = i + 1) {
-        if s[i] === q[qi] { qi = qi + 1 }
+    for (let i = 0; i < s.length && qi < q.length; i += 1) {
+        if s[i] === q[qi] { qi += 1 }
     }
     return qi === q.length
 }
@@ -357,7 +357,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
     }, [])
 
     let activeTab = tabs[0]
-    for (let i = 0; i < tabs.length; i = i + 1) {
+    for (let i = 0; i < tabs.length; i += 1) {
         if tabs[i].id === activeTabId {
             activeTab = tabs[i]
             break
@@ -365,7 +365,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
     }
 
     let activeShell = SHELL_PROFILES[0]
-    for (let i = 0; i < SHELL_PROFILES.length; i = i + 1) {
+    for (let i = 0; i < SHELL_PROFILES.length; i += 1) {
         if SHELL_PROFILES[i].id === (activeTab ? activeTab.shellId : defaultShellId) {
             activeShell = SHELL_PROFILES[i]
             break
@@ -373,7 +373,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
     }
 
     let activeThemeObj = TERM_THEMES[0]
-    for (let i = 0; i < TERM_THEMES.length; i = i + 1) {
+    for (let i = 0; i < TERM_THEMES.length; i += 1) {
         if TERM_THEMES[i].id === termTheme {
             activeThemeObj = TERM_THEMES[i]
             break
@@ -381,7 +381,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
     }
 
     let tabIconClass = "ri-terminal-box-line"
-    for (let i = 0; i < APP_ICONS.length; i = i + 1) {
+    for (let i = 0; i < APP_ICONS.length; i += 1) {
         if APP_ICONS[i].id === appIcon {
             tabIconClass = APP_ICONS[i].icon
             break
@@ -402,7 +402,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
     const addTab = (shellOverride) => {
         const shId = shellOverride || defaultShellId
         let sh = SHELL_PROFILES[0]
-        for (let i = 0; i < SHELL_PROFILES.length; i = i + 1) {
+        for (let i = 0; i < SHELL_PROFILES.length; i += 1) {
             if SHELL_PROFILES[i].id === shId { sh = SHELL_PROFILES[i]; break }
         }
         const newId = "tab-" + tabSeq.current
@@ -417,7 +417,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
         if tabs.length <= 1 { return }
         let removed = null
         const remaining = []
-        for (let i = 0; i < tabs.length; i = i + 1) {
+        for (let i = 0; i < tabs.length; i += 1) {
             if tabs[i].id === id { removed = tabs[i] }
             else { remaining.push(tabs[i]) }
         }
@@ -565,7 +565,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
         if lower.startsWith("@theme ") {
             const target = trimmed.slice(7).trim().toLowerCase()
             let found = null
-            for (let i = 0; i < TERM_THEMES.length; i = i + 1) {
+            for (let i = 0; i < TERM_THEMES.length; i += 1) {
                 if TERM_THEMES[i].id === target { found = TERM_THEMES[i]; break }
             }
             if found {
@@ -758,7 +758,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
             setEntries((prev) => prev.concat([{
                 id: id, path: path, sym: sym, cmd: trimmed,
                 lines: [
-                    { prefix: "PASS", prefixTone: "green", text: " up 0.5.1 | 58 passed, 0 failed (memLive: 0 B)", tone: "muted" }
+                    { prefix: "PASS", prefixTone: "green", text: " up 0.5.4 | 58 passed, 0 failed (memLive: 0 B)", tone: "muted" }
                 ]
             }]))
             setInputVal("")
@@ -817,7 +817,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
     let ghostSuffix = ""
     if inputVal.length > 0 && !showAtPopup {
         const low = inputVal.toLowerCase()
-        for (let i = 0; i < history.length; i = i + 1) {
+        for (let i = 0; i < history.length; i += 1) {
             if history[i].toLowerCase().startsWith(low) && history[i].length > inputVal.length {
                 ghostSuffix = history[i].slice(inputVal.length)
                 break
@@ -840,7 +840,7 @@ export func TerminalSimulator({ compact, siteTheme, showControls, surface }) {
             }
         }
         if findError === "" {
-            for (let ei = 0; ei < entries.length; ei = ei + 1) {
+            for (let ei = 0; ei < entries.length; ei += 1) {
                 const ent = entries[ei]
                 const blob = (ent.cmd || "") + " " + (ent.lines ? ent.lines.map((l) => (l.prefix || "") + (l.text || "") + (l.suffix || "") + (l.tail || "")).join(" ") : "")
                 if fRe {

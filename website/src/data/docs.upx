@@ -30,7 +30,7 @@ export const DOC_SLUG_ALIASES = {
 
 export func findDocChapter(slug) {
     const resolved = DOC_SLUG_ALIASES[slug] || slug
-    for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
+    for (let i = 0; i < DOC_CHAPTERS.length; i += 1) {
         if DOC_CHAPTERS[i].slug === resolved {
             return DOC_CHAPTERS[i]
         }
@@ -43,9 +43,9 @@ export func findRelatedChapters(chapter) {
         return []
     }
     const out = []
-    for (let i = 0; i < chapter.related.length; i = i + 1) {
+    for (let i = 0; i < chapter.related.length; i += 1) {
         const target = chapter.related[i]
-        for (let j = 0; j < DOC_CHAPTERS.length; j = j + 1) {
+        for (let j = 0; j < DOC_CHAPTERS.length; j += 1) {
             if DOC_CHAPTERS[j].slug === target {
                 out.push(DOC_CHAPTERS[j])
                 break

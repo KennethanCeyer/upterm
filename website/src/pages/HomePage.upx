@@ -153,7 +153,7 @@ export func HomePage({ navigate, theme }) {
 
     const activeShotId = selectedThemeShot || (theme === "dark" ? "mono-dark" : "mono-light")
     let activeShot = THEME_CAPTURES[0]
-    for (let i = 0; i < THEME_CAPTURES.length; i = i + 1) {
+    for (let i = 0; i < THEME_CAPTURES.length; i += 1) {
         if THEME_CAPTURES[i].id === activeShotId {
             activeShot = THEME_CAPTURES[i]
             break

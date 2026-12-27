@@ -319,7 +319,7 @@ func drawSplitsCanvas(ctx, w, h, t, pal, state, reduced) {
         ["PASS", "guardrail_rm_rf_block", "0.2ms"]
     ]
     const revealCount = reduced ? tests.length : Math.min(tests.length, 2 + Math.floor((t * 1.1) % 4))
-    for (let i = 0; i < tests.length; i = i + 1) {
+    for (let i = 0; i < tests.length; i += 1) {
         y = y + lh
         const isLive = i < revealCount
         ctx.fillStyle = isLive ? pal.green : pal.dim
@@ -354,7 +354,7 @@ func drawSplitsCanvas(ctx, w, h, t, pal, state, reduced) {
         "seq=" + (1040 + tick) + " mux=epoll fps=60",
         "buf=0B_disk rss=18.4MB"
     ]
-    for (let i = 0; i < streamLines.length; i = i + 1) {
+    for (let i = 0; i < streamLines.length; i += 1) {
         ry = ry + lh
         ctx.fillStyle = i === 0 ? pal.ink : pal.muted
         ctx.fillText(streamLines[i], rx, ry)
@@ -389,7 +389,7 @@ func drawSplitsCanvas(ctx, w, h, t, pal, state, reduced) {
         ctx.lineWidth = 1
         ctx.strokeRect(sx0 + 0.5, sy0 + 0.5, sparkW, sh)
         ctx.beginPath()
-        for (let i = 0; i <= 24; i = i + 1) {
+        for (let i = 0; i <= 24; i += 1) {
             const px = sx0 + 4 + ((sparkW - 8) * i) / 24
             const wave = Math.sin(i * 0.65 - (reduced ? 0 : t * 3.4)) * 0.35 + Math.cos(i * 0.32) * 0.15
             const py = sy0 + sh * 0.55 - wave * (sh * 0.45)
@@ -629,7 +629,7 @@ func drawThemesCanvas(ctx, w, h, t, pal, themeIdx, nextThemeIdx, blendT, reduced
     const swatches = [pal.ink, pal.muted, pal.cyan, pal.green, pal.amber, pal.magenta, pal.red]
     const swGap = 6
     const swW = Math.max(24, Math.floor((viewW - 32 - swGap * (swatches.length - 1)) / swatches.length))
-    for (let i = 0; i < swatches.length; i = i + 1) {
+    for (let i = 0; i < swatches.length; i += 1) {
         const sx = 16 + i * (swW + swGap)
         const lift = reduced ? 0 : Math.sin(t * 2.4 + i * 0.55) * 1.8
         drawRoundRect(ctx, sx, y + lift, swW, 24, 4)
@@ -779,7 +779,7 @@ func drawAgentCanvas(ctx, w, h, t, pal, reduced) {
         const bars = 26
         const bw = 5
         const bgap = 4
-        for (let i = 0; i < bars; i = i + 1) {
+        for (let i = 0; i < bars; i += 1) {
             const bx = 18 + i * (bw + bgap)
             if bx + bw > w - 18 { break }
             const energy = reduced ? 0.55 : (0.25 + 0.65 * Math.abs(Math.sin(t * 3.1 - i * 0.35)))
@@ -850,7 +850,7 @@ func drawMediaFzfCanvas(ctx, w, h, t, pal, state, reduced) {
     const plotH = Math.max(24, cardH - 38)
     const heights = [0.36, 0.54, 0.88, 0.62, 0.74, 0.95, 0.48]
     const bw = Math.max(8, Math.floor((plotW - (barCount - 1) * 8) / barCount))
-    for (let i = 0; i < barCount; i = i + 1) {
+    for (let i = 0; i < barCount; i += 1) {
         const bx = plotX + i * (bw + 8)
         const bh = Math.round(plotH * heights[i])
         ctx.fillStyle = i === 2 || i === 5 ? pal.ink : pal.dim
@@ -911,7 +911,7 @@ func drawMediaFzfCanvas(ctx, w, h, t, pal, state, reduced) {
 
     const activeRow = reduced ? 0 : (Math.floor(t * 0.7) % FZF_ROWS.length)
     ctx.font = "500 11px \"Roboto Mono\", ui-monospace, Menlo, monospace"
-    for (let r = 0; r < FZF_ROWS.length; r = r + 1) {
+    for (let r = 0; r < FZF_ROWS.length; r += 1) {
         const rowY = fy + 38 + r * 19
         const isSel = r === activeRow
         if isSel {
@@ -922,10 +922,10 @@ func drawMediaFzfCanvas(ctx, w, h, t, pal, state, reduced) {
         }
         const item = FZF_ROWS[r]
         let cx = 18
-        for (let c = 0; c < item.cmd.length; c = c + 1) {
+        for (let c = 0; c < item.cmd.length; c += 1) {
             const ch = item.cmd[c]
             let isMatch = false
-            for (let m = 0; m < item.indices.length; m = m + 1) {
+            for (let m = 0; m < item.indices.length; m += 1) {
                 if item.indices[m] === c {
                     isMatch = true
                     break
@@ -1059,7 +1059,7 @@ func MorphWindowStage({
                 drawMediaFzfCanvas(ctx, width, height, elapsed, basePal, animState, reduced)
             }
 
-            frameCount = frameCount + 1
+            frameCount += 1
             canvas.dataset.chapter = String(idx)
             if frameCount <= 3 || frameCount % 6 === 0 {
                 canvas.dataset.frames = String(frameCount)
@@ -1348,7 +1348,7 @@ export func TerminalScrollShowcase({ theme, navigate }) {
             let bestIdx = -1
             let bestDist = 999999
 
-            for (let i = 0; i < entries.length; i = i + 1) {
+            for (let i = 0; i < entries.length; i += 1) {
                 const entry = entries[i]
                 if entry.isIntersecting {
                     const idxAttr = entry.target.getAttribute("data-chapter-idx")
@@ -1371,7 +1371,7 @@ export func TerminalScrollShowcase({ theme, navigate }) {
             threshold: 0
         })
 
-        for (let i = 0; i < TOUR_CHAPTERS.length; i = i + 1) {
+        for (let i = 0; i < TOUR_CHAPTERS.length; i += 1) {
             const el = sentinelRefs.current[i]
             if el { observer.observe(el) }
         }
@@ -1396,7 +1396,7 @@ export func TerminalScrollShowcase({ theme, navigate }) {
         const io = new IntersectionObserver((entries) => {
             if scrollLockRef.current { return }
             if window.innerWidth > 1080 { return }
-            for (let i = 0; i < entries.length; i = i + 1) {
+            for (let i = 0; i < entries.length; i += 1) {
                 const entry = entries[i]
                 if entry.isIntersecting && entry.intersectionRatio >= 0.55 {
                     const idx = Number(entry.target.getAttribute("data-snap-idx"))
@@ -1410,7 +1410,7 @@ export func TerminalScrollShowcase({ theme, navigate }) {
             threshold: 0.6
         })
 
-        for (let i = 0; i < cards.length; i = i + 1) {
+        for (let i = 0; i < cards.length; i += 1) {
             io.observe(cards[i])
         }
         return () => io.disconnect()

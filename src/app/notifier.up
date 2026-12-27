@@ -55,7 +55,7 @@ func escapeAppleScriptString(s: str) -> str {
 }
 
 func escapePosixSingleQuote(s: str) -> str {
-    return "'" + s.replace("'", "'\\''") + "'"
+    return process.shellQuote(s)
 }
 
 func sanitizeMacSoundName(rawName: str) -> str {

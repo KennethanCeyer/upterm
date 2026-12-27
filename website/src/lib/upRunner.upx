@@ -5,12 +5,12 @@ func splitTopLevel(str, sep) {
     let cur = ""
     let depth = 0
     let inQ = ""
-    for (let i = 0; i < str.length; i = i + 1) {
+    for (let i = 0; i < str.length; i += 1) {
         const ch = str[i]
         if inQ !== "" {
             cur = cur + ch
             if ch === "\\" && i + 1 < str.length {
-                i = i + 1
+                i += 1
                 cur = cur + str[i]
                 continue
             }
@@ -23,7 +23,7 @@ func splitTopLevel(str, sep) {
             continue
         }
         if ch === "<" || ch === "[" || ch === "(" || ch === "{" {
-            depth = depth + 1
+            depth += 1
             cur = cur + ch
             continue
         }
@@ -48,15 +48,15 @@ func splitTopLevel(str, sep) {
 func findTopLevelChar(str, target) {
     let depth = 0
     let inQ = ""
-    for (let i = 0; i < str.length; i = i + 1) {
+    for (let i = 0; i < str.length; i += 1) {
         const ch = str[i]
         if inQ !== "" {
-            if ch === "\\" { i = i + 1; continue }
+            if ch === "\\" { i += 1; continue }
             if ch === inQ { inQ = "" }
             continue
         }
         if ch === "\"" || ch === "'" || ch === "`" { inQ = ch; continue }
-        if ch === "<" || ch === "[" || ch === "(" || ch === "{" { depth = depth + 1; continue }
+        if ch === "<" || ch === "[" || ch === "(" || ch === "{" { depth += 1; continue }
         if ch === ">" || ch === "]" || ch === ")" || ch === "}" {
             if depth > 0 { depth = depth - 1 }
             continue
@@ -70,7 +70,7 @@ func stripTypeAnn(sig) {
     if !sig || sig.trim() === "" { return "" }
     const parts = splitTopLevel(sig, ",")
     const cleaned = []
-    for (let i = 0; i < parts.length; i = i + 1) {
+    for (let i = 0; i < parts.length; i += 1) {
         const raw = parts[i].trim()
         if raw === "" { continue }
         const eqIdx = findTopLevelChar(raw, "=")
@@ -97,7 +97,7 @@ func resetDeclaredVars(declaredVars, sig) {
     const cleaned = stripTypeAnn(sig)
     if cleaned === "" { return }
     const parts = splitTopLevel(cleaned, ",")
-    for (let i = 0; i < parts.length; i = i + 1) {
+    for (let i = 0; i < parts.length; i += 1) {
         let p = parts[i].trim()
         const eqIdx = findTopLevelChar(p, "=")
         if eqIdx >= 0 { p = p.slice(0, eqIdx).trim() }
@@ -121,7 +121,7 @@ func convertBacktickTemplates(src) {
         if ch === "`" {
             inTpl = !inTpl
             out = out + ch
-            i = i + 1
+            i += 1
             continue
         }
         if inTpl && ch === "{" {
@@ -130,11 +130,11 @@ func convertBacktickTemplates(src) {
             } else {
                 out = out + "${"
             }
-            i = i + 1
+            i += 1
             continue
         }
         out = out + ch
-        i = i + 1
+        i += 1
     }
     return out
 }
@@ -142,15 +142,15 @@ func convertBacktickTemplates(src) {
 func countBracesOutsideStrings(line) {
     let delta = 0
     let inQ = ""
-    for (let i = 0; i < line.length; i = i + 1) {
+    for (let i = 0; i < line.length; i += 1) {
         const ch = line[i]
         if inQ !== "" {
-            if ch === "\\" { i = i + 1; continue }
+            if ch === "\\" { i += 1; continue }
             if ch === inQ { inQ = "" }
             continue
         }
         if ch === "\"" || ch === "'" || ch === "`" { inQ = ch; continue }
-        if ch === "{" { delta = delta + 1 }
+        if ch === "{" { delta += 1 }
         else if ch === "}" { delta = delta - 1 }
     }
     return delta
@@ -168,17 +168,17 @@ func transformCodeSegments(line, fn) {
             if buf !== "" { out = out + fn(buf); buf = "" }
             const q = ch
             let str = ch
-            i = i + 1
+            i += 1
             while i < n {
                 const c = line[i]
                 str = str + c
                 if c === "\\" && i + 1 < n {
-                    i = i + 1
+                    i += 1
                     str = str + line[i]
-                    i = i + 1
+                    i += 1
                     continue
                 }
-                i = i + 1
+                i += 1
                 if c === q { break }
             }
             out = out + str
@@ -187,7 +187,7 @@ func transformCodeSegments(line, fn) {
         if ch === "`" {
             if buf !== "" { out = out + fn(buf); buf = "" }
             out = out + "`"
-            i = i + 1
+            i += 1
             while i < n {
                 const c = line[i]
                 if c === "\\" && i + 1 < n {
@@ -197,7 +197,7 @@ func transformCodeSegments(line, fn) {
                 }
                 if c === "`" {
                     out = out + "`"
-                    i = i + 1
+                    i += 1
                     break
                 }
                 if c === "$" && i + 1 < n && line[i + 1] === "{" {
@@ -211,42 +211,42 @@ func transformCodeSegments(line, fn) {
                         if innerQ !== "" {
                             expr = expr + ec
                             if ec === "\\" && i + 1 < n {
-                                i = i + 1
+                                i += 1
                                 expr = expr + line[i]
-                                i = i + 1
+                                i += 1
                                 continue
                             }
                             if ec === innerQ { innerQ = "" }
-                            i = i + 1
+                            i += 1
                             continue
                         }
                         if ec === "\"" || ec === "'" {
                             innerQ = ec
                             expr = expr + ec
-                            i = i + 1
+                            i += 1
                             continue
                         }
-                        if ec === "{" { depth = depth + 1; expr = expr + ec; i = i + 1; continue }
+                        if ec === "{" { depth += 1; expr = expr + ec; i += 1; continue }
                         if ec === "}" {
                             depth = depth - 1
-                            i = i + 1
+                            i += 1
                             if depth === 0 { break }
                             expr = expr + ec
                             continue
                         }
                         expr = expr + ec
-                        i = i + 1
+                        i += 1
                     }
                     out = out + transformCodeSegments(expr, fn) + "}"
                     continue
                 }
                 out = out + c
-                i = i + 1
+                i += 1
             }
             continue
         }
         buf = buf + ch
-        i = i + 1
+        i += 1
     }
     if buf !== "" { out = out + fn(buf) }
     return out
@@ -255,7 +255,7 @@ func transformCodeSegments(line, fn) {
 func stripGenericCallsRaw(seg) {
     let cur = seg
     const re = new RegExp("\\b([A-Za-z_][A-Za-z0-9_]*)<([A-Za-z0-9_,\\s\\?\\.\\[\\]]+)>\\s*\\(", "g")
-    for (let pass = 0; pass < 6; pass = pass + 1) {
+    for (let pass = 0; pass < 6; pass += 1) {
         const next = cur.replace(re, "$1(")
         if next === cur { break }
         cur = next
@@ -278,15 +278,15 @@ func replaceCastOps(line) {
     let cur = line
     let guard = 0
     while guard < 16 {
-        guard = guard + 1
+        guard += 1
         let inQ = ""
         let pos = -1
         let opKind = ""
         let opLen = 0
-        for (let i = 0; i < cur.length; i = i + 1) {
+        for (let i = 0; i < cur.length; i += 1) {
             const ch = cur[i]
             if inQ !== "" {
-                if ch === "\\" { i = i + 1; continue }
+                if ch === "\\" { i += 1; continue }
                 if ch === inQ { inQ = "" }
                 continue
             }
@@ -319,7 +319,7 @@ func replaceCastOps(line) {
             const openCh = endCh === ")" ? "(" : (endCh === "]" ? "[" : "{")
             let depth = 0
             while lStart >= 0 {
-                if cur[lStart] === endCh { depth = depth + 1 }
+                if cur[lStart] === endCh { depth += 1 }
                 else if cur[lStart] === openCh {
                     depth = depth - 1
                     if depth === 0 { break }
@@ -338,16 +338,16 @@ func replaceCastOps(line) {
         }
 
         let rStart = pos + opLen
-        while rStart < cur.length && (cur[rStart] === " " || cur[rStart] === "\t") { rStart = rStart + 1 }
+        while rStart < cur.length && (cur[rStart] === " " || cur[rStart] === "\t") { rStart += 1 }
         if rStart >= cur.length { break }
         let rEnd = rStart
         let angleDepth = 0
         while rEnd < cur.length {
             const rc = cur[rEnd]
-            if rc === "<" { angleDepth = angleDepth + 1; rEnd = rEnd + 1; continue }
-            if rc === ">" && angleDepth > 0 { angleDepth = angleDepth - 1; rEnd = rEnd + 1; continue }
+            if rc === "<" { angleDepth += 1; rEnd += 1; continue }
+            if rc === ">" && angleDepth > 0 { angleDepth = angleDepth - 1; rEnd += 1; continue }
             if angleDepth > 0 || new RegExp("[A-Za-z0-9_?]").test(rc) {
-                rEnd = rEnd + 1
+                rEnd += 1
             } else {
                 break
             }
@@ -460,7 +460,7 @@ func normalizeExpr(line, classNames) {
         s = s.replace(new RegExp("\\.reduce\\(([^,]+),\\s*(\\([^)]*\\)\\s*=>[^\\n)]+)\\)", "g"), ".reduce($2, $1)")
         s = stripGenericCallsRaw(s)
         s = s.replace(new RegExp("\\bthrow\\s+(?!new\\s)([A-Z][A-Za-z0-9_]*)\\(", "g"), "throw new $1(")
-        for (let c = 0; c < classNames.length; c = c + 1) {
+        for (let c = 0; c < classNames.length; c += 1) {
             const cn = classNames[c]
             s = s.replace(new RegExp("(?<!new\\s|class\\s|\\.)\\b" + cn + "\\(", "g"), "new " + cn + "(")
         }
@@ -492,10 +492,10 @@ func convertUpQuery(expr) {
 
 func stripLineComment(line) {
     let inQ = ""
-    for (let k = 0; k < line.length; k = k + 1) {
+    for (let k = 0; k < line.length; k += 1) {
         const ch = line[k]
         if inQ !== "" {
-            if ch === "\\" { k = k + 1; continue }
+            if ch === "\\" { k += 1; continue }
             if ch === inQ { inQ = "" }
         } else {
             if ch === "\"" || ch === "'" || ch === "`" { inQ = ch }
@@ -507,7 +507,7 @@ func stripLineComment(line) {
 
 func buildEnumDecl(name, rawItems) {
     const entries = []
-    for (let i = 0; i < rawItems.length; i = i + 1) {
+    for (let i = 0; i < rawItems.length; i += 1) {
         const item = rawItems[i].trim()
         if item === "" { continue }
         const eqIdx = item.indexOf("=")
@@ -531,7 +531,7 @@ func resolveProto(rTy) {
 
 func blockUsesOut(rawLines, startIdx) {
     let depth = 1
-    for (let j = startIdx + 1; j < rawLines.length; j = j + 1) {
+    for (let j = startIdx + 1; j < rawLines.length; j += 1) {
         const t = stripLineComment(rawLines[j]).trim()
         if t.startsWith("out ") || t === "out {" || t.startsWith("out{") {
             return true
@@ -575,7 +575,7 @@ export func transpileUpToJs(source) {
     const classNameSet = new Set()
 
     // Pre-scan class names so Foo(...) compiles to new Foo(...)
-    for (let i = 0; i < rawLines.length; i = i + 1) {
+    for (let i = 0; i < rawLines.length; i += 1) {
         const cm = new RegExp("^\\s*class\\s+([A-Za-z_][A-Za-z0-9_]*)").exec(rawLines[i])
         if cm {
             classNames.push(cm[1])
@@ -585,7 +585,7 @@ export func transpileUpToJs(source) {
 
     const declaredVars = new Set()
 
-    for (let i = 0; i < rawLines.length; i = i + 1) {
+    for (let i = 0; i < rawLines.length; i += 1) {
         let line = stripLineComment(rawLines[i])
         let trimmed = line.trim()
         if trimmed === "" {
@@ -613,7 +613,7 @@ export func transpileUpToJs(source) {
                 continue
             }
             const parts = trimmed.split(",")
-            for (let p = 0; p < parts.length; p = p + 1) {
+            for (let p = 0; p < parts.length; p += 1) {
                 const v = parts[p].trim()
                 if v !== "" { enumItems.push(v) }
             }
@@ -625,7 +625,7 @@ export func transpileUpToJs(source) {
             if trimmed === "}" {
                 inMatch = false
                 let expr = "(() => { const __m = " + matchVar + "; "
-                for (let a = 0; a < matchArms.length; a = a + 1) {
+                for (let a = 0; a < matchArms.length; a += 1) {
                     const arm = matchArms[a]
                     const rangeM = new RegExp("^(-?[0-9]+)\\.\\.(-?[0-9]+)$").exec(arm.pat)
                     if arm.pat === "_" {
@@ -760,7 +760,7 @@ export func transpileUpToJs(source) {
                 classBraceDepth = 2
                 let hasSuperCall = false
                 if mName === "constructor" && classHasBase {
-                    for (let j = i + 1; j < Math.min(rawLines.length, i + 8); j = j + 1) {
+                    for (let j = i + 1; j < Math.min(rawLines.length, i + 8); j += 1) {
                         const nt = rawLines[j].trim()
                         if nt.indexOf("super(") >= 0 { hasSuperCall = true; break }
                         if nt === "}" { break }
@@ -1064,7 +1064,7 @@ export func transpileUpToJs(source) {
         if tupAssign {
             const names = tupAssign[1].split(",").map((x) => x.trim())
             let allNew = true
-            for (let k = 0; k < names.length; k = k + 1) {
+            for (let k = 0; k < names.length; k += 1) {
                 if declaredVars.has(names[k]) { allNew = false }
                 declaredVars.add(names[k])
             }
@@ -1112,7 +1112,7 @@ export func transpileUpToJs(source) {
 func __upSha256Hex(str) {
     // Pure JS SHA-256 (UTF-8) for offline browser sandbox parity with `import crypto`
     const utf8 = []
-    for (let i = 0; i < str.length; i = i + 1) {
+    for (let i = 0; i < str.length; i += 1) {
         let code = str.charCodeAt(i)
         if code < 0x80 {
             utf8.push(code)
@@ -1121,7 +1121,7 @@ func __upSha256Hex(str) {
         } else if code < 0xd800 || code >= 0xe000 {
             utf8.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f))
         } else {
-            i = i + 1
+            i += 1
             code = 0x10000 + (((code & 0x3ff) << 10) | (str.charCodeAt(i) & 0x3ff))
             utf8.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f))
         }
@@ -1154,11 +1154,11 @@ func __upSha256Hex(str) {
     const ror = (x, n) => (x >>> n) | (x << (32 - n))
     const w = new Array(64)
     for (let off = 0; off < utf8.length; off = off + 64) {
-        for (let i = 0; i < 16; i = i + 1) {
+        for (let i = 0; i < 16; i += 1) {
             const j = off + i * 4
             w[i] = ((utf8[j] << 24) | (utf8[j + 1] << 16) | (utf8[j + 2] << 8) | utf8[j + 3]) >>> 0
         }
-        for (let i = 16; i < 64; i = i + 1) {
+        for (let i = 16; i < 64; i += 1) {
             const s0 = ror(w[i - 15], 7) ^ ror(w[i - 15], 18) ^ (w[i - 15] >>> 3)
             const s1 = ror(w[i - 2], 17) ^ ror(w[i - 2], 19) ^ (w[i - 2] >>> 10)
             w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0
@@ -1171,7 +1171,7 @@ func __upSha256Hex(str) {
         let f = h5
         let g = h6
         let h = h7
-        for (let i = 0; i < 64; i = i + 1) {
+        for (let i = 0; i < 64; i += 1) {
             const S1 = ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)
             const ch = (e & f) ^ ((~e) & g)
             const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0
@@ -1210,7 +1210,7 @@ func __upMakeStrSpan(text) {
         isEmpty: () => s.length === 0,
         byteAt: (i) => i >= 0 && i < s.length ? s.charCodeAt(i) : 0,
         indexOfByte: (b) => {
-            for (let i = 0; i < s.length; i = i + 1) { if s.charCodeAt(i) === b { return i } }
+            for (let i = 0; i < s.length; i += 1) { if s.charCodeAt(i) === b { return i } }
             return -1
         },
         startsWith: (p) => s.startsWith(String(p)),
@@ -1276,7 +1276,7 @@ func __upEnsurePrototypes() {
                 let v = BigInt.asUintN(64, BigInt(Math.trunc(Number(this))))
                 if v === zero { return 64 }
                 let c = 0
-                while ((v & one) === zero) { c = c + 1; v = v >> one }
+                while ((v & one) === zero) { c += 1; v = v >> one }
                 return c
             },
             configurable: true, writable: true
@@ -1352,7 +1352,7 @@ export func runUpInBrowser(source) {
     const MAX_STEPS = 200000
 
     const __upTick = () => {
-        steps = steps + 1
+        steps += 1
         if steps > MAX_STEPS {
             throw new Error("Execution step limit exceeded (200,000 iterations)")
         }
@@ -1392,7 +1392,7 @@ export func runUpInBrowser(source) {
     }
     const __upMapFromPairs = (pairs) => {
         const obj = Object.create(null)
-        for (let i = 0; i < pairs.length; i = i + 1) { obj[pairs[i][0]] = pairs[i][1] }
+        for (let i = 0; i < pairs.length; i += 1) { obj[pairs[i][0]] = pairs[i][1] }
         return obj
     }
     const __upSet = function() {
@@ -1480,7 +1480,7 @@ export func runUpInBrowser(source) {
         const args = Array.from(arguments).slice(1)
         let idx = 0
         return String(tmpl).replace(new RegExp("\\{\\}", "g"), () => {
-            if idx < args.length { const v = args[idx]; idx = idx + 1; return v === null || v === undefined ? "nil" : String(v) }
+            if idx < args.length { const v = args[idx]; idx += 1; return v === null || v === undefined ? "nil" : String(v) }
             return "{}"
         })
     }
@@ -1501,7 +1501,7 @@ export func runUpInBrowser(source) {
     const hash = (x) => {
         const s = Array.isArray(x) ? "[" + x.map((v) => String(v)).join(", ") + "]" : String(x)
         let h = 2166136261
-        for (let i = 0; i < s.length; i = i + 1) {
+        for (let i = 0; i < s.length; i += 1) {
             h = h ^ s.charCodeAt(i)
             h = Math.imul(h, 16777619)
         }
@@ -1521,13 +1521,13 @@ export func runUpInBrowser(source) {
     const listFill = (n, val) => {
         const res = []
         const cnt = Math.max(0, Math.trunc(Number(n)))
-        for (let i = 0; i < cnt; i = i + 1) { __upTick(); res.push(val) }
+        for (let i = 0; i < cnt; i += 1) { __upTick(); res.push(val) }
         return res
     }
     const copy = (a, b) => {
         if b !== undefined && Array.isArray(a) && Array.isArray(b) {
             const cnt = Math.min(a.length, b.length)
-            for (let i = 0; i < cnt; i = i + 1) { a[i] = b[i] }
+            for (let i = 0; i < cnt; i += 1) { a[i] = b[i] }
             return cnt
         }
         return Array.isArray(a) ? a.slice() : a
