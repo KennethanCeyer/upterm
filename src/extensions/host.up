@@ -109,6 +109,8 @@ func parseExtensionManifest(raw: str) -> ExtensionManifest? {
 }
 
 func resolveUpxBinary() -> str {
+    rtBin = os.env("UPX_RUNTIME_BIN")
+    if rtBin != "" && file.exists(rtBin) { return rtBin }
     envBin = os.env("UPX_BIN")
     if envBin != "" && file.exists(envBin) { return envBin }
     isWin = platformCurrentOs() == "windows"
