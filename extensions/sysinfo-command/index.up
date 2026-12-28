@@ -11,33 +11,9 @@ func subStr(s: str, a: int, b: int) -> str {
 }
 
 func extractJsonStr(raw: str, key: str) -> str {
-    needle = "\"" + key + "\""
-    idx = raw.indexOf(needle)
-    if idx < 0 { return "" }
-    p = idx + len(needle)
-    n = len(raw)
-    while p < n && (charAt(raw, p) == " " || charAt(raw, p) == ":" || charAt(raw, p) == "\t") {
-        p += 1
-    }
-    if p >= n || charAt(raw, p) != "\"" { return "" }
-    p += 1
-    out = ""
-    while p < n {
-        ch = charAt(raw, p)
-        if ch == "\\" && p + 1 < n {
-            nx = charAt(raw, p + 1)
-            if nx == "n" { out += "\n" }
-            else if nx == "r" { out += "\r" }
-            else if nx == "t" { out += "\t" }
-            else { out += nx }
-            p += 2
-            continue
-        }
-        if ch == "\"" { break }
-        out += ch
-        p += 1
-    }
-    return out
+    parsed = json.parse(raw)
+    if !parsed.isValid() { return "" }
+    return parsed.get(key).asStr()
 }
 
 func isSafeExpr(expr: str) -> bool {

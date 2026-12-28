@@ -28,7 +28,7 @@ func splitTopLevel(str, sep) {
             continue
         }
         if ch === ">" || ch === "]" || ch === ")" || ch === "}" {
-            if depth > 0 { depth = depth - 1 }
+            if depth > 0 { depth -= 1 }
             cur = cur + ch
             continue
         }
@@ -58,7 +58,7 @@ func findTopLevelChar(str, target) {
         if ch === "\"" || ch === "'" || ch === "`" { inQ = ch; continue }
         if ch === "<" || ch === "[" || ch === "(" || ch === "{" { depth += 1; continue }
         if ch === ">" || ch === "]" || ch === ")" || ch === "}" {
-            if depth > 0 { depth = depth - 1 }
+            if depth > 0 { depth -= 1 }
             continue
         }
         if ch === target && depth === 0 { return i }
@@ -151,7 +151,7 @@ func countBracesOutsideStrings(line) {
         }
         if ch === "\"" || ch === "'" || ch === "`" { inQ = ch; continue }
         if ch === "{" { delta += 1 }
-        else if ch === "}" { delta = delta - 1 }
+        else if ch === "}" { delta -= 1 }
     }
     return delta
 }
@@ -228,7 +228,7 @@ func transformCodeSegments(line, fn) {
                         }
                         if ec === "{" { depth += 1; expr = expr + ec; i += 1; continue }
                         if ec === "}" {
-                            depth = depth - 1
+                            depth -= 1
                             i += 1
                             if depth === 0 { break }
                             expr = expr + ec
@@ -304,7 +304,7 @@ func replaceCastOps(line) {
         if pos < 0 { break }
 
         let lEnd = pos - 1
-        while lEnd >= 0 && (cur[lEnd] === " " || cur[lEnd] === "\t") { lEnd = lEnd - 1 }
+        while lEnd >= 0 && (cur[lEnd] === " " || cur[lEnd] === "\t") { lEnd -= 1 }
         if lEnd < 0 { break }
         let lStart = lEnd
         const endCh = cur[lEnd]
@@ -312,7 +312,7 @@ func replaceCastOps(line) {
             lStart = lEnd - 1
             while lStart >= 0 {
                 if cur[lStart] === endCh && (lStart === 0 || cur[lStart - 1] !== "\\") { break }
-                lStart = lStart - 1
+                lStart -= 1
             }
             if lStart < 0 { break }
         } else if endCh === ")" || endCh === "]" || endCh === "}" {
@@ -321,18 +321,18 @@ func replaceCastOps(line) {
             while lStart >= 0 {
                 if cur[lStart] === endCh { depth += 1 }
                 else if cur[lStart] === openCh {
-                    depth = depth - 1
+                    depth -= 1
                     if depth === 0 { break }
                 }
-                lStart = lStart - 1
+                lStart -= 1
             }
-            while lStart > 0 && isIdentChar(cur[lStart - 1]) { lStart = lStart - 1 }
+            while lStart > 0 && isIdentChar(cur[lStart - 1]) { lStart -= 1 }
         } else {
-            while lStart > 0 && isIdentChar(cur[lStart - 1]) { lStart = lStart - 1 }
+            while lStart > 0 && isIdentChar(cur[lStart - 1]) { lStart -= 1 }
             if lStart > 0 && cur[lStart - 1] === "-" {
                 const prev = lStart >= 2 ? cur[lStart - 2] : ""
                 if prev === "" || prev === " " || prev === "(" || prev === "," || prev === "=" {
-                    lStart = lStart - 1
+                    lStart -= 1
                 }
             }
         }
@@ -345,7 +345,7 @@ func replaceCastOps(line) {
         while rEnd < cur.length {
             const rc = cur[rEnd]
             if rc === "<" { angleDepth += 1; rEnd += 1; continue }
-            if rc === ">" && angleDepth > 0 { angleDepth = angleDepth - 1; rEnd += 1; continue }
+            if rc === ">" && angleDepth > 0 { angleDepth -= 1; rEnd += 1; continue }
             if angleDepth > 0 || /[A-Za-z0-9_?]/.test(rc) {
                 rEnd += 1
             } else {

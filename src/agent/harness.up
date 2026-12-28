@@ -259,11 +259,35 @@ class AgentHarness {
             }
             searchDir = harnessResolvePath(workDir, extra)
             if !file.exists(searchDir) { searchDir = workDir }
-            cmd = "grep -rnI --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist --exclude='.env*' -F " + harnessShellEscapeSingle(pat) + " " + harnessShellEscapeSingle(searchDir) + " 2>/dev/null | head -n 30"
-            if platformCurrentOs() == "windows" {
-                cmd = "findstr /s /n /i \"" + pat.replace("\"", "") + "\" \"" + searchDir + "\\*\" 2>nul"
+            hitLines = List<str>()
+            stack = [searchDir]
+            while len(stack) > 0 && len(hitLines) < 30 {
+                cur = stack.pop()
+                if file.isDir(cur) {
+                    entries = file.listDir(cur)
+                    entries.sort()
+                    ei = len(entries) - 1
+                    while ei >= 0 {
+                        en = entries[ei]
+                        ei -= 1
+                        if en == ".git" || en == "node_modules" || en == "dist" || en == ".env" || en == ".cache" { continue }
+                        stack.push(path.join(cur, en))
+                    }
+                    continue
+                }
+                if file.size(cur) > 2097152 { continue }
+                lowCur = cur.toLower()
+                if lowCur.endsWith(".png") || lowCur.endsWith(".jpg") || lowCur.endsWith(".webp") || lowCur.endsWith(".gif") || lowCur.endsWith(".ico") || lowCur.endsWith(".ttf") || lowCur.endsWith(".woff2") || lowCur.endsWith(".zip") || lowCur.endsWith(".gz") || lowCur.endsWith(".exe") || lowCur.endsWith(".dll") || lowCur.endsWith(".so") || lowCur.endsWith(".o") || lowCur.endsWith(".a") || lowCur.endsWith(".wasm") || lowCur.endsWith(".dmg") || lowCur.endsWith(".msi") || lowCur.endsWith(".pdf") { continue }
+                content = file.readAll(cur)
+                linesG = content.split("\n")
+                for li in range(len(linesG)) {
+                    if linesG[li].contains(pat) {
+                        hitLines.push(cur + ":" + str(li + 1) + ":" + linesG[li])
+                        if len(hitLines) >= 30 { break }
+                    }
+                }
             }
-            hits = process.capture(cmd).trim()
+            hits = hitLines.join("\n").trim()
             this.auditLog.push("ALLOWED|grep|" + pat)
             return HarnessToolResult("grep", pat, true, true, 0, harnessTruncate(hits, this.maxOutputBytes), "read-only", max(0, time.nowMs() - t0))
         }

@@ -155,7 +155,22 @@ func isProcessWindowFocused(targetPid: int) -> bool {
     if targetPid <= 0 { return false }
     curOs = platformCurrentOs()
     if curOs == "linux" && os.env("DISPLAY") == "" { return true }
-    out = process.capture(buildFocusQueryCommand(curOs)).trim()
+    out = ""
+    if curOs == "macos" {
+        frontRes = process.run(["lsappinfo", "front"], "", "", 2000)
+        frontId = frontRes.stdout().trim()
+        if frontRes.code() == 0 && frontId != "" {
+            infoRes = process.run(["lsappinfo", "info", "-only", "pid", frontId], "", "", 2000)
+            out = infoRes.stdout().trim()
+        }
+    } else if curOs == "windows" {
+        ps = "Add-Type -Namespace Win -Name Focus -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);'; $p=0; [Win.Focus]::GetWindowThreadProcessId([Win.Focus]::GetForegroundWindow(), [ref]$p) | Out-Null; Write-Output $p"
+        res = process.run(["powershell", "-NoProfile", "-Command", ps], "", "", 3000)
+        out = res.stdout().trim()
+    } else {
+        res = process.run(["xdotool", "getactivewindow", "getwindowpid"], "", "", 2000)
+        out = res.stdout().trim()
+    }
     frontPid = parseLsappinfoPid(out)
     if frontPid <= 0 { frontPid = out.toInt() }
     if frontPid > 0 { return frontPid == targetPid }
