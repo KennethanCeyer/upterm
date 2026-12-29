@@ -206,7 +206,7 @@ function buildDriverMain(item) {
 
 async function main() {
   if (!upBin) {
-    console.error("[verify-snippets] FAIL: `up` compiler binary not found (set UP_BIN or install up 0.5.11).");
+    console.error("[verify-snippets] FAIL: `up` compiler binary not found (set UP_BIN or install up 0.5.14).");
     process.exit(1);
   }
   if (!fs.existsSync(UPKIT_DIR)) {

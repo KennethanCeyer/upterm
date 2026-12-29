@@ -116,8 +116,7 @@ func resolveUpxBinary() -> str {
     isWin = platformCurrentOs() == "windows"
     binName = "upx"
     if isWin { binName = "upx.exe" }
-    homeDir = os.env("HOME")
-    if homeDir == "" { homeDir = os.env("USERPROFILE") }
+    homeDir = os.homeDir()
     if homeDir != "" {
         localBin = path.join(path.join(path.join(homeDir, ".local"), "bin"), binName)
         if file.exists(localBin) { return localBin }
@@ -328,10 +327,13 @@ globalThis.upterm = {
         tmpPath = path.join(platformTempDir(), "upterm_ext_" + str(os.pid()) + "_" + str(this.upExecSeq) + ".up")
         runner = this.upSources[extId] + "\n\nfunc main() {\n    __extRes = " + callExpr + "\n    print(\"__UPTERM_UPX_RES__:\" + __extRes)\n}\n"
         file.writeAll(tmpPath, runner)
-
-        pr = process.run([this.upxBin, "run", "--sandbox", "--max-steps", str(this.maxSteps), tmpPath])
-        raw = pr.stdout() + pr.stderr()
-        try { file.remove(tmpPath) } catch { pass }
+        raw = ""
+        try {
+            pr = process.run([this.upxBin, "run", "--sandbox", "--max-steps", str(this.maxSteps), tmpPath])
+            raw = pr.stdout() + pr.stderr()
+        } finally {
+            try { file.remove(tmpPath) } catch { pass }
+        }
 
         marker = "__UPTERM_UPX_RES__:"
         idx = raw.indexOf(marker)

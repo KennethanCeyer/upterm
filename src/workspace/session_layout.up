@@ -276,25 +276,13 @@ class CommandHistoryIndex {
             total = base + recencyBonus + freqBonus
             scored.push(FuzzyMatchResult(e.command, e.cwd, e.exitCode, total))
         }
-        # Selection sort top-K descending by score
-        out = List<FuzzyMatchResult>()
-        used = List<bool>()
-        for i in range(len(scored)) { used.push(false) }
+        # Sort descending by score (stable by original order) and take top-K
+        scored.sort((a: FuzzyMatchResult, b: FuzzyMatchResult) => {
+            if b.score != a.score { return b.score - a.score }
+            return 0
+        })
         take = min(lim, len(scored))
-        for k in range(take) {
-            bestIdx = -1
-            bestScore = -1
-            for i in range(len(scored)) {
-                if !used[i] && scored[i].score > bestScore {
-                    bestScore = scored[i].score
-                    bestIdx = i
-                }
-            }
-            if bestIdx < 0 { break }
-            used[bestIdx] = true
-            out.push(scored[bestIdx])
-        }
-        return out
+        return scored.take(take)
     }
 
     func fuzzySearchDirectories(query: str, limit: int) -> List<FuzzyMatchResult> {

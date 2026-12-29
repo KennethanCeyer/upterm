@@ -376,9 +376,9 @@ func normalizeSearchRegex(pattern: str, caseSensitive: bool) -> str {
             continue
         }
         if !caseSensitive && b >= 65 && b <= 90 {
-            sb.append(chr(b + 32))
+            sb.appendByte(byte(b + 32))
         } else {
-            sb.append(pattern.readN(i, 1).toStr())
+            sb.appendByte(byte(b))
         }
         i += 1
     }

@@ -18,14 +18,14 @@ func onOutput(text: str) -> str {
     marker = "On branch "
     idx = text.indexOf(marker)
     if idx < 0 { return "[]" }
-    p = idx + len(marker)
-    branch = ""
+    start = idx + len(marker)
+    p = start
     while p < len(text) {
         ch = charAt(text, p)
         if !isBranchChar(ch) { break }
-        branch += ch
         p += 1
     }
+    branch = text.slice(start, p)
     if branch == "" { return "[]" }
     sub = "clean"
     if text.contains("Changes not staged") || text.contains("Untracked files") {

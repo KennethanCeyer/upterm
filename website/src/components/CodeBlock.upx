@@ -93,7 +93,7 @@ export func CodeBlock({ code, title, lang, runnable, output }) {
                 <div className="code-output-meta">
                     <i className="ri-check-double-line" aria-hidden="true" />
                     <span>Output</span>
-                    <span className="code-output-time tnum">verified with up 0.5.11</span>
+                    <span className="code-output-time tnum">verified with up 0.5.14</span>
                 </div>
                 {runnable && <div className="code-actions">
                     <button type="button" className="code-action-btn" onClick={handleRun} disabled={running} aria-label="Run code snippet" data-ga-event="code_run" data-ga-site="upterm" data-ga-surface="code_block">

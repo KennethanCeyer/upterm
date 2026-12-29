@@ -14,9 +14,11 @@ func harnessRunShell(target: str, workDir: str) -> ProcessResult {
     if platformCurrentOs() == "windows" {
         bat = path.join(file.tempDir(), "upterm_harness_" + str(os.pid()) + "_" + str(time.nowMs()) + ".cmd")
         _ = file.writeAll(bat, "@echo off\r\n" + target + "\r\n")
-        pr = process.run(["cmd.exe", "/d", "/c", bat], workDir, "", 30000)
-        _ = file.remove(bat)
-        return pr
+        try {
+            return process.run(["cmd.exe", "/d", "/c", bat], workDir, "", 30000)
+        } finally {
+            _ = file.remove(bat)
+        }
     }
     return process.run(["sh", "-c", target], workDir, "", 30000)
 }
@@ -104,21 +106,13 @@ class HarnessRunResult {
 
 func harnessIsSensitivePath(rawPath: str) -> bool {
     low = rawPath.replace("\\", "/").toLower().trim()
-    base = low
-    sl = low.lastIndexOf("/")
-    if sl >= 0 && sl + 1 < len(low) {
-        base = low.slice(sl + 1, len(low))
-    }
+    base = path.base(low)
     if base == ".env" || base.startsWith(".env.") { return true }
     if base == "id_rsa" || base == "id_ed25519" || base == "id_ecdsa" || base == "vault.json" { return true }
     if base.endsWith(".pem") || base.endsWith(".key") || base.endsWith(".p12") || base.endsWith(".pfx") { return true }
     if low.contains("/.ssh/") || low.contains("/.aws/credentials") || low.contains("/.gnupg/") { return true }
     if low.contains("federation.env") || low.contains("secrets.json") { return true }
     return false
-}
-
-func harnessShellEscapeSingle(s: str) -> str {
-    return process.shellQuote(s)
 }
 
 func harnessResolvePath(cwd: str, relOrAbs: str) -> str {

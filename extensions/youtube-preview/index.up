@@ -51,17 +51,19 @@ func parseTimestampSeconds(raw: str) -> int {
     }
     if allDigits { return int(raw) }
     total = 0
-    cur = ""
+    curVal = 0
+    hasCur = false
     for i in range(len(raw)) {
-        ch = charAt(raw, i)
-        if isDigit(ch) {
-            cur += ch
-        } else if cur != "" {
-            val = int(cur)
-            if ch == "h" { total += val * 3600 }
-            else if ch == "m" { total += val * 60 }
-            else if ch == "s" { total += val }
-            cur = ""
+        b = raw.byteAt(i)
+        if b >= 48 && b <= 57 {
+            curVal = curVal * 10 + (b - 48)
+            hasCur = true
+        } else if hasCur {
+            if b == 104 { total += curVal * 3600 }
+            else if b == 109 { total += curVal * 60 }
+            else if b == 115 { total += curVal }
+            curVal = 0
+            hasCur = false
         }
     }
     return total
@@ -162,13 +164,13 @@ func extractYouTubeBlocks(text: str) -> str {
         thumbUrl = "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg"
         obj = "{" +
             "\"kind\":\"youtube\"," +
-            "\"title\":\"YouTube Video (" + videoId + ")\"," +
-            "\"subtitle\":\"" + subtitle + "\"," +
+            "\"title\":" + json.quote("YouTube Video (" + videoId + ")") + "," +
+            "\"subtitle\":" + json.quote(subtitle) + "," +
             "\"url\":" + json.quote(fullUrl) + "," +
-            "\"videoId\":\"" + videoId + "\"," +
+            "\"videoId\":" + json.quote(videoId) + "," +
             "\"startSec\":" + str(startSec) + "," +
-            "\"embedUrl\":\"" + embedUrl + "\"," +
-            "\"thumbnailUrl\":\"" + thumbUrl + "\"" +
+            "\"embedUrl\":" + json.quote(embedUrl) + "," +
+            "\"thumbnailUrl\":" + json.quote(thumbUrl) +
             "}"
         items.push(obj)
     }

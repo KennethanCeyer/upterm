@@ -63,12 +63,12 @@ func writeU32Le(p: Ptr, off: int, val: int) -> nil {
 
 func readEntireFileToPtr(filePath: str, outSizeBox: Ptr) -> Ptr {
     outSizeBox.writeI64(0, -1)
-    if !file.exists(filePath) { return c.null() }
+    if !file.exists(filePath) { return Ptr.null() }
     bs = file.readBytes(filePath)
     fsz = bs.len()
-    if fsz <= 0 || fsz > 67108864 { return c.null() }
+    if fsz <= 0 || fsz > 67108864 { return Ptr.null() }
     raw = c.calloc(1, fsz)
-    if raw.isNull() { return c.null() }
+    if raw.isNull() { return Ptr.null() }
     for i in range(fsz) {
         raw.writeU8(i, bs[i])
     }
@@ -92,7 +92,7 @@ func patchPeGuiSubsystem(exePath: str) -> bool {
 
 func checkEmbeddedIcons(exePath: str) -> int {
     wexe = c.utf16(exePath)
-    cnt = wExtractIconExW(wexe.ptr(), -1, c.null(), c.null(), 0)
+    cnt = wExtractIconExW(wexe.ptr(), -1, Ptr.null(), Ptr.null(), 0)
     bigBox = c.alloc(8)
     smlBox = c.alloc(8)
     got = wExtractIconExW(wexe.ptr(), 0, bigBox.ptr(), smlBox.ptr(), 1)

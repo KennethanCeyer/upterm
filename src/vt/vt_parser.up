@@ -50,7 +50,7 @@ func vtSanitizeClipboardText(text: str) -> str {
         b = text.byteAt(i)
         # Allow printable ASCII, tab, LF, CR, and UTF-8 high bytes; strip raw ESC/C0 controls
         if b == 9 || b == 10 || b == 13 || b >= 32 {
-            sb.append(text.readN(i, 1).toStr())
+            sb.appendByte(byte(b))
         }
     }
     return sb.str()
