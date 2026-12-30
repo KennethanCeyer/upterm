@@ -17,7 +17,7 @@ permissions:
   attestations: write
 
 env:
-  UP_VERSION: "0.5.14"
+  UP_VERSION: "0.5.16"
 
 jobs:
   build-binaries:
@@ -27,7 +27,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Resolve release tag and semver
         id: meta
@@ -41,7 +41,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
-      - name: Install standalone up v0.5.14
+      - name: Install standalone up v0.5.16
         run: |
           set -euo pipefail
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://raw.githubusercontent.com/KennethanCeyer/up/v${UP_VERSION}/install.sh" | UP_VERSION="v${UP_VERSION}" sh
@@ -180,13 +180,13 @@ jobs:
           ls -lh dist/release/
 
       - name: Upload Linux & macOS archive release files
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-base
           path: dist/release/*
 
       - name: Upload macOS staging
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: staging-macos
           path: |
@@ -194,7 +194,7 @@ jobs:
             dist/staging/darwin-x86_64
 
       - name: Upload Windows staging
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: staging-windows
           path: dist/staging/windows-x86_64
@@ -204,10 +204,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout icon assets
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Download macOS staging
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: staging-macos
           path: staging
@@ -370,13 +370,13 @@ jobs:
           ls -lh out/ shots/
 
       - name: Upload macOS DMG packages
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-macos-dmg
           path: out/*.dmg
 
       - name: Upload macOS native capture
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: macos-captures
           path: shots/*
@@ -387,10 +387,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout packaging assets
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Download Windows staging
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: staging-windows
           path: staging
@@ -631,7 +631,7 @@ jobs:
           Get-Item $MsixPath | Select-Object Name, Length
 
       - name: Upload Windows MSI, ZIP, and MSIX packages
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: |
@@ -640,7 +640,7 @@ jobs:
             out/*.msix
 
       - name: Upload real Windows MSI screenshot
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: real-screenshots
           path: shots/*
@@ -651,7 +651,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Download Windows MSIX artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-windows
           path: store-artifacts
@@ -689,7 +689,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download all release artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: collected
@@ -715,6 +715,6 @@ jobs:
           fi
 
       - name: Attest build provenance for all release packages
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: 'final/upterm-*'

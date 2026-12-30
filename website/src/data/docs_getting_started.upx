@@ -87,7 +87,7 @@ export const DOCS_GETTING_STARTED = [
         group: "Getting Started",
         title: "Installation",
         subtitle: "Native installers (.dmg, .msi, .deb), checksums & source builds",
-        description: "Install upterm on macOS (Apple Silicon & Intel), Windows x86_64, and Linux x86_64/arm64 with SHA-256 verification, PATH registration, or compile directly from source with up 0.5.14.",
+        description: "Install upterm on macOS (Apple Silicon & Intel), Windows x86_64, and Linux x86_64/arm64 with SHA-256 verification, PATH registration, or compile directly from source with up 0.5.16.",
         related: ["quick-start", "shell-profiles", "pty-backends", "troubleshooting-migration"],
         sections: [
             {
@@ -135,7 +135,7 @@ export const DOCS_GETTING_STARTED = [
             },
             {
                 id: "build-from-source",
-                heading: "Building from Source (up 0.5.14)",
+                heading: "Building from Source (up 0.5.16)",
                 body: "`upterm` and its native UI foundation `upkit` are written in pure `up` and compile to native machine code via LLVM. Clone both sibling repositories and build with `-O3` for full release performance.",
                 codeTitle: "Compile native release binary from source",
                 codeLang: "bash",

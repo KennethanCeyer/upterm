@@ -231,8 +231,8 @@ func vtParseOsc1337File(rest: str, lineIdx: int) -> OscMediaSignal? {
     kvs = meta.split(";")
     for i in range(len(kvs)) {
         kv = kvs[i].trim()
-        if kv.startsWith("name=") { name = kv.readN(5, len(kv) - 5).toStr() }
-        if kv.startsWith("mime=") { mime = kv.readN(5, len(kv) - 5).toStr() }
+        if kv.startsWith("name=") { name = kv.stripPrefix("name=") }
+        if kv.startsWith("mime=") { mime = kv.stripPrefix("mime=") }
     }
     return OscMediaSignal(name, mime, b64, lineIdx)
 }

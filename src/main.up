@@ -263,7 +263,7 @@ func main() {
             continue
         }
         if a.startsWith("--theme=") {
-            requestedTheme = a.readN(8, len(a) - 8).toStr()
+            requestedTheme = a.stripPrefix("--theme=")
             ai += 1
             continue
         }
